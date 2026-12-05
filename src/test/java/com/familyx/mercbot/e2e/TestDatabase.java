@@ -15,9 +15,12 @@ final class TestDatabase {
     static synchronized DataSource dataSource() {
         if (pg == null) {
             try {
-                pg = EmbeddedPostgres.builder().start();
+                // Postgres's own messages go to the build log, so a failure says why.
+                pg = EmbeddedPostgres.builder().setOutputRedirector(ProcessBuilder.Redirect.INHERIT).start();
             } catch (Exception e) {
-                throw new IllegalStateException("Couldn't start the test Postgres", e);
+                String hint = "root".equals(System.getProperty("user.name"))
+                        ? " (Postgres refuses to run as root: build as a normal user, as the Dockerfile does)" : "";
+                throw new IllegalStateException("Couldn't start the test Postgres" + hint, e);
             }
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 try {
