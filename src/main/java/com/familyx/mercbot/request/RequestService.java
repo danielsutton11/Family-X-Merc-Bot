@@ -124,6 +124,12 @@ public class RequestService {
                     + "Link it in Torn's settings (Discord), then try again.");
         }
         Requester r = repos.requester(identity.requesterTornId).orElse(null);
+        if (r == null) {
+            // The identity can come from the 10-minute cache after the requester row was removed (hard reset).
+            repos.upsertRequester(identity.requesterTornId, discordId, identity.requesterName,
+                    identity.requesterFactionId, settings.repStart());
+            r = repos.requester(identity.requesterTornId).orElse(null);
+        }
         if (r != null && r.blacklisted()) {
             return new Gate.Blocked("You can't request", "Requests from your account aren't accepted."
                     + (r.blacklistReason() == null ? "" : " Reason: " + r.blacklistReason()));

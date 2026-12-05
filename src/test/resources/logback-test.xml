@@ -1,0 +1,7 @@
+<configuration>
+    <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder><pattern>%d{HH:mm:ss.SSS} %-5level %logger{30} - %msg%n</pattern></encoder>
+    </appender>
+    <logger name="com.familyx.mercbot" level="WARN"/>
+    <root level="ERROR"><appender-ref ref="OUT"/></root>
+</configuration>

@@ -13,6 +13,8 @@ import org.springframework.context.annotation.Configuration;
  * so nothing here depends on the handlers (and there are no bean cycles).
  */
 @Configuration
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "mercbot.discord.enabled",
+        havingValue = "true", matchIfMissing = true) // the end-to-end tests use a pretend Discord instead
 public class JdaConfig {
 
     @Bean(destroyMethod = "shutdown")

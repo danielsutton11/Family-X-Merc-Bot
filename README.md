@@ -59,9 +59,22 @@ Flyway creates the schema on first start. Set a Railway usage alert (for example
 ## Development
 
 ```bash
-mvn test          # unit tests
-mvn package       # builds target/merc-bot.jar
+mvn test          # unit tests and the end-to-end tests (about a minute)
+mvn package       # builds target/merc-bot.jar (runs the tests first, as Railway does)
 ```
+
+The end-to-end tests (`src/test/java/com/familyx/mercbot/e2e`) run the whole bot against a real
+Postgres started in-process (embedded-postgres, no Docker), a pretend Torn (`FakeTorn`: players,
+attack logs and faction news in memory) and a pretend Discord (`DiscordMock`, with DMs recorded by
+`RecordingDms`). Background jobs are switched off (`mercbot.scheduling.enabled=false`) and each test
+runs the jobs it needs. A failing test fails the Railway build, so a broken bot is never deployed.
+
+| Test class | Covers |
+| --- | --- |
+| `MoneyFlowTest` | Request to credited share: billing tiers, splits, final-invoice hold, payments, settlement, payouts |
+| `BoardsAndClaimsTest` | What boards show, pings, claims, no-shows, cooldowns, suspensions |
+| `LeaderToolsTest` | Approvals, reputation, blacklists, inbox, outside services, settings snapshots, key pool, DM cleanup, hard reset |
+| `ScreensTest` | Every leader, settings and merc screen and box opens within Discord's limits; who can press what |
 
 Code layout (`src/main/java/com/familyx/mercbot`):
 

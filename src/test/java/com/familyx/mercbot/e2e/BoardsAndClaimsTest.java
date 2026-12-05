@@ -1,0 +1,299 @@
+package com.familyx.mercbot.e2e;
+
+import com.familyx.mercbot.board.BoardRules;
+import com.familyx.mercbot.board.BoardService;
+import com.familyx.mercbot.board.ClaimService;
+import com.familyx.mercbot.board.PingService;
+import com.familyx.mercbot.request.Choices;
+import com.familyx.mercbot.request.Conditions;
+import com.familyx.mercbot.request.ContractRepository.Contract;
+import com.familyx.mercbot.request.Draft;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+/** Phase 3: what the boards show, the pings, and claims with their safeguards. */
+class BoardsAndClaimsTest extends E2eTest {
+
+    static final long REQ = 2000001, REQ_D = 7000001;
+    static final long VEXA = 2100001, VEXA_D = 7100001;   // Gold
+    static final long SHADE = 2100002, SHADE_D = 7100002; // Gold
+    static final long PIP = 2100003, PIP_D = 7100003;     // Silver (no Stricken)
+    static final long TAMSIN = 2200001, GRIMLY = 2200002, OSKAR = 2200003;
+
+    @BeforeEach
+    void world() {
+        requester(REQ, REQ_D, "Requester", MEDX); // family member: auto-accepted
+        merc(VEXA, VEXA_D, "Vexa", CAPX);
+        merc(SHADE, SHADE_D, "Shade", MEDX);
+        merc(PIP, PIP_D, "Pip", CAPX, false);
+        target(TAMSIN, "Tamsin", null);
+        target(GRIMLY, "Gr1mly", null);
+        target(OSKAR, "Oskar", null);
+    }
+
+    private Contract gold(long... targets) {
+        Contract c = placeHits(REQ_D, "Gold", 1, targets);
+        assertThat(c.status()).as("family requests go live").isEqualTo("ACTIVE");
+        return c;
+    }
+
+    private List<Long> rowsOn(String tier) {
+        return board(tier).all().stream().map(r -> r.target().tornId()).toList();
+    }
+
+    // ------------------------------------------------------------------ the boards
+
+    @Test
+    void okayTargetsShowAndHospitalisedOnesLeave() {
+        gold(TAMSIN, GRIMLY);
+        watch();
+        assertThat(rowsOn("Gold")).containsExactlyInAnyOrder(TAMSIN, GRIMLY);
+        assertThat(rowsOn("Silver")).isEmpty();
+
+        torn.status(TAMSIN, "Hospital", Instant.now().plus(Duration.ofMinutes(30)), null);
+        watch();
+        assertThat(rowsOn("Gold")).containsExactly(GRIMLY);
+        // The board draws without breaking Discord's limits.
+        BoardService.editData(board("Gold"));
+    }
+
+    @Test
+    void statusConditionHidesTargetsAndCountsThem() {
+        Draft d = draft(REQ_D, "Gold", Choices.Mode.HITS);
+        d.hitsInput = 1;
+        requests.loadPlayers(d, TAMSIN + " " + GRIMLY);
+        requests.quote(d);
+        d.conditions = d.conditions.withStatus(Choices.Status.ONLINE, Conditions.DEFAULT_AWAY_MINUTES);
+        place(d, TAMSIN, GRIMLY);
+        torn.lastAction(GRIMLY, "Offline");
+        watch();
+        BoardService.Board b = board("Gold");
+        assertThat(rowsOn("Gold")).containsExactly(TAMSIN);
+        assertThat(b.hidden()).containsEntry(BoardRules.Verdict.HIDDEN_OFFLINE, 1);
+
+        torn.lastAction(GRIMLY, "Online");
+        watch();
+        assertThat(rowsOn("Gold")).containsExactlyInAnyOrder(TAMSIN, GRIMLY);
+    }
+
+    @Test
+    void moreThanTenTargetsPageAndStillDraw() {
+        long[] ids = new long[12];
+        for (int i = 0; i < 12; i++) {
+            ids[i] = 2300000 + i;
+            target(ids[i], "Target" + i, null);
+        }
+        gold(ids);
+        watch();
+        BoardService.Board b = board("Gold");
+        assertThat(b.rows()).hasSize(10);
+        assertThat(b.more()).isEqualTo(2);
+        assertThat(b.pages()).isEqualTo(2);
+        BoardService.editData(b);
+        BoardService.drawPage(b, 2, Instant.now());
+    }
+
+    @Test
+    void revivableGoldTargetAlsoShowsOnSilverWhenAllowed() {
+        Draft d = draft(REQ_D, "Gold", Choices.Mode.HITS);
+        d.hitsInput = 1;
+        requests.loadPlayers(d, String.valueOf(TAMSIN));
+        requests.quote(d);
+        d.conditions = new Conditions(d.conditions.status(), d.conditions.awayMinutes(), true,
+                d.conditions.allowEarlyDischarge());
+        Contract c = place(d, TAMSIN);
+        torn.revivable(TAMSIN, true);
+        watch();
+        assertThat(rowsOn("Gold")).containsExactly(TAMSIN);
+        assertThat(rowsOn("Silver")).containsExactly(TAMSIN);
+        assertThat(board("Silver").borrowed()).containsKey(rowId(c, TAMSIN));
+    }
+
+    // ------------------------------------------------------------------ pings
+
+    @Test
+    void targetComingUpShowsEarlyWithClaimAndPingsOnce() {
+        gold(TAMSIN);
+        torn.status(TAMSIN, "Hospital", Instant.now().plus(Duration.ofMinutes(20)), null);
+        watch();
+        assertThat(rowsOn("Gold")).isEmpty();
+
+        torn.status(TAMSIN, "Hospital", Instant.now().plus(Duration.ofSeconds(90)), null);
+        watch();
+        BoardService.Board b = board("Gold");
+        assertThat(b.all()).singleElement().satisfies(r -> assertThat(r.early()).isTrue());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PingService.Back>> back = ArgumentCaptor.forClass(List.class);
+        verify(pings, atLeastOnce()).targetsBack(any(), back.capture());
+        assertThat(back.getAllValues()).hasSize(1);
+        assertThat(back.getValue()).singleElement().satisfies(x -> assertThat(x.hittableAt()).isNotNull());
+
+        torn.status(TAMSIN, "Okay", null, null); // now hittable: no second ping
+        watch();
+        verify(pings, atLeastOnce()).targetsBack(any(), any());
+        assertThat(back.getAllValues()).hasSize(1);
+    }
+
+    // ------------------------------------------------------------------ claims
+
+    private Contract comingUp(long... targets) {
+        Contract c = gold(targets);
+        for (long t : targets) {
+            torn.status(t, "Hospital", Instant.now().plus(Duration.ofSeconds(90)), null);
+        }
+        watch();
+        return c;
+    }
+
+    @Test
+    void claimHoldsTheRowAndSecondMercIsRefused() {
+        Contract c = comingUp(TAMSIN);
+        long row = rowId(c, TAMSIN);
+        ClaimService.Result r = claims.claim(VEXA_D, row);
+        assertThat(r.kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+        boards.refresh();
+        assertThat(board("Gold").all().get(0).claim()).isNotNull();
+        assertThat(claims.claim(SHADE_D, row).title()).isEqualTo("Already claimed");
+        assertThat(claims.claim(VEXA_D, row).title()).isEqualTo("You already hold this claim");
+    }
+
+    @Test
+    void twoMercsClaimingAtOnceOnlyOneGetsIt() throws Exception {
+        Contract c = comingUp(TAMSIN);
+        long row = rowId(c, TAMSIN);
+        CountDownLatch go = new CountDownLatch(1);
+        CompletableFuture<ClaimService.Result> a = CompletableFuture.supplyAsync(() -> {
+            await(go);
+            return claims.claim(VEXA_D, row);
+        });
+        CompletableFuture<ClaimService.Result> b = CompletableFuture.supplyAsync(() -> {
+            await(go);
+            return claims.claim(SHADE_D, row);
+        });
+        go.countDown();
+        List<ClaimService.Kind> kinds = List.of(a.get().kind(), b.get().kind());
+        assertThat(kinds).containsExactlyInAnyOrder(ClaimService.Kind.CLAIMED, ClaimService.Kind.REFUSED);
+        assertThat(count("SELECT count(*) FROM claim")).isEqualTo(1);
+    }
+
+    private static void await(CountDownLatch l) {
+        try {
+            l.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void hittableTargetsAndOtherTiersCantBeClaimed() {
+        Contract c = gold(TAMSIN);
+        watch();
+        assertThat(claims.claim(VEXA_D, rowId(c, TAMSIN)).title()).isEqualTo("They're already hittable");
+        torn.status(TAMSIN, "Hospital", Instant.now().plus(Duration.ofSeconds(90)), null);
+        watch();
+        assertThat(claims.claim(PIP_D, rowId(c, TAMSIN)).title()).isEqualTo("That's not your tier");
+    }
+
+    @Test
+    void maxTwoClaimsAtOnce() {
+        Contract c = comingUp(TAMSIN, GRIMLY, OSKAR);
+        assertThat(claims.claim(VEXA_D, rowId(c, TAMSIN)).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+        assertThat(claims.claim(VEXA_D, rowId(c, GRIMLY)).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+        assertThat(claims.claim(VEXA_D, rowId(c, OSKAR)).title()).startsWith("You're holding 2 claims");
+    }
+
+    @Test
+    void twoNoShowsInARowStartACooldown() {
+        Contract c = comingUp(TAMSIN, GRIMLY, OSKAR);
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        claims.claim(VEXA_D, rowId(c, GRIMLY));
+        // Both targets came out and both locks ran out with no hit from Vexa.
+        torn.status(TAMSIN, "Okay", null, null);
+        torn.status(GRIMLY, "Okay", null, null);
+        jdbc.sql("UPDATE claim SET lock_starts_at = now() - interval '3 minutes', expires_at = now() - interval '2 minutes'")
+                .update();
+        watch();
+        assertThat(rows("SELECT outcome FROM claim")).extracting(r -> r.get("outcome")).containsOnly("EXPIRED");
+        hitService.judgeClaims(Instant.now());
+        assertThat(count("SELECT count(*) FROM claim_noshow WHERE merc_id = ?", VEXA)).isEqualTo(2);
+        assertThat(one("SELECT claim_cooldown_until > now() FROM merc WHERE torn_id = ?", Boolean.class, VEXA)).isTrue();
+        assertThat(one("SELECT consecutive_noshows FROM merc WHERE torn_id = ?", Integer.class, VEXA))
+                .as("the run starts again after a cooldown").isZero();
+        assertThat(dms.to(VEXA_D, "Claim cooldown")).hasSize(1);
+        ClaimService.Result r = claims.claim(VEXA_D, rowId(c, OSKAR));
+        assertThat(r.kind()).isEqualTo(ClaimService.Kind.BLOCKED);
+        assertThat(r.title()).startsWith("⏳  Claim cooldown");
+    }
+
+    @Test
+    void suspendedMercCantClaimButCanStillHit() {
+        Contract c = comingUp(TAMSIN);
+        jdbc.sql("UPDATE merc SET claims_suspended_until = now() + interval '1 day', suspension_reason = 'Testing' "
+                + "WHERE torn_id = ?").param(VEXA).update();
+        ClaimService.Result r = claims.claim(VEXA_D, rowId(c, TAMSIN));
+        assertThat(r.kind()).isEqualTo(ClaimService.Kind.BLOCKED);
+        assertThat(r.text()).contains("Testing").contains("Attack still works");
+    }
+
+    @Test
+    void claimerWhoDoesntJoinGetsTheShareAndANoShow() {
+        Contract c = comingUp(TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        Instant start = Instant.now().minus(Duration.ofSeconds(60));
+        jdbc.sql("UPDATE claim SET claimed_at = ?, lock_starts_at = ?, expires_at = ?")
+                .params(java.sql.Timestamp.from(start.minusSeconds(60)), java.sql.Timestamp.from(start.minusSeconds(5)),
+                        java.sql.Timestamp.from(start.plusSeconds(55))).update();
+        hosp(SHADE, MEDX, TAMSIN, start); // Shade hits Vexa's claimed target
+        pollAttacks();
+        assertThat(rows("SELECT merc_id, role, amount FROM hit_share ORDER BY amount DESC"))
+                .first().satisfies(s -> assertThat(s).containsEntry("merc_id", VEXA).containsEntry("role", "CLAIMER")
+                        .containsEntry("amount", 2_871_000L));
+        assertThat(one("SELECT outcome FROM claim", String.class)).isEqualTo("NOSHOW");
+        assertThat(one("SELECT consecutive_noshows FROM merc WHERE torn_id = ?", Integer.class, VEXA)).isEqualTo(1);
+        moneyAddsUp();
+    }
+
+    @Test
+    void claimerWhoHitsKeepsEverythingAndResetsNoShows() {
+        Contract c = comingUp(TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        jdbc.sql("UPDATE merc SET consecutive_noshows = 1 WHERE torn_id = ?").param(VEXA).update();
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        Instant start = Instant.now().minus(Duration.ofSeconds(60));
+        jdbc.sql("UPDATE claim SET claimed_at = ?, lock_starts_at = ?, expires_at = ?")
+                .params(java.sql.Timestamp.from(start.minusSeconds(60)), java.sql.Timestamp.from(start.minusSeconds(5)),
+                        java.sql.Timestamp.from(start.plusSeconds(55))).update();
+        hosp(VEXA, CAPX, TAMSIN, start);
+        pollAttacks();
+        assertThat(rows("SELECT merc_id, amount FROM hit_share")).singleElement()
+                .satisfies(s -> assertThat(s).containsEntry("merc_id", VEXA).containsEntry("amount", 2_871_000L));
+        assertThat(one("SELECT outcome FROM claim", String.class)).isEqualTo("HIT");
+        assertThat(one("SELECT consecutive_noshows FROM merc WHERE torn_id = ?", Integer.class, VEXA)).isZero();
+    }
+
+    @Test
+    void claimsSwitchedOffShowAttackOnlyAndReleaseClaims() {
+        Contract c = comingUp(TAMSIN);
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.CLAIMS_ON, false, null);
+        boards.refresh();
+        assertThat(count("SELECT count(*) FROM claim WHERE outcome IS NULL")).isZero();
+        assertThat(claims.claim(VEXA_D, rowId(c, TAMSIN)).title()).isEqualTo("Claims are switched off");
+        verify(pings, never()).urgent(any(), any(), any(), any(), any());
+    }
+}
