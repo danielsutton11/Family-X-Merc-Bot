@@ -73,8 +73,12 @@ public class SetupService {
     private final PanelHashes hashes;
     private final com.familyx.mercbot.board.BoardService boards;
 
+    private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.discord.GuidePoster> guides;
+
     public SetupService(Layout layout, TierRepository tiers, FamilyFactionRepository factions, Panels panels,
-                        BotProperties props, PanelHashes hashes, com.familyx.mercbot.board.BoardService boards) {
+                        BotProperties props, PanelHashes hashes, com.familyx.mercbot.board.BoardService boards,
+                        org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.discord.GuidePoster> guides) {
+        this.guides = guides;
         this.hashes = hashes;
         this.boards = boards;
         this.layout = layout;
@@ -154,6 +158,7 @@ public class SetupService {
         }
         syncPayouts(guild); // drops access for any faction leader role that has since been replaced
         Thread.ofVirtual().start(boards::refresh); // fill the boards with any running contracts
+        guides.ifAvailable(g -> Thread.ofVirtual().start(g::postAll)); // the PDF guides, if not there yet
         return report;
     }
 
