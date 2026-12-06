@@ -11,7 +11,8 @@ class GuidesTest {
     @Test
     void everyGuideIsBundled() throws Exception {
         for (String f : new String[] {"Merc Bot guide - Requesters.pdf", "Merc Bot guide - Mercs.pdf",
-                "Merc Bot guide - Faction leaders.pdf", "Merc Bot guide - Merc Managers.pdf"}) {
+                "Merc Bot guide - Faction leaders.pdf", "Merc Bot guide - Merc Managers.pdf",
+                "Merc Bot guide - Payments.pdf"}) {
             byte[] b = new ClassPathResource("guides/" + f).getContentAsByteArray();
             assertThat(new String(b, 0, 5)).as(f).isEqualTo("%PDF-");
             assertThat(b.length).as(f).isLessThan(8 * 1024 * 1024);

@@ -23,7 +23,7 @@ import java.util.Optional;
 
 /**
  * Posts the PDF guides (src/main/resources/guides) in their channels: requesters in #merc-requests,
- * mercs in #merc-signup, faction leaders and Merc Managers in #merc-leaders. Each is posted once and
+ * mercs in #merc-signup, faction leaders, Merc Managers and payments in #merc-leaders. Each is posted once and
  * replaced (old message deleted, new one posted) only when its files or text change, so restarts
  * and ordinary deploys leave the channels alone. Runs on start-up and after /merc-setup.
  */
@@ -41,9 +41,10 @@ public class GuidePoster {
                     List.of("Merc Bot guide - Requesters.pdf")),
             new Guide("mercs", "📘  **Merc guide:** signing up, boards, claims and getting paid.",
                     List.of("Merc Bot guide - Mercs.pdf")),
-            new Guide("leaders", "📘  **Leader guides:** faction leaders (keys, payouts, settlement) and Merc Managers "
-                    + "(running the service).",
-                    List.of("Merc Bot guide - Faction leaders.pdf", "Merc Bot guide - Merc Managers.pdf")));
+            new Guide("leaders", "📘  **Leader guides:** faction leaders (keys, payouts, settlement), Merc Managers "
+                    + "(running the service) and payments (from requester to every merc, across the factions).",
+                    List.of("Merc Bot guide - Faction leaders.pdf", "Merc Bot guide - Merc Managers.pdf",
+                            "Merc Bot guide - Payments.pdf")));
 
     private final ObjectProvider<JDA> jda;
     private final Layout layout;
