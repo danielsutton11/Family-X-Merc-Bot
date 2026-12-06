@@ -28,8 +28,16 @@ public final class DiscordMock implements Answer<Object>, Serializable {
     private final transient GenericMetadataSupport meta;
     private final transient Map<String, Object> children = new ConcurrentHashMap<>();
 
+    /** For an action: what complete() returns (Member for retrieveMemberById, and so on). */
+    private final transient Class<?> result;
+
     private DiscordMock(GenericMetadataSupport meta) {
+        this(meta, null);
+    }
+
+    private DiscordMock(GenericMetadataSupport meta, Class<?> result) {
         this.meta = meta;
+        this.result = result;
     }
 
     /** Any Discord object (an event, a member, a channel) that answers like the rest of this mock. */
@@ -77,7 +85,7 @@ public final class DiscordMock implements Answer<Object>, Serializable {
             type = declared;
         }
         if (declared == Object.class && m.getName().startsWith("complete")) {
-            Class<?> t = restActionResult(inv.getMock());
+            Class<?> t = result != null ? result : restActionResult(inv.getMock());
             if (t != null) {
                 type = t;
                 ret = null;
@@ -92,7 +100,16 @@ public final class DiscordMock implements Answer<Object>, Serializable {
         }
         GenericMetadataSupport childMeta = ret;
         Class<?> childType = type;
+        Class<?> childResult = null;
+        if (net.dv8tion.jda.api.requests.RestAction.class.isAssignableFrom(childType)) {
+            // e.g. CacheRestAction<Member>: remember Member for the child's complete().
+            Class<?> owner = Mockito.mockingDetails(inv.getMock()).getMockCreationSettings().getTypeToMock();
+            childResult = org.springframework.core.ResolvableType.forMethodReturnType(m, owner)
+                    .as(net.dv8tion.jda.api.requests.RestAction.class).getGeneric(0).resolve();
+        }
+        Class<?> resultForChild = childResult;
         return children.computeIfAbsent(m.toGenericString(), k -> Mockito.mock(childType, Mockito.withSettings()
-                .defaultAnswer(new DiscordMock(childMeta == null ? GenericMetadataSupport.inferFrom(childType) : childMeta))));
+                .defaultAnswer(new DiscordMock(childMeta == null ? GenericMetadataSupport.inferFrom(childType) : childMeta,
+                        resultForChild))));
     }
 }

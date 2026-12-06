@@ -53,11 +53,14 @@ public class MercService {
 
     private static final String BLACKLISTED = "You can't sign up as a merc. Message a Merc Manager if you think this is a mistake.";
     private final MercStatsRepository blacklist;
+    private final com.familyx.mercbot.settings.BotSettings settings;
 
     public MercService(MercRepository mercs, ApiKeyRepository keys, ApiKeyService keyService, KeyCipher cipher,
                        TornClient torn, TornKeyPool pool, FamilyFactionRepository factions,
                        FactionPerkService perks, RoleSync roles, TierAvailability availability, Dms dms,
-                       AuditService audit, MercStatsRepository blacklist) {
+                       AuditService audit, MercStatsRepository blacklist,
+                       com.familyx.mercbot.settings.BotSettings settings) {
+        this.settings = settings;
         this.blacklist = blacklist;
         this.mercs = mercs;
         this.keys = keys;
@@ -109,6 +112,23 @@ public class MercService {
             return CheckResult.failed(lines, "Merc sign-up is for members of Family X factions.");
         }
         lines.add("✅  Member of **" + faction.get().name() + "**");
+
+        // The faction must have enough healthy leader keys, or the bot can't see its mercs' hits
+        // (attack log) or their credits (faction news). Existing mercs replacing a key aren't stopped.
+        boolean alreadyMerc = mercs.findByTorn(owner.tornId()).map(Merc::active).orElse(false);
+        int min = settings.minLeaderKeysPerFaction();
+        ApiKeyRepository.FactionKeyCount count = keys.leaderKeyCountsByFaction().get(faction.get().tornFactionId());
+        int healthy = count == null ? 0 : count.healthy();
+        String name = faction.get().name();
+        if (healthy < min && !alreadyMerc) {
+            lines.add("❌  " + name + " has " + healthy + " healthy leader key" + (healthy == 1 ? "" : "s")
+                    + " (needs " + min + ")");
+            return CheckResult.failed(lines, name + " needs at least " + min + " healthy leader key"
+                    + (min == 1 ? "" : "s") + " before its members can sign up as mercs. Without them the bot can't "
+                    + "see your hits or pay you. Ask a " + name + " leader to add a key: Leader panel → Keys.");
+        }
+        lines.add((healthy >= min ? "✅  " : "➖  ") + name + " has " + healthy + " healthy leader key"
+                + (healthy == 1 ? "" : "s") + (healthy >= min ? "" : " (needs " + min + ")"));
         lines.add("✅  Torn account linked to this Discord account");
 
         // 3-4. Merits and the faction perk decide tiers; they don't block sign-up.

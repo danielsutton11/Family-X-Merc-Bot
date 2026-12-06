@@ -35,6 +35,8 @@ public class FakeTorn extends TornClient {
     public final java.util.Set<String> failing = Collections.synchronizedSet(new java.util.HashSet<>());
     /** Factions whose own logs and news can't be read (as if their leader keys had no faction access). */
     public final java.util.Set<Long> failingFactions = Collections.synchronizedSet(new java.util.HashSet<>());
+    /** Real-looking (16-character) keys and whose they are, for sign-up. */
+    public final Map<String, Long> keyOwners = new ConcurrentHashMap<>();
     public final List<String> calls = Collections.synchronizedList(new ArrayList<>());
 
     public FakeTorn(ObjectMapper json) {
@@ -51,6 +53,7 @@ public class FakeTorn extends TornClient {
         stricken.clear();
         failing.clear();
         failingFactions.clear();
+        keyOwners.clear();
         calls.clear();
     }
 
@@ -172,6 +175,22 @@ public class FakeTorn extends TornClient {
         }
         String[] p = path.split("/");
         try {
+            if (path.equals("/user/discord") || path.equals("/user/profile")) {
+                long owner = keyOwners.getOrDefault(apiKey, keyOwner(apiKey));
+                ObjectNode pl = players.get(owner);
+                if (pl == null) {
+                    throw new TornApiException(2, "Incorrect key (fake)");
+                }
+                ObjectNode out = json.createObjectNode();
+                if (path.equals("/user/profile")) {
+                    out.set("profile", pl.deepCopy());
+                } else {
+                    String discord = discordLinks.entrySet().stream().filter(e -> e.getValue() == owner)
+                            .map(e -> e.getKey().toString()).findFirst().orElse("");
+                    out.putObject("discord").put("discord_id", discord).put("player_id", owner);
+                }
+                return out;
+            }
             if (path.matches("/user/\\d+/discord")) {
                 Long torn = discordLinks.get(Long.parseLong(p[2]));
                 if (torn == null) {
