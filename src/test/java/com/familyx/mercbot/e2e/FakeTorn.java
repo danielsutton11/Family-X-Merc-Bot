@@ -29,6 +29,25 @@ public class FakeTorn extends TornClient {
     private final Map<Long, Long> discordLinks = new ConcurrentHashMap<>();
     private final Map<Long, List<ObjectNode>> attacks = new ConcurrentHashMap<>();
     private final Map<Long, List<ObjectNode>> news = new ConcurrentHashMap<>();
+    private final Map<Long, ObjectNode> upgrades = new ConcurrentHashMap<>();
+
+    /** A faction's /faction/upgrades: Hospitalization X (id 40, level 10) in the peace and/or war branch. */
+    public void upgrades(long faction, String state, boolean hospXInPeace, boolean hospXInWar) {
+        ObjectNode out = json.createObjectNode();
+        ObjectNode u = out.putObject("upgrades");
+        u.putObject("core").putArray("upgrades");
+        for (String branch : List.of("peace", "war")) {
+            boolean has = branch.equals("peace") ? hospXInPeace : hospXInWar;
+            ObjectNode b = u.putArray(branch).addObject().put("name", "Suppression").put("order", 1).put("multiplier", 1);
+            if (has) {
+                b.putArray("upgrades").addObject().put("id", 40).put("name", "Hospitalization").put("level", 10);
+            } else {
+                b.putArray("upgrades");
+            }
+        }
+        out.put("state", state);
+        upgrades.put(faction, out);
+    }
     private final Map<Long, Boolean> stricken = new ConcurrentHashMap<>();
     private final AtomicLong ids = new AtomicLong(500_000);
     /** Paths that fail as if Torn were down, e.g. "/faction/attacks". */
@@ -256,6 +275,10 @@ public class FakeTorn extends TornClient {
                         .sorted(java.util.Comparator.comparingLong(a -> a.path("started").asLong()))
                         .limit(limit).forEach(arr::add);
                 return out;
+            }
+            if (path.equals("/faction/upgrades")) {
+                ObjectNode u = upgrades.get(keyFaction);
+                return u == null ? json.createObjectNode() : u.deepCopy();
             }
             if (path.equals("/faction/news")) {
                 ObjectNode out = json.createObjectNode();

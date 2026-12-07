@@ -69,6 +69,35 @@ public class MercCheckJob {
         log.info("Daily merc check: {} mercs checked, {} with role changes", checked, changed);
     }
 
+    /**
+     * Hourly: re-reads each family faction's Hospitalization X, so turning war mode on or off for a
+     * ranked war shows up within the hour. Only factions whose answer changed get their mercs' roles
+     * re-synced; mercs who lose a role get the usual DM.
+     */
+    @Scheduled(cron = "0 7 * * * *", zone = "UTC")
+    public void hourlyPerks() {
+        for (FamilyFactionRepository.FamilyFaction f : factions.findActive()) {
+            long id = f.tornFactionId();
+            boolean before = perks.has(id);
+            boolean after = perks.refresh(id);
+            if (before == after) {
+                continue;
+            }
+            log.info("Hospitalization X for {} is now {}; re-syncing its mercs", f.name(), after ? "on" : "off");
+            for (Merc m : mercs.findActive()) {
+                if (m.factionId() == null || m.factionId() != id) {
+                    continue;
+                }
+                RoleSync.Result result = roles.sync(m);
+                if (!result.lost().isEmpty()) {
+                    dms.send(m.discordId(), Dms.Clean.after("LAPSED", java.time.Duration.ofDays(7)),
+                            lapseEmbed(m, m, before, result), profileButton());
+                }
+            }
+        }
+        availability.evaluate();
+    }
+
     /** Every minute: timed "off" has run out, so availability turns back on. */
     @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     public void availabilityExpiry() {
@@ -89,7 +118,8 @@ public class MercCheckJob {
         } else if (before.meritsOk() && !after.meritsOk()) {
             reason = "Today's check found your merits are no longer 10/10.";
         } else if (perkBefore && !perks.has(after.factionId())) {
-            reason = "Today's check found your faction no longer has Hospitalization X.";
+            reason = "Your faction no longer has Hospitalization X"
+                    + " (it only counts while it's active, e.g. in war mode during a ranked war).";
         } else {
             reason = "Today's check found you no longer qualify for it.";
         }
@@ -97,7 +127,7 @@ public class MercCheckJob {
         return new EmbedBuilder().setColor(Panels.WARN).setAuthor("FAMILY X MERCS")
                 .setTitle("⚠️  Your " + lost + " role" + (result.lost().size() == 1 ? " was" : "s were") + " removed")
                 .setDescription(reason + " Once that's fixed, the next daily check (04:37 UTC) restores your roles, "
-                        + "or open your profile and press **Re-check now**.")
+                        + "or open your profile and press **Re-check now**. A faction perk is re-checked every hour.")
                 .build();
     }
 

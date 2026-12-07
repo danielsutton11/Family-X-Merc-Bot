@@ -306,7 +306,7 @@ public class MercHandler implements InteractionHandler {
         eb.addField("🔑  Key", (service.keyWorking(m) ? "Working ✅" : "Not working ❌") + "\n-# checked daily"
                 + Panels.GAP, true);
         eb.addField("🎖️  Merits", (m.meritsOk() ? "10/10 ✅" : "Not 10/10 ❌") + "\n-# checked daily" + Panels.GAP, true);
-        eb.addField("🏥  Faction perk", (perk ? "Hospitalization X ✅" : "No Hospitalization X ❌") + "\n-# checked daily"
+        eb.addField("🏥  Faction perk", (perk ? "Hospitalization X ✅" : "No Hospitalization X ❌") + "\n-# checked hourly"
                 + Panels.GAP, true);
         eb.addField("⚡  Stricken", (m.strickenActive() ? "On" : "Off") + "\n-# "
                 + (!m.meritsOk() ? "needs 10/10 merits" : strickenUnlocks ? "turn on for a higher tier"

@@ -144,4 +144,23 @@ class SilverViaStrickenTest extends E2eTest {
         assertThat(BoardService.editData(b).toData().toString())
                 .contains("No Hospitalization X in your faction? Use Stricken on Silver targets");
     }
+
+    @Autowired com.familyx.mercbot.merc.MercCheckJob checkJob;
+    @Autowired com.familyx.mercbot.merc.FactionPerkService perkService;
+
+    @Test
+    void hourlyCheckDropsThePerkWhenWarModeGoesOff() {
+        jdbc.sql("UPDATE family_faction SET hosp_perk_ok = TRUE WHERE torn_faction_id = ?").param(MEDX).update();
+        merc(SHADE, SHADE_D, "Shade", MEDX, true);
+        assertThat(tiersHeld()).containsExactly("Gold");
+
+        torn.upgrades(MEDX, "war", false, true);  // ranked war: war mode on
+        checkJob.hourlyPerks();
+        assertThat(perkService.has(MEDX)).isTrue();
+
+        torn.upgrades(MEDX, "peace", false, true); // war mode off: the war branch no longer counts
+        checkJob.hourlyPerks();
+        assertThat(perkService.has(MEDX)).isFalse();
+        assertThat(tiersHeld()).containsExactly("Silver"); // Silver via Stricken
+    }
 }
