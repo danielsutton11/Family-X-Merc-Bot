@@ -57,7 +57,7 @@ class ScreensTest extends E2eTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "settings:view", "alertset:view", "alertset:edit", "billset:view", "billset:edit", "boardset:view",
-            "boardset:edit", "claimset:view", "claimset:edit", "factions:view", "factions:add", "keys:view",
+            "boardset:edit", "claimset:view", "claimset:edit", "factions:view", "factions:add", "keys:view", "keys:recheck",
             "keys:add", "lcon:view", "inv:view", "mercs:view", "mercs:blist", "payset:view", "payset:numbers",
             "rep:view", "repset:view", "repset:edit", "reqs:view", "reqs:blist", "reqs:fdisc", "reqs:find",
             "reqdef:view", "reset:view", "tiers:view", "tiers:add",

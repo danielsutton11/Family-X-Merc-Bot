@@ -39,12 +39,28 @@ public class KeyHealthJob {
         this.events = events;
     }
 
+    /** The outcome of a re-check: how many keys were checked and which still fail ("owner mention: reason"). */
+    public record Recheck(int checked, java.util.List<String> failing) {
+        public int working() {
+            return checked - failing.size();
+        }
+    }
+
     /** 04:17 UTC daily, a quiet time in TCT, off the hour to avoid scheduler pile-ups. */
     @Scheduled(cron = "0 17 4 * * *", zone = "UTC")
     public void run() {
+        Recheck r = recheck(repo.findAll());
+        log.info("Key health check: {} keys checked, {} failing", r.checked(), r.failing().size());
+    }
+
+    /**
+     * Checks these keys now, exactly as the daily check does: working keys are marked healthy again,
+     * newly failing ones are flagged and their owners told. Used by Keys → Re-check keys.
+     */
+    public synchronized Recheck recheck(java.util.List<StoredKey> list) {
         int checked = 0;
-        int failed = 0;
-        for (StoredKey k : repo.findAll()) {
+        java.util.List<String> failing = new java.util.ArrayList<>();
+        for (StoredKey k : list) {
             checked++;
             String plain = cipher.decrypt(k.keyEnc());
             String problem = probe(k, plain);
@@ -56,7 +72,7 @@ public class KeyHealthJob {
                     keys.refreshBsp(k.id(), plain);
                 }
             } else {
-                failed++;
+                failing.add("<@" + k.ownerDiscordId() + ">: " + problem);
                 if (k.healthy()) {
                     repo.markUnhealthy(k.id(), problem);
                     events.publishEvent(new KeyUnhealthyEvent(k.id(), k.ownerDiscordId(), k.factionId(), k.kind(), problem));
@@ -64,7 +80,7 @@ public class KeyHealthJob {
             }
         }
         pool.invalidate();
-        log.info("Key health check: {} keys checked, {} failing", checked, failed);
+        return new Recheck(checked, failing);
     }
 
     /** Returns null if the key is fine, or a short reason. Transient network errors don't count as failures. */

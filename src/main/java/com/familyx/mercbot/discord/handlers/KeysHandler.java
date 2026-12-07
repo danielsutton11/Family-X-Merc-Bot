@@ -53,9 +53,14 @@ public class KeysHandler implements InteractionHandler {
     private final BotSettings settings;
     private final AuditService audit;
     private final LeaderPanelService leaderPanel;
+    private final com.familyx.mercbot.keys.KeyHealthJob health;
+    private final Access access;
 
     public KeysHandler(ApiKeyService keyService, ApiKeyRepository repo, FamilyFactionRepository factions,
-                       BotSettings settings, AuditService audit, LeaderPanelService leaderPanel) {
+                       BotSettings settings, AuditService audit, LeaderPanelService leaderPanel,
+                       com.familyx.mercbot.keys.KeyHealthJob health, Access access) {
+        this.health = health;
+        this.access = access;
         this.keyService = keyService;
         this.repo = repo;
         this.factions = factions;
@@ -98,6 +103,25 @@ public class KeysHandler implements InteractionHandler {
                                 Button.secondary(CustomId.of("keys", "view"), "Cancel")))
                         .show(event);
             }
+            case "recheck" -> {
+                // Merc Managers re-check every leader key; a faction leader re-checks their own.
+                boolean all = access.isMercManager(event.getMember());
+                List<StoredKey> list = all
+                        ? repo.findAll().stream().filter(k -> k.kind() == Kind.LEADER).toList()
+                        : repo.findByOwner(user, Kind.LEADER);
+                if (list.isEmpty()) {
+                    view(user, all ? "There are no leader keys to re-check." : "You haven't added any leader keys.")
+                            .show(event);
+                    return;
+                }
+                InteractionHook hook = Screen.deferInPlace(event);
+                com.familyx.mercbot.keys.KeyHealthJob.Recheck r = health.recheck(list);
+                audit.log(user, "LEADER_KEYS_RECHECKED", "api_key", null,
+                        Map.of("checked", r.checked(), "failing", r.failing().size()),
+                        "Re-checked " + r.checked() + " leader key" + (r.checked() == 1 ? "" : "s"));
+                leaderPanel.refresh();
+                view(user, rechecked(r)).show(hook);
+            }
             case "removeconfirm" -> {
                 List<StoredKey> before = repo.findByOwner(user, Kind.LEADER);
                 int removed = keyService.removeLeaderKeys(user);
@@ -130,6 +154,15 @@ public class KeysHandler implements InteractionHandler {
         view(user, notice).show(hook);
     }
 
+    public static String rechecked(com.familyx.mercbot.keys.KeyHealthJob.Recheck r) {
+        String head = "🔄 Re-checked " + r.checked() + " key" + (r.checked() == 1 ? "" : "s") + ": ";
+        if (r.failing().isEmpty()) {
+            return head + (r.checked() == 1 ? "working ✅" : r.checked() + " working ✅");
+        }
+        return head + r.working() + " working ✅ · " + r.failing().size() + " still failing ❌\n-# "
+                + String.join("\n-# ", r.failing());
+    }
+
     private Screen view(long user, String notice) {
         int min = settings.minLeaderKeysPerFaction();
         Map<Long, FactionKeyCount> counts = repo.leaderKeyCountsByFaction();
@@ -157,6 +190,7 @@ public class KeysHandler implements InteractionHandler {
                 + " healthy keys. Add yours below." + Panels.GAP);
         return Screen.of(eb.build(), ActionRow.of(
                 Button.primary(CustomId.of("keys", "add"), "Add my key").withEmoji(Emoji.fromUnicode("➕")),
+                Button.secondary(CustomId.of("keys", "recheck"), "Re-check keys").withEmoji(Emoji.fromUnicode("🔄")),
                 Button.danger(CustomId.of("keys", "remove"), "Remove my keys").withEmoji(Emoji.fromUnicode("🗑️"))));
     }
 }
