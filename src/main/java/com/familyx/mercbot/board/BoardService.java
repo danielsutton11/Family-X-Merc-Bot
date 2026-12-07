@@ -296,7 +296,9 @@ public class BoardService {
                 + tier.name() + " contract has someone to hit."
                 : "## " + Panels.tierIcon(tier) + "  " + n + (n == 1 ? " target" : " targets") + " on the board\n"
                 + (b.claims() ? "-# Claim a target before it's hittable · Attack opens it in Torn"
-                : "-# Attack opens the target in Torn"));
+                : "-# Attack opens the target in Torn"))
+                + (tier.perkOrStricken() ? "\n-# ⚡ No Hospitalization X in your faction? Use Stricken on "
+                + tier.name() + " targets, or the hit is billed at a lower tier." : "");
         parts.add(TextDisplay.of(header));
         if (!b.rows().isEmpty()) {
             parts.add(Separator.createDivider(Separator.Spacing.SMALL));

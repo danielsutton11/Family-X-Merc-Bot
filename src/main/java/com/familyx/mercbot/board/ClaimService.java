@@ -51,9 +51,12 @@ public class ClaimService {
     private final TierRepository tiers;
     private final BotSettings settings;
     private final TornClient torn;
+    private final com.familyx.mercbot.merc.FactionPerkService perks;
 
     public ClaimService(ClaimRepository claims, TargetRepository targets, MercRepository mercs, MercService mercService,
-                        RoleSync roles, TierRepository tiers, BotSettings settings, TornClient torn) {
+                        RoleSync roles, TierRepository tiers, BotSettings settings, TornClient torn,
+                        com.familyx.mercbot.merc.FactionPerkService perks) {
+        this.perks = perks;
         this.claims = claims;
         this.targets = targets;
         this.mercs = mercs;
@@ -141,10 +144,13 @@ public class ClaimService {
      * contract that allows them are the reverse; requester overrides always need Stricken.
      */
     private List<String> strickenWarnings(Merc m, BoardTarget t, Tier tier) {
+        boolean dontUse = !t.hasOverride() && Boolean.TRUE.equals(t.revivable()) && t.conditions().allowRevivable();
+        if (tier.perkOrStricken()) {
+            return silverWarnings(m, tier, dontUse);
+        }
         if (!tier.requiresStricken()) {
             return List.of();
         }
-        boolean dontUse = !t.hasOverride() && Boolean.TRUE.equals(t.revivable()) && t.conditions().allowRevivable();
         Optional<Boolean> equipped = strickenEquipped(m);
         if (equipped.isEmpty()) {
             return List.of("-# Couldn't check your equipped weapons.");
@@ -156,6 +162,25 @@ public class ClaimService {
             out.add("🔴 **You don't have a Stricken weapon equipped**");
         }
         return out;
+    }
+
+    /**
+     * Silver via Stricken: a merc whose faction doesn't have Hospitalization X needs Stricken on a
+     * Silver hit, or it's billed lower. Warn, never block. Drains don't care about hospital time.
+     */
+    private List<String> silverWarnings(Merc m, Tier tier, boolean drain) {
+        if (drain || perks.has(m.factionId()) || !m.meritsOk()) {
+            return List.of();
+        }
+        Optional<Boolean> equipped = strickenEquipped(m);
+        if (equipped.isEmpty()) {
+            return List.of("-# Couldn't check your equipped weapons.");
+        }
+        if (equipped.get()) {
+            return List.of();
+        }
+        return List.of("🔴 **You don't have a Stricken weapon equipped**",
+                "-# Without Hospitalization X, " + tier.name() + " hits need Stricken or they're billed at a lower tier.");
     }
 
     /** Whether a weapon in slots 1–3 has the Stricken bonus; empty if the key can't read it. */

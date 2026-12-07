@@ -22,11 +22,20 @@ public final class HitRules {
      */
     public static Tier billedTier(List<Tier> tiers, Tier contractTier, boolean stricken, boolean merits, boolean perk,
                                   boolean capBelowStricken) {
+        return billedTier(tiers, contractTier, stricken, merits, perk, capBelowStricken, false);
+    }
+
+    /**
+     * As above. {@code drain} is a revivable target the requester allowed: on a perk-or-Stricken
+     * tier (Silver) hospital time doesn't matter there, so the merc needs neither the perk nor Stricken.
+     */
+    public static Tier billedTier(List<Tier> tiers, Tier contractTier, boolean stricken, boolean merits, boolean perk,
+                                  boolean capBelowStricken, boolean drain) {
         List<Tier> eligible = tiers.stream().filter(t -> t.rank() <= contractTier.rank())
                 .sorted(Comparator.comparingInt(Tier::rank).reversed()).toList();
         for (Tier t : eligible) {
             if ((t.requiresStricken() && (!stricken || capBelowStricken)) || (t.requiresMerits() && !merits)
-                    || (t.requiresPerk() && !perk)) {
+                    || (t.requiresPerk() && !perk && !(t.perkOrStricken() && (stricken || drain)))) {
                 continue;
             }
             return t;
@@ -50,7 +59,8 @@ public final class HitRules {
             return "hospital merits not maxed";
         }
         if (!perk) {
-            return "faction doesn't have Hospitalization X";
+            return !stricken && (contractTier.perkOrStricken() || contractTier.requiresStricken())
+                    ? "no Stricken and no Hospitalization X" : "faction doesn't have Hospitalization X";
         }
         return "requirements not met";
     }

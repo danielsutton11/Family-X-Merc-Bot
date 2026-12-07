@@ -99,7 +99,10 @@ public class MercHandler implements InteractionHandler {
                 mercs.setStricken(m.tornId(), on);
                 if (on) {
                     // Stricken and Gold go together: turning Stricken on also ticks the Stricken tiers.
-                    List<Integer> strickenTiers = tiers.findActive().stream().filter(Tier::requiresStricken)
+                    // Without the faction perk, Stricken is their way into Silver, so that's ticked too.
+                    boolean noPerk = !perks.has(m.factionId());
+                    List<Integer> strickenTiers = tiers.findActive().stream()
+                            .filter(t -> t.requiresStricken() || (noPerk && t.perkOrStricken()))
                             .map(Tier::id).toList();
                     mercs.setOptIns(m.tornId(), Set.copyOf(strickenTiers), strickenTiers);
                 }
@@ -298,7 +301,8 @@ public class MercHandler implements InteractionHandler {
                 + Panels.GAP, true);
         eb.addField("⚡  Stricken", (m.strickenActive() ? "On" : "Off") + "\n-# "
                 + (!m.meritsOk() ? "needs 10/10 merits" : strickenUnlocks ? "turn on for a higher tier"
-                : m.strickenActive() ? "counts for Gold" : "optional") + Panels.GAP, true);
+                : m.strickenActive() ? (Eligibility.strickenCountsForSilver(active, facts) ? "counts for Silver"
+                : "counts for Gold") : "optional") + Panels.GAP, true);
         eb.addField("🔔  Notifications", "Pings: **" + pingLabel(m.pingPref()) + "**  ·  Hit DMs: **"
                 + dmLabel(m.dmPref()) + "**", false);
 

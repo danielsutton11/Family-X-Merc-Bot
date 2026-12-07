@@ -162,7 +162,7 @@ public class TiersHandler implements InteractionHandler {
                 }
                 boolean merits = !"any".equals(value);
                 boolean stricken = "stricken".equals(value);
-                tiers.setRequirements(t.get().id(), merits, merits, stricken);
+                tiers.setRequirements(t.get().id(), merits, merits, stricken, "perkorstricken".equals(value));
                 audit.log(user, "TIER_REQUIREMENTS", "tier:" + t.get().id(), Map.of("needs", Panels.tierWhoShort(t.get())),
                         Map.of("needs", value), "Changed what **" + t.get().name() + "** needs to: " + needsLabel(value));
                 roles.syncAllInBackground(availability::evaluate);
@@ -314,10 +314,12 @@ public class TiersHandler implements InteractionHandler {
                 .addField("Price history", history.toString().trim(), false)
                 .setFooter("Rank " + t.rank() + " · colour #" + String.format("%06X", t.colour() & 0xFFFFFF));
 
-        String needs = t.requiresStricken() ? "stricken" : t.requiresMerits() ? "merits" : "any";
+        String needs = t.requiresStricken() ? "stricken" : t.perkOrStricken() ? "perkorstricken"
+                : t.requiresMerits() ? "merits" : "any";
         StringSelectMenu needsMenu = StringSelectMenu.create(CustomId.of("tiers", "needs", t.id()))
                 .addOption("Needs: any merc", "any")
                 .addOption("Needs: 10/10 merits + hosp perk", "merits")
+                .addOption("Needs: merits + hosp perk or Stricken", "perkorstricken")
                 .addOption("Needs: merits + hosp perk + Stricken", "stricken")
                 .setDefaultValues(needs).build();
         return Screen.of(eb.build(),
@@ -426,6 +428,7 @@ public class TiersHandler implements InteractionHandler {
         return switch (value) {
             case "stricken" -> "merits + hosp perk + Stricken";
             case "merits" -> "10/10 merits + hosp perk";
+            case "perkorstricken" -> "10/10 merits + hosp perk or Stricken";
             default -> "any merc";
         };
     }

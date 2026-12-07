@@ -154,6 +154,7 @@ public class Panels {
     /** What a merc needs for a tier, kept short so the three cards line up. */
     static String signupNeeds(Tier t) {
         if (t.requiresStricken()) return "Silver\n-# + Stricken";
+        if (t.perkOrStricken()) return "10/10 merits\n-# + max hosp perk or Stricken";
         if (t.requiresMerits()) return "10/10 merits\n-# + max hosp perk";
         return "Open to all\n-# no requirements";
     }
@@ -251,6 +252,7 @@ public class Panels {
     /** Who does the hits at this tier, in requester-friendly words. */
     public static String tierWho(Tier t) {
         if (t.requiresStricken()) return "10/10 merits, max hosp perk and Stricken";
+        if (t.perkOrStricken()) return "10/10 merits and max hosp perk or Stricken";
         if (t.requiresMerits()) return "10/10 merits and max hosp perk";
         return "Any merc";
     }
@@ -258,6 +260,7 @@ public class Panels {
     /** Shorter version for side-by-side tier cards. */
     public static String tierWhoShort(Tier t) {
         if (t.requiresStricken()) return "Silver + Stricken";
+        if (t.perkOrStricken()) return "Merits + hosp perk or Stricken";
         if (t.requiresMerits()) return "Merits + hosp perk";
         return "Any merc";
     }

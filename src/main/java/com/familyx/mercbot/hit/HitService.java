@@ -225,7 +225,8 @@ public class HitService {
         boolean merits = starter.meritsOk();
         boolean perk = perks.has(starter.factionId());
         boolean cap = !c.mercMe() && !row.hasOverride() && Boolean.TRUE.equals(row.revivable());
-        Tier billed = HitRules.billedTier(active, contractTier, f.stricken(), merits, perk, cap);
+        boolean drain = !row.hasOverride() && Boolean.TRUE.equals(row.revivable()) && row.conditions().allowRevivable();
+        Tier billed = HitRules.billedTier(active, contractTier, f.stricken(), merits, perk, cap, drain);
         String downgrade = HitRules.downgradeReason(contractTier, billed, f.stricken(), merits, perk, cap);
         long amount = billed.id() == contractTier.id() ? Pricing.discounted(c.unitPrice(), c.discountPct())
                 : hits.priceAt(billed.id(), c.createdAt());

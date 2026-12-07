@@ -22,7 +22,10 @@ public final class Eligibility {
     /** Does the merc meet this tier's requirements (ignoring opt-outs)? */
     public static boolean meets(Tier tier, Facts f) {
         if (tier.requiresMerits() && !f.meritsOk()) return false;
-        if (tier.requiresPerk() && !f.factionPerkOk()) return false;
+        // Silver via Stricken: on a perk-or-Stricken tier, merits + Stricken stands in for the perk.
+        if (tier.requiresPerk() && !f.factionPerkOk() && !(tier.perkOrStricken() && f.strickenOptIn() && f.meritsOk())) {
+            return false;
+        }
         if (tier.requiresStricken() && !(f.strickenOptIn() && f.meritsOk())) return false;
         return true;
     }
@@ -41,6 +44,11 @@ public final class Eligibility {
                     .map(t -> Set.of(t.id())).orElse(Set.of());
         }
         return wanted.stream().map(Tier::id).collect(Collectors.toSet());
+    }
+
+    /** True when this merc's Stricken is what gets them a perk-or-Stricken tier (no faction perk). */
+    public static boolean strickenCountsForSilver(List<Tier> tiers, Facts f) {
+        return !f.factionPerkOk() && f.meritsOk() && tiers.stream().anyMatch(Tier::perkOrStricken);
     }
 
     /** The highest tier this merc would qualify for if they turned Stricken on (for the profile hint). */

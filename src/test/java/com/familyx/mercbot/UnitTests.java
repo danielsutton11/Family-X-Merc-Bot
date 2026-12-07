@@ -487,4 +487,49 @@ class UnitTests {
         assertEquals("Faction cut should be 0 to 50%.", com.familyx.mercbot.discord.handlers.BillingSettingsHandler.check(
                 new BigDecimal("51"), new BigDecimal("75"), new BigDecimal("100")));
     }
+
+    // ------------------------------------------------------------------ Silver via Stricken (Dec 2026)
+
+    private static final Tier BRONZE = new Tier(1, "Bronze", 1, 0, false, false, false, null, null, null, true, false, 1_000_000);
+    private static final Tier SILVER = new Tier(2, "Silver", 2, 0, true, true, false, null, null, null, true, false, 2_400_000, true);
+    private static final Tier GOLD = new Tier(3, "Gold", 3, 0, true, true, true, null, null, null, true, false, 2_900_000);
+    private static final List<Tier> TIERS = List.of(BRONZE, SILVER, GOLD);
+
+    @Test
+    void silverCanBeReachedWithMeritsAndStricken() {
+        // facts: merits, perk, Stricken on
+        assertEquals(Set.of(2), Eligibility.tiersToHold(TIERS, new Eligibility.Facts(true, false, true, Set.of()), true));
+        assertEquals(Set.of(1), Eligibility.tiersToHold(TIERS, new Eligibility.Facts(true, false, false, Set.of()), true));
+        assertEquals(Set.of(1), Eligibility.tiersToHold(TIERS, new Eligibility.Facts(false, false, true, Set.of()), true));
+        // Perk route unchanged, Gold still needs everything
+        assertEquals(Set.of(2), Eligibility.tiersToHold(TIERS, new Eligibility.Facts(true, true, false, Set.of()), true));
+        assertEquals(Set.of(3), Eligibility.tiersToHold(TIERS, new Eligibility.Facts(true, true, true, Set.of()), true));
+        // The profile hint and the "counts for Silver" line
+        assertEquals(true, Eligibility.strickenWouldUnlock(TIERS, new Eligibility.Facts(true, false, false, Set.of())));
+        assertEquals(true, Eligibility.strickenCountsForSilver(TIERS, new Eligibility.Facts(true, false, true, Set.of())));
+        assertEquals(false, Eligibility.strickenCountsForSilver(TIERS, new Eligibility.Facts(true, true, true, Set.of())));
+        // A Silver tier without the option keeps the old rule
+        Tier plainSilver = new Tier(2, "Silver", 2, 0, true, true, false, null, null, null, true, false, 2_400_000);
+        assertEquals(Set.of(1), Eligibility.tiersToHold(List.of(BRONZE, plainSilver, GOLD),
+                new Eligibility.Facts(true, false, true, Set.of()), true));
+    }
+
+    @Test
+    void silverHitsWithoutThePerkNeedStrickenExceptOnDrains() {
+        // args: stricken, merits, perk, capBelowStricken, drain
+        assertEquals(SILVER, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, true, true, false, false, false));
+        assertEquals(BRONZE, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, false, true, false, false, false));
+        assertEquals("no Stricken and no Hospitalization X",
+                com.familyx.mercbot.hit.HitRules.downgradeReason(SILVER, BRONZE, false, true, false, false));
+        // Perk merc: no Stricken needed
+        assertEquals(SILVER, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, false, true, true, false, false));
+        // Drains: Silver either way
+        assertEquals(SILVER, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, false, true, false, true, true));
+        assertEquals(SILVER, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, GOLD, false, true, false, true, true));
+        // Gold contract, no perk: Stricken gets Silver, no Stricken gets Bronze
+        assertEquals(SILVER, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, GOLD, true, true, false, false, false));
+        assertEquals(BRONZE, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, GOLD, false, true, false, false, false));
+        // No merits: Bronze whatever
+        assertEquals(BRONZE, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, true, false, false, false, true));
+    }
 }

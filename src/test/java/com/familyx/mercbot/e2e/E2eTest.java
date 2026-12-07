@@ -96,6 +96,10 @@ public abstract class E2eTest {
         if (seed == null) {
             seed = new ClassPathResource("db/migration/V2__seed_tiers_and_factions.sql")
                     .getContentAsString(StandardCharsets.UTF_8).replaceAll("(?m)--.*$", "");
+            // Later migrations that change seeded rows (not the schema) are replayed too.
+            String v16 = new ClassPathResource("db/migration/V16__silver_via_stricken.sql")
+                    .getContentAsString(StandardCharsets.UTF_8).replaceAll("(?m)--.*$", "");
+            seed += ";" + v16.substring(v16.indexOf("UPDATE"));
         }
         List<String> tables = jdbc.sql("""
                         SELECT tablename FROM pg_tables WHERE schemaname = 'public'

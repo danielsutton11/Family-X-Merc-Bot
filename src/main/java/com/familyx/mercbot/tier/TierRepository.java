@@ -11,7 +11,23 @@ public class TierRepository {
     /** A tier with its current price. */
     public record Tier(int id, String name, int rank, int colour, boolean requiresMerits, boolean requiresPerk,
                        boolean requiresStricken, Long roleId, Long channelId, Long boardMessageId,
-                       boolean enabled, boolean autoHidden, long pricePerHit) {
+                       boolean enabled, boolean autoHidden, long pricePerHit, boolean strickenForPerk) {
+
+        /** Without the Stricken-for-perk option (most tiers). */
+        public Tier(int id, String name, int rank, int colour, boolean requiresMerits, boolean requiresPerk,
+                    boolean requiresStricken, Long roleId, Long channelId, Long boardMessageId,
+                    boolean enabled, boolean autoHidden, long pricePerHit) {
+            this(id, name, rank, colour, requiresMerits, requiresPerk, requiresStricken, roleId, channelId,
+                    boardMessageId, enabled, autoHidden, pricePerHit, false);
+        }
+
+        /**
+         * Stricken can stand in for the faction perk on this tier (Silver: 10/10 merits plus
+         * Hospitalization X or Stricken). Only meaningful on a tier that needs the perk but not Stricken.
+         */
+        public boolean perkOrStricken() {
+            return strickenForPerk && requiresPerk && !requiresStricken;
+        }
 
         /** Shown on the request panel: switched on, and not hidden for having no mercs. */
         public boolean offered() {
@@ -24,6 +40,7 @@ public class TierRepository {
 
         public String requirements() {
             if (requiresStricken) return "10/10 merits + perk + Stricken";
+            if (perkOrStricken()) return "10/10 merits + perk or Stricken";
             if (requiresMerits) return "10/10 merits + perk";
             return "Any merc";
         }
@@ -48,7 +65,8 @@ public class TierRepository {
                         rs.getBoolean("requires_stricken"),
                         nullableLong(rs, "role_id"), nullableLong(rs, "channel_id"),
                         nullableLong(rs, "board_message_id"), rs.getBoolean("enabled"),
-                        rs.getBoolean("auto_hidden"), rs.getLong("price_per_hit")))
+                        rs.getBoolean("auto_hidden"), rs.getLong("price_per_hit"),
+                        rs.getBoolean("stricken_for_perk")))
                 .list();
     }
 
@@ -78,9 +96,10 @@ public class TierRepository {
                 .params(name, rank, colour, tierId).update();
     }
 
-    public void setRequirements(int tierId, boolean merits, boolean perk, boolean stricken) {
-        jdbc.sql("UPDATE tier SET requires_merits = ?, requires_perk = ?, requires_stricken = ? WHERE id = ?")
-                .params(merits, perk, stricken, tierId).update();
+    public void setRequirements(int tierId, boolean merits, boolean perk, boolean stricken, boolean strickenForPerk) {
+        jdbc.sql("UPDATE tier SET requires_merits = ?, requires_perk = ?, requires_stricken = ?, "
+                        + "stricken_for_perk = ? WHERE id = ?")
+                .params(merits, perk, stricken, strickenForPerk, tierId).update();
     }
 
     public void setEnabled(int tierId, boolean enabled) {
