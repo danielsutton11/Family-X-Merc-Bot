@@ -560,4 +560,17 @@ class UnitTests {
         // No state given: peace
         assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(upgrades(null, false, true)));
     }
+
+    @Test
+    void profileTierMenuOnlyOffersTiersTheMercQualifiesFor() {
+        java.util.function.Function<Eligibility.Facts, List<String>> menu = f ->
+                com.familyx.mercbot.discord.handlers.MercHandler.menuTiers(TIERS, f).stream().map(Tier::name).toList();
+        // Circle X in peace: merits + Stricken, no perk -> no Gold, even if Gold is still ticked
+        assertEquals(List.of("Bronze", "Silver"), menu.apply(new Eligibility.Facts(true, false, true, Set.of())));
+        assertEquals(List.of("Bronze"), menu.apply(new Eligibility.Facts(true, false, false, Set.of())));
+        assertEquals(List.of("Bronze", "Silver", "Gold"), menu.apply(new Eligibility.Facts(true, true, true, Set.of())));
+        assertEquals(List.of("Bronze", "Silver"), menu.apply(new Eligibility.Facts(true, true, false, Set.of())));
+        // Opting out doesn't hide a tier: it's listed unticked
+        assertEquals(List.of("Bronze", "Silver"), menu.apply(new Eligibility.Facts(true, false, true, Set.of(2))));
+    }
 }

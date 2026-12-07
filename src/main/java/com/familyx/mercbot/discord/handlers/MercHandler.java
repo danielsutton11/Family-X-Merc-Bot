@@ -165,19 +165,28 @@ public class MercHandler implements InteractionHandler {
 
     // ------------------------------------------------------------------ profile menus
 
+    /**
+     * The tiers listed in the profile's tier menu: those the merc qualifies for right now, ignoring
+     * opt-outs. A tier they can't get (Gold without the faction perk) isn't offered, and its opt-in
+     * is left as it was, so it's back, still ticked, once they qualify again.
+     */
+    public static List<Tier> menuTiers(List<Tier> active, Eligibility.Facts facts) {
+        return active.stream().filter(t -> Eligibility.meets(t, facts)).toList();
+    }
+
     @Override
     public void stringSelect(StringSelectInteractionEvent event, CustomId id) {
         long user = event.getUser().getIdLong();
         if ("tiers".equals(id.sub())) {
             withMercSlow(user, event, m -> {
                 Set<Integer> wanted = event.getValues().stream().map(Integer::parseInt).collect(Collectors.toSet());
-                List<Tier> active = tiers.findActive();
+                List<Tier> shown = menuTiers(tiers.findActive(), roles.facts(m));
                 // Only the tiers that were in the menu change. Stricken tiers (Gold) are only listed
-                // while Stricken is on, and unticking one turns Stricken off instead.
-                List<Integer> plain = active.stream().filter(t -> !t.requiresStricken()).map(Tier::id).toList();
+                // while the merc qualifies for them, and unticking one turns Stricken off instead.
+                List<Integer> plain = shown.stream().filter(t -> !t.requiresStricken()).map(Tier::id).toList();
                 mercs.setOptIns(m.tornId(), wanted, plain);
                 String extra = "";
-                boolean strickenDropped = m.strickenActive() && active.stream()
+                boolean strickenDropped = m.strickenActive() && shown.stream()
                         .anyMatch(t -> t.requiresStricken() && !wanted.contains(t.id()));
                 if (strickenDropped) {
                     mercs.setStricken(m.tornId(), false);
@@ -321,8 +330,8 @@ public class MercHandler implements InteractionHandler {
                     "Availability: off until " + TIME.format(m.availableUntil()) + " UTC").build();
         }
 
-        // Stricken tiers (Gold) only appear here while Stricken is on (Stricken on = Gold on).
-        List<Tier> menuTiers = active.stream().filter(t -> !t.requiresStricken() || m.strickenActive()).toList();
+        // Only tiers the merc qualifies for right now are listed (Gold needs Stricken on and the perk).
+        List<Tier> menuTiers = menuTiers(active, facts);
         StringSelectMenu.Builder tierMenu = StringSelectMenu.create(CustomId.of("merc", "tiers"))
                 .setPlaceholder("Tiers I want: none").setRequiredRange(0, Math.max(1, menuTiers.size()));
         Set<String> wanted = new HashSet<>();
