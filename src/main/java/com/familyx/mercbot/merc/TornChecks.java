@@ -22,9 +22,28 @@ public final class TornChecks {
         return levelOf(merits, HOSP_MERIT_ID) >= MAX_LEVEL;
     }
 
-    /** True if /faction/upgrades shows Hospitalization X (id 40) at level 10, or unlocked by name. */
-    public static boolean hasHospitalizationX(JsonNode upgrades) {
-        return levelOf(upgrades, HOSP_X_UPGRADE_ID) >= MAX_LEVEL || hasNamed(upgrades, "Hospitalization X");
+    /**
+     * True if /faction/upgrades shows Hospitalization X (id 40) at level 10, or unlocked by name, in
+     * the upgrades that apply right now: the core upgrades plus the branch matching the faction's
+     * {@code state}. A faction in peace with Hospitalization X only in its war branch doesn't hold it
+     * (it only applies while war mode is on). Without a state, only peace counts.
+     */
+    public static boolean hasHospitalizationX(JsonNode response) {
+        if (response == null || response.isMissingNode() || response.isNull()) {
+            return false;
+        }
+        JsonNode upgrades = response.path("upgrades");
+        if (!upgrades.isObject() || !(upgrades.has("peace") || upgrades.has("war"))) {
+            // Not the branch layout we know: search what we were given.
+            return held(response);
+        }
+        String state = response.path("state").asText("peace").trim().toLowerCase(java.util.Locale.ROOT);
+        String branch = "war".equals(state) ? "war" : "peace";
+        return held(upgrades.path("core")) || held(upgrades.path(branch));
+    }
+
+    private static boolean held(JsonNode node) {
+        return levelOf(node, HOSP_X_UPGRADE_ID) >= MAX_LEVEL || hasNamed(node, "Hospitalization X");
     }
 
     /** The highest "level" found on any object with this id, or -1 if none. */

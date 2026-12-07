@@ -532,4 +532,32 @@ class UnitTests {
         // No merits: Bronze whatever
         assertEquals(BRONZE, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, true, false, false, false, true));
     }
+
+    // ------------------------------------------------------------------ Hospitalization X follows war/peace state
+
+    private static com.fasterxml.jackson.databind.JsonNode upgrades(String state, boolean inPeace, boolean inWar) {
+        String hosp = "{\"id\":40,\"name\":\"Hospitalization\",\"level\":10}";
+        String other = "{\"id\":12,\"name\":\"Something\",\"level\":10}";
+        String json = "{\"upgrades\":{\"core\":{\"upgrades\":[" + other + "]},"
+                + "\"peace\":[{\"name\":\"Suppression\",\"order\":1,\"multiplier\":1,\"upgrades\":[" + (inPeace ? hosp : other) + "]}],"
+                + "\"war\":[{\"name\":\"Suppression\",\"order\":1,\"multiplier\":1,\"upgrades\":[" + (inWar ? hosp : other) + "]}]}"
+                + (state == null ? "" : ",\"state\":\"" + state + "\"") + "}";
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void hospitalizationXOnlyCountsInTheBranchForTheFactionsState() {
+        // Circle X: Hospitalization X only in the war branch, war mode off
+        assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(upgrades("peace", false, true)));
+        assertEquals(true, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(upgrades("war", false, true)));
+        assertEquals(true, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(upgrades("peace", true, false)));
+        assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(upgrades("war", true, false)));
+        assertEquals(true, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(upgrades("PEACE", true, true)));
+        // No state given: peace
+        assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(upgrades(null, false, true)));
+    }
 }
