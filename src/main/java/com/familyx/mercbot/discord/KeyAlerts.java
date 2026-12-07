@@ -60,7 +60,7 @@ public class KeyAlerts {
         leaderPanel.refresh();
     }
 
-    private void checkFactionMinimum(long factionId) {
+    public void checkFactionMinimum(long factionId) {
         int min = settings.minLeaderKeysPerFaction();
         FactionKeyCount count = keys.leaderKeyCountsByFaction().get(factionId);
         int healthy = count == null ? 0 : count.healthy();

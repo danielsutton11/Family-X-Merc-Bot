@@ -35,6 +35,12 @@ public class RoleSync {
     /** Tier roles gained and lost by one sync, for DMs. */
     public record Result(List<String> gained, List<String> lost, List<String> held) {
         public static final Result NONE = new Result(List.of(), List.of(), List.of());
+        /** Discord says this person isn't a member of the server (they left). */
+        public static final Result NOT_IN_SERVER = new Result(List.of(), List.of(), List.of());
+
+        public boolean notInServer() {
+            return this == NOT_IN_SERVER;
+        }
     }
 
     private final JDA jda;
@@ -85,7 +91,8 @@ public class RoleSync {
             member = guild.retrieveMemberById(m.discordId()).complete();
         } catch (ErrorResponseException e) {
             log.info("Merc {} isn't in the server; roles not synced", m.tornId());
-            return Result.NONE;
+            return e.getErrorResponse() == net.dv8tion.jda.api.requests.ErrorResponse.UNKNOWN_MEMBER
+                    ? Result.NOT_IN_SERVER : Result.NONE;
         }
         List<Tier> active = tiers.findActive();
         Set<Integer> hold = tiersFor(m, active, mercs.optedOut(m.tornId()));

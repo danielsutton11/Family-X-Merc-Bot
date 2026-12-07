@@ -30,9 +30,12 @@ public class MercCheckJob {
     private final FamilyFactionRepository factions;
     private final TierAvailability availability;
     private final Dms dms;
+    private final MercDepartures departures;
 
     public MercCheckJob(MercRepository mercs, MercService service, RoleSync roles, FactionPerkService perks,
-                        FamilyFactionRepository factions, TierAvailability availability, Dms dms) {
+                        FamilyFactionRepository factions, TierAvailability availability, Dms dms,
+                        MercDepartures departures) {
+        this.departures = departures;
         this.mercs = mercs;
         this.service = service;
         this.roles = roles;
@@ -57,6 +60,11 @@ public class MercCheckJob {
             }
             Merc after = mercs.findByTorn(before.tornId()).orElse(before);
             RoleSync.Result result = roles.sync(after);
+            if (result.notInServer()) {
+                // Left the Discord while the bot was offline (e.g. during a deploy).
+                departures.leftDiscord(after.discordId());
+                continue;
+            }
             if (!result.lost().isEmpty() || !result.gained().isEmpty()) {
                 changed++;
             }

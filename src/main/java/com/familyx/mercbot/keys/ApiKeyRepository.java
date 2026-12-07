@@ -64,18 +64,35 @@ public class ApiKeyRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM api_key WHERE id = ?").param(id).query(this::map).optional();
     }
 
+    /** Keys that have been failing since before {@code cutoff}. */
+    public List<StoredKey> failingSince(Instant cutoff) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM api_key WHERE NOT healthy AND unhealthy_since <= ?")
+                .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC)).query(this::map).list();
+    }
+
+    public void deleteById(long id) {
+        jdbc.sql("DELETE FROM api_key WHERE id = ?").param(id).update();
+    }
+
+    /** Discord ids of everyone who owns a leader key. */
+    public List<Long> leaderKeyOwners() {
+        return jdbc.sql("SELECT DISTINCT owner_discord_id FROM api_key WHERE kind = 'LEADER'").query(Long.class).list();
+    }
+
     public int deleteByOwner(long discordId, Kind kind) {
         return jdbc.sql("DELETE FROM api_key WHERE owner_discord_id = ? AND kind = ?")
                 .params(discordId, kind.name()).update();
     }
 
     public void markUnhealthy(long id, String reason) {
-        jdbc.sql("UPDATE api_key SET healthy = FALSE, unhealthy_reason = ?, last_checked_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE api_key SET healthy = FALSE, unhealthy_reason = ?, last_checked_at = now(), "
+                        + "unhealthy_since = COALESCE(unhealthy_since, now()) WHERE id = ?")
                 .params(reason, id).update();
     }
 
     public void markHealthy(long id) {
-        jdbc.sql("UPDATE api_key SET healthy = TRUE, unhealthy_reason = NULL, last_checked_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE api_key SET healthy = TRUE, unhealthy_reason = NULL, unhealthy_since = NULL, "
+                        + "last_checked_at = now() WHERE id = ?")
                 .param(id).update();
     }
 

@@ -573,4 +573,11 @@ class UnitTests {
         // Opting out doesn't hide a tier: it's listed unticked
         assertEquals(List.of("Bronze", "Silver"), menu.apply(new Eligibility.Facts(true, false, true, Set.of(2))));
     }
+
+    @Test
+    void mercLeftDiscordNoteWording() {
+        assertEquals("Shade [2100002] · Med X · Silver\nTaken out of service and their merc key removed."
+                        + "\n-# Earned shares are still owed. If they come back, they sign up again.",
+                com.familyx.mercbot.merc.MercDepartures.note("Shade", 2100002, "Med X", "Silver"));
+    }
 }

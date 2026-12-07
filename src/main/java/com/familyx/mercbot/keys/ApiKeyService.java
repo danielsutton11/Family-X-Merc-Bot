@@ -108,6 +108,11 @@ public class ApiKeyService {
     }
 
     /** Removes every leader key the user added. */
+    /** The key pool re-reads which keys it can use. */
+    public void invalidatePool() {
+        pool.invalidate();
+    }
+
     public int removeLeaderKeys(long discordUserId) {
         int removed = repo.deleteByOwner(discordUserId, Kind.LEADER);
         pool.invalidate();
