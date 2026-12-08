@@ -588,4 +588,12 @@ class UnitTests {
         assertEquals("┃ᴍᴇʀᴄ・ᴍᴀɴᴀɢᴇᴍᴇɴᴛ", com.familyx.mercbot.discord.Fancy.channel("merc-management"));
         assertEquals("┃ᴍᴇʀᴄꜱ・ᴄʜᴀᴛ", com.familyx.mercbot.discord.Fancy.channel("mercs-chat"));
     }
+
+    @Test
+    void boardNamesLinkToTornProfiles() {
+        assertEquals("[**Tamsin**](https://www.torn.com/profiles.php?XID=2200001)",
+                com.familyx.mercbot.board.BoardService.profileLink("Tamsin", 2200001));
+        assertEquals("[**-BAMA\\_BEAST-**](https://www.torn.com/profiles.php?XID=3413058)",
+                com.familyx.mercbot.board.BoardService.profileLink("-BAMA_BEAST-", 3413058));
+    }
 }

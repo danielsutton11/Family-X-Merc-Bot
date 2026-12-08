@@ -343,7 +343,7 @@ public class BoardService {
         boolean gold = tier.requiresStricken();
         boolean revivableOnGold = gold && Boolean.TRUE.equals(t.revivable()) && t.conditions().allowRevivable();
         String name = t.name() == null ? "Player " + t.tornId() : t.name();
-        String line1 = "**" + name + "** [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level());
+        String line1 = profileLink(name, t.tornId()) + " [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level());
         String line2 = "BSP **" + BspService.format(r.bsp()) + "** · " + attackLabel(t) + " · " + contractLabel(t);
         List<String> hints = new ArrayList<>();
         hints.add(t.ref());
@@ -378,6 +378,13 @@ public class BoardService {
             hints.add((t.hitsRequired() - t.hitsDone()) + " hits left");
         }
         return line1 + "\n" + line2 + "\n-# " + String.join(" · ", hints);
+    }
+
+    /** The player's name in bold, linking to their Torn profile. */
+    public static String profileLink(String name, long tornId) {
+        String safe = name.replace("\\", "\\\\").replace("_", "\\_").replace("*", "\\*")
+                .replace("[", "\\[").replace("]", "\\]");
+        return "[**" + safe + "**](https://www.torn.com/profiles.php?XID=" + tornId + ")";
     }
 
     /** The attack the contract wants. Mug is bold: finishing with Hospitalize instead doesn't count. */

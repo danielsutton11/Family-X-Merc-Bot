@@ -137,7 +137,7 @@ public class PingService {
                     + BoardRules.activity(t, now)
                     + (t.hitsRequired() == null ? "" : " · " + (t.hitsRequired() - t.hitsDone()) + " hits left");
             rows.add(TextDisplay.of(
-                    "**" + name + "** [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level())
+                    BoardService.profileLink(name, t.tornId()) + " [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level())
                             + "\nBSP **" + BspService.format(bsp.getOrDefault(t.tornId(), b.bsp())) + "** · "
                             + BoardService.contractLabel(t) + "\n-# " + line3));
         }
