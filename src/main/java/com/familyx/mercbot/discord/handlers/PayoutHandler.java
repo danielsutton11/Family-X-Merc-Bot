@@ -170,7 +170,10 @@ public class PayoutHandler implements InteractionHandler {
                 if (!leaderOf(event, service.pool())) {
                     return;
                 }
-                Optional<Settlement> s = repo.settlement(Long.parseLong(event.getValues().getFirst()));
+                String value = event.getValues().getFirst();
+                Optional<Settlement> s = value.startsWith("now:")
+                        ? service.settleNow(Long.parseLong(value.substring(4)), event.getUser().getIdLong())
+                        : repo.settlement(Long.parseLong(value));
                 if (s.isEmpty()) {
                     note(event, "That settlement no longer exists.");
                     return;

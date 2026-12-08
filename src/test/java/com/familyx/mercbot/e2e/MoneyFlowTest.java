@@ -255,6 +255,30 @@ class MoneyFlowTest extends E2eTest {
     }
 
     @Test
+    void settleNowClosesWhatsOwedSoFarWithoutWaitingForThePeriod() {
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.SETTLEMENT, "WEEKLY", null);
+        Contract c = gold(1, TAMSIN);
+        hosp(SHADE, MEDX, TAMSIN, T20);
+        pollAttacks();
+        payInFull(endAndInvoice(c));
+        assertThat(payoutRepo.unsettled(MEDX)).isEqualTo(2_871_000L);
+        assertThat(payoutRepo.inProgress(MEDX)).isEmpty();
+
+        PayoutRepository.Settlement s = payouts.settleNow(MEDX, LEADER_DISCORD).orElseThrow();
+        assertThat(s.total()).isEqualTo(2_871_000L);
+        assertThat(payoutRepo.unsettled(MEDX)).isZero();
+        assertThat(payouts.settleNow(MEDX, LEADER_DISCORD)).as("nothing left to settle").isEmpty();
+
+        payouts.settle(); // the scheduled run doesn't settle the same shares again
+        assertThat(payoutRepo.inProgress(MEDX)).hasSize(1);
+
+        assertThat(payouts.markSent(s, LEADER_DISCORD)).isTrue();
+        assertThat(payouts.markReceived(payoutRepo.settlement(s.id()).orElseThrow(), 8_000_000 + MEDX)).isTrue();
+        assertThat(payouts.payoutString(payouts.generate(MEDX, 8_000_000 + MEDX).orElseThrow().id()))
+                .isEqualTo("[[" + SHADE + ",2871000]]");
+    }
+
+    @Test
     void medXSharesWaitForSettlementBeforeTheirPayout() {
         Contract c = gold(1, TAMSIN);
         hosp(SHADE, MEDX, TAMSIN, T20);

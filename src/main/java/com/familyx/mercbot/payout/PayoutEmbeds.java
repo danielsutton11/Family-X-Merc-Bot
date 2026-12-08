@@ -114,14 +114,22 @@ public class PayoutEmbeds {
                 open.isEmpty() ? credit.asDisabled() : credit));
         if (isPool) {
             List<Settlement> all = repo.inProgress(null);
-            if (!all.isEmpty()) {
-                StringSelectMenu.Builder pick = StringSelectMenu.create(CustomId.of("payout", "settle"))
-                        .setPlaceholder("Settle with a faction…");
-                for (Settlement s : all.subList(0, Math.min(25, all.size()))) {
-                    pick.addOption(trim(name(s.factionId()) + " · " + Money.full(s.total()), 100), Long.toString(s.id()),
-                            trim(period(s) + " · " + ("SENT".equals(s.status()) ? "sent, waiting for them" : "owed"), 100),
-                            Emoji.fromUnicode("SENT".equals(s.status()) ? "📨" : "🤝"));
+            StringSelectMenu.Builder pick = StringSelectMenu.create(CustomId.of("payout", "settle"))
+                    .setPlaceholder("Settle with a faction…");
+            for (Settlement s : all.subList(0, Math.min(25, all.size()))) {
+                pick.addOption(trim(name(s.factionId()) + " · " + Money.full(s.total()), 100), Long.toString(s.id()),
+                        trim(period(s) + " · " + ("SENT".equals(s.status()) ? "sent, waiting for them" : "owed"), 100),
+                        Emoji.fromUnicode("SENT".equals(s.status()) ? "📨" : "🤝"));
+            }
+            // What's building up this period can be settled straight away (e.g. already paid them).
+            for (FamilyFaction other : factions.findActive()) {
+                long building = other.tornFactionId() == id ? 0 : repo.unsettled(other.tornFactionId());
+                if (building > 0 && pick.getOptions().size() < 25) {
+                    pick.addOption(trim(name(other.tornFactionId()) + " · " + Money.full(building), 100),
+                            "now:" + other.tornFactionId(), "this period so far · settle now", Emoji.fromUnicode("⏩"));
                 }
+            }
+            if (!pick.getOptions().isEmpty()) {
                 rows.add(ActionRow.of(pick.build()));
             }
         }

@@ -215,6 +215,14 @@ public class PayoutRepository {
                 .param("f", faction).query(Long.class).single();
     }
 
+    /** When the oldest owed share not yet in a settlement became owed. */
+    public Optional<Instant> oldestUnsettled(long faction) {
+        return Optional.ofNullable(jdbc.sql("""
+                        SELECT min(owed_at) FROM hit_share
+                        WHERE state = 'OWED' AND settlement_id IS NULL AND faction_id = :f""")
+                .param("f", faction).query(java.sql.Timestamp.class).single()).map(java.sql.Timestamp::toInstant);
+    }
+
     /** Puts a faction's unsettled owed shares (owed before the end) into one settlement. Empty → none. */
     public Optional<Long> settlePeriod(long faction, Instant start, Instant end) {
         boolean any = jdbc.sql("""

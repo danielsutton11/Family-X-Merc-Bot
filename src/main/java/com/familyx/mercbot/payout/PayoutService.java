@@ -224,6 +224,24 @@ public class PayoutService {
         }
     }
 
+    /**
+     * Settle now: closes what a faction is owed so far into a settlement straight away, instead of
+     * waiting for the period to close (e.g. Capacity X has already paid them). Later shares go in
+     * the next settlement as usual.
+     */
+    public Optional<Settlement> settleNow(long faction, long by) {
+        Instant now = Instant.now();
+        Optional<Instant> start = repo.oldestUnsettled(faction);
+        if (start.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<Settlement> s = repo.settlePeriod(faction, start.get(), now.plusSeconds(1)).flatMap(repo::settlement);
+        s.ifPresent(x -> audit.log(by, "SETTLEMENT_EARLY", "settlement:" + x.id(), null, Map.of("total", x.total()),
+                "Settled **" + embeds.name(faction) + "** early: " + Money.full(x.total()) + " (" + embeds.period(x) + ")"));
+        refreshAll();
+        return s;
+    }
+
     /** Capacity X has sent the money: ping the faction's leaders in the payouts channel. */
     public boolean markSent(Settlement s, long by) {
         if (!repo.markSent(s.id(), by)) {
