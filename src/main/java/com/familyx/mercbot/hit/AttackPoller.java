@@ -30,18 +30,26 @@ public class AttackPoller {
     private static final long OVERLAP_S = 300;
     private static final int PAGE = 100;
     private static final int MAX_PAGES = 5;
+    /** With no running contracts, never read further back than this. */
+    private static final long IDLE_LOOKBACK_S = 3600;
+    /** A cursor this far behind is logged as a stall. */
+    private static final long STALL_S = 900;
 
     private final FamilyFactionRepository factions;
     private final TornKeyPool pool;
     private final HitService hits;
     private final SettingsRepository settings;
     private final Map<Long, Instant> lastWarned = new ConcurrentHashMap<>();
+    private final Map<Long, Instant> lastStallWarned = new ConcurrentHashMap<>();
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
     /** Per faction: every fight that ended before this has been read and processed. */
     private final Map<Long, Instant> readThrough = new ConcurrentHashMap<>();
     private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices;
 
     public AttackPoller(FamilyFactionRepository factions, TornKeyPool pool, HitService hits, SettingsRepository settings,
-                        org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices) {
+                        org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices,
+                        org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        this.jdbc = jdbc;
         this.invoices = invoices;
         this.factions = factions;
         this.pool = pool;
@@ -102,11 +110,24 @@ public class AttackPoller {
         return readThrough.values().stream().min(Instant::compareTo).orElse(null);
     }
 
+    /** When the oldest contract still collecting hits was created (epoch seconds): running, or ended with its final invoice held. */
+    private java.util.Optional<Long> oldestRunningContract() {
+        return java.util.Optional.ofNullable(jdbc.sql("""
+                        SELECT extract(epoch FROM min(created_at))::bigint FROM contract
+                        WHERE status IN ('ACTIVE', 'PAUSED') OR final_pending""")
+                .query(Long.class).single());
+    }
+
     /** Reads one faction's log into {@code combined}; true if it was read right up to now. */
     private boolean poll(long factionId, Map<Long, TornAttack> combined) throws Exception {
         String key = "attacks.cursor." + factionId;
-        long cursor = settings.get(key, Long.class).orElse(Instant.now().getEpochSecond() - 120);
-        long from = Math.max(0, cursor - OVERLAP_S);
+        long now = Instant.now().getEpochSecond();
+        long cursor = settings.get(key, Long.class).orElse(now - 120);
+        // Never look further back than the oldest contract still collecting hits (or an hour when
+        // there's none): a stale cursor (e.g. from before a reset) would otherwise ask Torn for
+        // weeks-old attacks and, if Torn returns nothing for those, never move on.
+        long floor = oldestRunningContract().map(t -> t - OVERLAP_S).orElse(now - IDLE_LOOKBACK_S);
+        long from = Math.max(floor, cursor - OVERLAP_S);
         long newest = cursor;
         boolean complete = false;
         for (int page = 0; page < MAX_PAGES; page++) {
@@ -126,8 +147,21 @@ public class AttackPoller {
             }
             from = last;
         }
+        if (complete) {
+            // Read right up to now: move on even if nothing new came back, so an empty read
+            // never leaves the cursor stuck in the past. The overlap re-reads the last minutes.
+            newest = Math.max(newest, now - OVERLAP_S);
+        }
         if (newest != cursor) {
             settings.put(key, newest, null);
+        }
+        if (newest < now - STALL_S) {
+            Instant last = lastStallWarned.get(factionId);
+            if (last == null || last.isBefore(Instant.now().minusSeconds(3600))) {
+                lastStallWarned.put(factionId, Instant.now());
+                log.warn("Attack log for faction {} is {} minutes behind (read up to {})", factionId,
+                        (now - newest) / 60, Instant.ofEpochSecond(newest));
+            }
         }
         return complete;
     }

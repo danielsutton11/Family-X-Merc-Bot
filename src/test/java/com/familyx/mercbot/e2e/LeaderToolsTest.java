@@ -183,6 +183,11 @@ class LeaderToolsTest extends E2eTest {
 
     @Test
     void threeMugsByOutsidersSendUrgentPings() {
+        // Mugs only count while the targets' faction has a ranked war scheduled (against someone else)
+        torn.rankedWar(777, 888, java.time.Instant.now().plus(java.time.Duration.ofHours(12)));
+        target(TAMSIN, "Tamsin", 777L);
+        target(GRIMLY, "Gr1mly", 777L);
+        target(OSKAR, "Oskar", 777L);
         placeHits(FAM_D, "Gold", 1, TAMSIN, GRIMLY, OSKAR);
         watch();
         hospitalisedByOutsider(TAMSIN, "Mugged");

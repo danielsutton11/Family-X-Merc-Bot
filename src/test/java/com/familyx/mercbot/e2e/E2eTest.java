@@ -127,6 +127,7 @@ public abstract class E2eTest {
         // Beans that remember things between passes start each test fresh.
         forget(attackPoller, "readThrough");
         forget(attackPoller, "lastWarned");
+        forget(attackPoller, "lastStallWarned");
         forget(watcher, "lastFetch");
         forget(requests, "identities");
         forget(boards, "history");

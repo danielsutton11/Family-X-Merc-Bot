@@ -53,7 +53,8 @@ import java.util.stream.Collectors;
 /**
  * Other merc services (scope doc 7.8). When a contract target goes into hospital, the cause is
  * read from its status. Family attackers, ranked-war enemies of the target's faction, and
- * "someone" during that war are ignored. Mugs and leaves by outsiders send urgent pings to the
+ * "someone" during that war are ignored. Mugs only count when the target's faction has a ranked
+ * war scheduled or running. Mugs and leaves by outsiders send urgent pings to the
  * tier; hospitalisations by outsiders put a "possible defensive merc service" card in front of
  * leaders, who can pause the contract or ignore the card for 6 hours.
  */
@@ -124,6 +125,12 @@ public class OutsideService {
                 return;
             }
             Cause c = cause.get();
+            // Mugs only count when the target's faction has a ranked war scheduled or running:
+            // outside a war, mugging is everyday Torn play, not a sign of another merc service.
+            if (c.kind() == HospitalCause.Kind.MUGGED
+                    && (t.factionId() == null || lookups.war(t.factionId()).isEmpty())) {
+                return;
+            }
             Long attackerFactionId = null;
             if (c.attackerId() != null) {
                 if (mercs.findByTorn(c.attackerId()).isPresent()) {

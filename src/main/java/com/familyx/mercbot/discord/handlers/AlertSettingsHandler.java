@@ -103,7 +103,7 @@ public class AlertSettingsHandler implements InteractionHandler {
     private Screen screen(String notice) {
         String body = (notice == null ? "" : notice + "\n\n")
                 + "Offensive service trigger: **" + settings.offensiveCount() + " in " + settings.offensiveMinutes() + " min**\n"
-                + "-# Mugs or attacks by outsiders on one contract; sends urgent pings to its tier\n"
+                + "-# Mugs (only while the target's faction has a ranked war scheduled or running) or attacks by outsiders on one contract; sends urgent pings to its tier\n"
                 + "Urgent pings: **" + settings.urgentPings() + ", " + settings.urgentPingGapMinutes() + " min apart**\n"
                 + "Defensive service trigger: **" + settings.defensiveCount() + " in " + settings.defensiveMinutes() + " min**\n"
                 + "-# Hospitalisations by outsiders on one contract; a card for leaders\n"

@@ -30,6 +30,12 @@ public class FakeTorn extends TornClient {
     private final Map<Long, List<ObjectNode>> attacks = new ConcurrentHashMap<>();
     private final Map<Long, List<ObjectNode>> news = new ConcurrentHashMap<>();
     private final Map<Long, ObjectNode> upgrades = new ConcurrentHashMap<>();
+    private final Map<Long, long[]> rankedWars = new ConcurrentHashMap<>();
+
+    /** A ranked war for this faction against {@code opponent}, starting at {@code start} (past = running, future = scheduled). */
+    public void rankedWar(long faction, long opponent, Instant start) {
+        rankedWars.put(faction, new long[]{start.getEpochSecond(), opponent});
+    }
 
     /** A faction's /faction/upgrades: Hospitalization X (id 40, level 10) in the peace and/or war branch. */
     public void upgrades(long faction, String state, boolean hospXInPeace, boolean hospXInWar) {
@@ -65,6 +71,8 @@ public class FakeTorn extends TornClient {
 
     public void reset() {
         players.clear();
+        rankedWars.clear();
+        upgrades.clear();
         factions.clear();
         discordLinks.clear();
         attacks.clear();
@@ -259,7 +267,16 @@ public class FakeTorn extends TornClient {
             }
             if (path.matches("/faction/\\d+/wars")) {
                 ObjectNode out = json.createObjectNode();
-                out.putObject("wars").putNull("ranked");
+                long faction = Long.parseLong(path.replaceAll("\\D", ""));
+                long[] war = rankedWars.get(faction);
+                if (war == null) {
+                    out.putObject("wars").putNull("ranked");
+                } else {
+                    ObjectNode ranked = out.putObject("wars").putObject("ranked");
+                    ranked.put("start", war[0]).put("end", 0);
+                    ranked.putArray("factions").addObject().put("id", faction).put("name", "Them");
+                    ranked.withArray("factions").addObject().put("id", war[1]).put("name", "Enemy");
+                }
                 return out;
             }
             if (path.equals("/faction/attacks")) {
