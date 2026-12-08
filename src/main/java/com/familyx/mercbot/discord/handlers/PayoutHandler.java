@@ -39,7 +39,11 @@ public class PayoutHandler implements InteractionHandler {
     private final PayoutEmbeds embeds;
     private final Access access;
 
-    public PayoutHandler(PayoutService service, PayoutRepository repo, PayoutEmbeds embeds, Access access) {
+    private final com.familyx.mercbot.settings.BotSettings settings;
+
+    public PayoutHandler(PayoutService service, PayoutRepository repo, PayoutEmbeds embeds, Access access,
+                         com.familyx.mercbot.settings.BotSettings settings) {
+        this.settings = settings;
         this.service = service;
         this.repo = repo;
         this.embeds = embeds;
@@ -199,6 +203,9 @@ public class PayoutHandler implements InteractionHandler {
         }
         eb.setTitle("📋  " + Money.full(leftTotal) + " to " + left.size() + (left.size() == 1 ? " merc" : " mercs"));
         d.append("Paste this into the payment script:\n```\n").append(service.payoutString(p.id())).append("\n```\n")
+                .append(p.factionId() == settings.paymentFactionId()
+                        ? "-# The last entry takes " + Money.full(leftTotal) + " off **" + settings.poolAccountName()
+                        + "** [" + settings.poolAccountId() + "], where the requesters' payments are held.\n" : "")
                 .append("Each merc is marked **Credited** once their line shows in faction news (checked every 5 min). "
                         + "Shares owed from now on go in the next string.");
         if (left.size() < lines.size()) {

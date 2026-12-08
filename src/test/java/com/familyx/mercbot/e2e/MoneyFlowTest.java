@@ -102,7 +102,8 @@ class MoneyFlowTest extends E2eTest {
         assertThat(dms.to(VEXA_D, "now owed to you")).hasSize(1);
 
         PayoutRepository.Payout p = payouts.generate(CAPX, LEADER_DISCORD).orElseThrow();
-        assertThat(payouts.payoutString(p.id())).isEqualTo("[[" + VEXA + ",2871000]]");
+        // Capacity X pays from the mercs pool account, so the string also takes the total off it.
+        assertThat(payouts.payoutString(p.id())).isEqualTo("[[" + VEXA + ",2871000],[2311136,-2871000]]");
 
         torn.deposit(CAPX, 3_000_000 + CAPX, VEXA, 2_871_000); // the payment script credits Vexa
         news.tick();
@@ -267,7 +268,8 @@ class MoneyFlowTest extends E2eTest {
         assertThat(payouts.markSent(s, LEADER_DISCORD)).isTrue();
         assertThat(payouts.markReceived(payoutRepo.settlement(s.id()).orElseThrow(), 8_000_000 + MEDX)).isTrue();
         PayoutRepository.Payout p = payouts.generate(MEDX, 8_000_000 + MEDX).orElseThrow();
-        assertThat(payouts.payoutString(p.id())).isEqualTo("[[" + SHADE + ",2871000]]");
+        assertThat(payouts.payoutString(p.id())).as("other factions pay from their vault: no pool line")
+                .isEqualTo("[[" + SHADE + ",2871000]]");
 
         torn.deposit(MEDX, 3_000_000 + MEDX, SHADE, 2_871_000);
         news.tick();
@@ -290,7 +292,7 @@ class MoneyFlowTest extends E2eTest {
         assertThat(rows("SELECT merc_id, state FROM hit_share ORDER BY merc_id")).extracting(r -> r.get("state"))
                 .containsExactly("CREDITED", "OWED");
         PayoutRepository.Payout again = payouts.generate(CAPX, LEADER_DISCORD).orElseThrow();
-        assertThat(payouts.payoutString(again.id())).isEqualTo("[[2100003,2871000]]");
+        assertThat(payouts.payoutString(again.id())).isEqualTo("[[2100003,2871000],[2311136,-2871000]]");
     }
 
     @Test

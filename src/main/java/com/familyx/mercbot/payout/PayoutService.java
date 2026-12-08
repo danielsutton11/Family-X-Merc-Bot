@@ -93,8 +93,16 @@ public class PayoutService {
     }
 
     public String payoutString(long payoutId) {
-        return Periods.payoutString(repo.lines(payoutId).stream().filter(l -> l.creditedAt() == null)
+        List<long[]> lines = new java.util.ArrayList<>(repo.lines(payoutId).stream().filter(l -> l.creditedAt() == null)
                 .map(l -> new long[] {l.mercId(), l.amount()}).toList());
+        // Capacity X pays its mercs out of the mercs pool account's balance, so the string also takes
+        // the same total off that account; other factions pay from settlements already in their vault.
+        boolean fromPool = repo.payout(payoutId).map(p -> p.factionId() == settings.paymentFactionId()).orElse(false);
+        long total = lines.stream().mapToLong(l -> l[1]).sum();
+        if (fromPool && total > 0) {
+            lines.add(new long[] {settings.poolAccountId(), -total});
+        }
+        return Periods.payoutString(lines);
     }
 
     @Transactional
