@@ -23,7 +23,7 @@ import java.util.Optional;
 
 /**
  * Posts the PDF guides (src/main/resources/guides) in their channels: requesters in #merc-requests,
- * mercs in #merc-signup, faction leaders, Merc Managers and payments in #merc-leaders. Each is posted once and
+ * mercs in #merc-signup, faction leaders, Merc Managers and payments in #merc-management. Each is posted once and
  * replaced (old message deleted, new one posted) only when its files or text change, so restarts
  * and ordinary deploys leave the channels alone. Runs on start-up and after /merc-setup.
  */

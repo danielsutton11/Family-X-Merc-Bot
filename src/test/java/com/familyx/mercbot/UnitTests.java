@@ -580,4 +580,11 @@ class UnitTests {
                         + "\n-# Earned shares are still owed. If they come back, they sign up again.",
                 com.familyx.mercbot.merc.MercDepartures.note("Shade", 2100002, "Med X", "Silver"));
     }
+
+    @Test
+    void roleTags() {
+        assertEquals("<@&123>", com.familyx.mercbot.discord.Tags.role(123L));
+        assertEquals("", com.familyx.mercbot.discord.Tags.role(null));
+        assertEquals("┃ᴍᴇʀᴄ・ᴍᴀɴᴀɢᴇᴍᴇɴᴛ", com.familyx.mercbot.discord.Fancy.channel("merc-management"));
+    }
 }

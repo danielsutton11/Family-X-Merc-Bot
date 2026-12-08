@@ -43,7 +43,7 @@ import java.util.Set;
  *   <li>A key that has been failing for {@link #BROKEN_FOR} is removed; a merc whose key it was is
  *   taken out of service and told.</li>
  * </ul>
- * Earned shares stay owed either way. Merc Managers get a short note in #merc-leaders.
+ * Earned shares stay owed either way. Merc Managers get a short note in #merc-management.
  */
 @Service
 public class MercDepartures {

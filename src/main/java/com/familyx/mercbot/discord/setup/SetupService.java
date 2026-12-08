@@ -127,7 +127,7 @@ public class SetupService {
                 mercsReadOnly);
 
         // ---- leader channels
-        TextChannel leaderChannel = ensureChannel(guild, Layout.CH_LEADERS, "merc-leaders", leaderCat, report,
+        TextChannel leaderChannel = ensureChannel(guild, Layout.CH_LEADERS, "merc-management", leaderCat, report,
                 leaderPanelOverrides(guild, everyone, leaders, bot));
         List<Override> leadersReadOnly = List.of(
                 new Override(everyone, none(), EnumSet.of(Permission.VIEW_CHANNEL)),
@@ -219,7 +219,7 @@ public class SetupService {
     }
 
     /**
-     * Re-applies the permissions that depend on faction leader roles (#merc-leaders and #merc-payouts)
+     * Re-applies the permissions that depend on faction leader roles (#merc-management and #merc-payouts)
      * and posts any missing faction payout embeds. Called after a family faction or its leader role changes.
      */
     public void syncPayouts(Guild guild) {
@@ -242,7 +242,7 @@ public class SetupService {
     }
 
     /**
-     * #merc-leaders: bot embeds only. Merc Managers and faction leaders can see it and use the panel,
+     * #merc-management: bot embeds only. Merc Managers and faction leaders can see it and use the panel,
      * but nobody can post. Each button still checks who clicked, so Settings etc. stay Merc Manager only.
      */
     private List<Override> leaderPanelOverrides(Guild guild, Role everyone, Role leaders, IPermissionHolder bot) {

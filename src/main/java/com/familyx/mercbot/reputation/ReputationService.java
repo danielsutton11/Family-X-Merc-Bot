@@ -168,7 +168,7 @@ public class ReputationService {
         if (ch == null) {
             return;
         }
-        ch.sendMessageEmbeds(new EmbedBuilder().setColor(Panels.BAD).setAuthor("INVOICE UNPAID 7 DAYS")
+        ch.sendMessage(com.familyx.mercbot.discord.Tags.managers()).setAllowedMentions(com.familyx.mercbot.discord.Tags.ROLES).setEmbeds(new EmbedBuilder().setColor(Panels.BAD).setAuthor("INVOICE UNPAID 7 DAYS")
                         .setTitle("⛔  " + c.ref() + " · " + who + " · " + Money.full(inv.due()) + " still unpaid")
                         .setDescription("Due " + (inv.dueAt() == null ? "?" : DAY.format(inv.dueAt())) + ". Reputation −"
                                 + settings.repUnpaidWeek() + ", now " + score + ". Blacklist them?")

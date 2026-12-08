@@ -58,7 +58,8 @@ public class ApprovalCards {
         if (c.notes() != null && !c.notes().isBlank()) {
             eb.addField("📝  Notes", c.notes(), false);
         }
-        inbox.sendMessage(new MessageCreateBuilder().setEmbeds(eb.build())
+        inbox.sendMessage(new MessageCreateBuilder().setContent(com.familyx.mercbot.discord.Tags.managers()).setAllowedMentions(com.familyx.mercbot.discord.Tags.ROLES)
+                        .setEmbeds(eb.build())
                         .setComponents(ActionRow.of(
                                 Button.primary(CustomId.of("appr", "yes", c.id()), "Approve").withEmoji(Emoji.fromUnicode("✅")),
                                 Button.danger(CustomId.of("appr", "no", c.id()), "Reject").withEmoji(Emoji.fromUnicode("✖️"))))

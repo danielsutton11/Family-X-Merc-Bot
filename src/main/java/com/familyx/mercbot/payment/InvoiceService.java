@@ -548,7 +548,9 @@ public class InvoiceService {
             return null;
         }
         try {
-            return ch.sendMessageEmbeds(embed).setComponents(rows).complete().getIdLong();
+            // Every invoice card needs someone to act (chase, check, match), so Merc Managers are tagged.
+            return ch.sendMessage(com.familyx.mercbot.discord.Tags.managers()).setEmbeds(embed).setComponents(rows)
+                    .setAllowedMentions(com.familyx.mercbot.discord.Tags.ROLES).complete().getIdLong();
         } catch (Exception e) {
             log.warn("Couldn't post a card in the leaders channel: {}", e.getMessage());
             return null;

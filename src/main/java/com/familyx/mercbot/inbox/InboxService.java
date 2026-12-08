@@ -116,17 +116,12 @@ public class InboxService {
         Long existing = waiting.stream().map(Message::cardMessageId).filter(java.util.Objects::nonNull)
                 .reduce((a, b) -> b).orElse(null);
         try {
+            // Each new message gets a fresh card (the old one goes), so Merc Managers are tagged every time.
             if (existing != null) {
-                try {
-                    ch.editMessageById(existing, new MessageEditBuilder().setEmbeds(embed).setComponents(row).build())
-                            .complete();
-                    repo.setCard(c.id(), existing);
-                    return;
-                } catch (Exception gone) {
-                    // the card was deleted by hand: post a new one
-                }
+                ch.deleteMessageById(existing).queue(null, ignored -> { });
             }
-            long id = ch.sendMessageEmbeds(embed).setComponents(row).complete().getIdLong();
+            long id = ch.sendMessage(com.familyx.mercbot.discord.Tags.managers()).setEmbeds(embed).setComponents(row)
+                    .setAllowedMentions(com.familyx.mercbot.discord.Tags.ROLES).complete().getIdLong();
             repo.setCard(c.id(), id);
         } catch (Exception e) {
             log.warn("Couldn't post the inbox card for {}: {}", c.ref(), e.getMessage());

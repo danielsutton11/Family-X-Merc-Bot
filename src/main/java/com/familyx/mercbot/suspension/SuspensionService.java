@@ -283,8 +283,9 @@ public class SuspensionService {
             return Optional.empty();
         }
         try {
-            return Optional.of(ch.sendMessage(new MessageCreateBuilder().setEmbeds(card.embed()).setComponents(card.rows())
-                    .setAllowedMentions(EnumSet.noneOf(Message.MentionType.class)).build()).complete().getIdLong());
+            return Optional.of(ch.sendMessage(new MessageCreateBuilder().setContent(com.familyx.mercbot.discord.Tags.managers())
+                    .setEmbeds(card.embed()).setComponents(card.rows())
+                    .setAllowedMentions(com.familyx.mercbot.discord.Tags.ROLES).build()).complete().getIdLong());
         } catch (Exception e) {
             log.warn("Couldn't post a card in the leaders channel: {}", e.getMessage());
             return Optional.empty();

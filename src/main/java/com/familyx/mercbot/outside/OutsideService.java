@@ -65,6 +65,11 @@ public class OutsideService {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.UTC);
     private static final Duration LOOKUP_TTL = Duration.ofHours(24);
     public static final Duration IGNORE_FOR = Duration.ofHours(6);
+    /** How long an anonymous event waits for the attack logs (read every 30 s, settled after 20 s, plus slack). */
+    static final Duration ANONYMOUS_HOLD = Duration.ofMinutes(6);
+    /** An our-merc hit that ended in this window around an anonymous event explains it. */
+    static final Duration MATCH_BEFORE = Duration.ofMinutes(3);
+    static final Duration MATCH_AFTER = Duration.ofSeconds(30);
     private static final List<String> OFFENSIVE = List.of("MUGGED", "ATTACKED");
     private static final List<String> DEFENSIVE = List.of("HOSPITALIZED");
 
@@ -150,6 +155,11 @@ public class OutsideService {
                     return;
                 }
             }
+            if (c.unknown()) {
+                // "by someone": could be one of our mercs with stealth on. Wait for the attack logs.
+                repo.addPending(t.id(), t.tornId(), c.kind().name(), now.plus(ANONYMOUS_HOLD));
+                return;
+            }
             repo.add(t.id(), t.tornId(), c.kind().name(), c.attackerId(), c.attackerName(), attackerFactionId);
             check(t.contractId(), now);
         } catch (Exception e) {
@@ -162,11 +172,28 @@ public class OutsideService {
     public void tick() {
         try {
             Instant now = Instant.now();
+            settleAnonymous(now);
             for (long id : repo.recentContracts()) {
                 check(id, now);
             }
         } catch (Exception e) {
             log.warn("Outside service check failed: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Held "by someone" events whose wait is over: one of our mercs' recorded hits on that target
+     * around the same time means it was ours (stealthed), so it's dropped; otherwise it counts.
+     */
+    public void settleAnonymous(Instant now) {
+        for (OutsideRepository.Pending p : repo.pendingDue(now)) {
+            boolean ours = repo.ourHitBetween(p.targetTornId(), p.at().minus(MATCH_BEFORE), p.at().plus(MATCH_AFTER));
+            repo.settle(p.id(), !ours);
+            if (ours) {
+                log.info("Anonymous attack on {} at {} matched one of our hits; not counted", p.targetTornId(), p.at());
+            } else {
+                check(p.contractId(), now);
+            }
         }
     }
 
@@ -239,7 +266,8 @@ public class OutsideService {
             return; // no new card for a contract that's already paused or over
         }
         try {
-            long id = ch.sendMessageEmbeds(embed).setComponents(row).complete().getIdLong();
+            long id = ch.sendMessage(com.familyx.mercbot.discord.Tags.managers()).setEmbeds(embed).setComponents(row)
+                    .setAllowedMentions(com.familyx.mercbot.discord.Tags.ROLES).complete().getIdLong();
             repo.setCard(c.id(), id);
             audit.log(null, "OUTSIDE_DEFENSIVE", "contract:" + c.id(), null, Map.of("events", events.size()),
                     "Possible defensive merc service on **" + c.ref() + "**: " + events.size()

@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * When a key fails: DM its owner, and if a faction drops below the minimum number of
- * healthy leader keys, post a card in #merc-leaders (scope doc 6.3 and section 8).
+ * healthy leader keys, post a card in #merc-management (scope doc 6.3 and section 8).
  */
 @Component
 public class KeyAlerts {
@@ -69,8 +69,12 @@ public class KeyAlerts {
         }
         String name = factions.find(factionId).map(FamilyFactionRepository.FamilyFaction::name)
                 .orElse("Faction " + factionId);
+        Long leaderRole = factions.find(factionId).map(FamilyFactionRepository.FamilyFaction::leaderRoleId).orElse(null);
         layout.get(Layout.CH_LEADERS).map(id -> jda.getTextChannelById(id)).ifPresent((TextChannel channel) ->
                 channel.sendMessage(new MessageCreateBuilder()
+                        // Only the faction's own leaders can add keys, so it tags them (Merc Managers if no role is set).
+                        .setContent(leaderRole == null ? Tags.managers() : Tags.role(leaderRole))
+                        .setAllowedMentions(Tags.ROLES)
                         .setEmbeds(new EmbedBuilder()
                                 .setColor(Panels.WARN)
                                 .setAuthor("KEY PROBLEM")

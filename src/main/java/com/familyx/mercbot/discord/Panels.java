@@ -170,7 +170,7 @@ public class Panels {
         return new Panel(eb.build(), List.of());
     }
 
-    // ------------------------------------------------------------------ #merc-leaders
+    // ------------------------------------------------------------------ #merc-management
 
     public Panel leaderPanel() {
         int min = settings.minLeaderKeysPerFaction();

@@ -37,6 +37,42 @@ public class OutsideRepository {
                 .params(contractTargetId, targetTornId, cause, attackerId, attackerName, attackerFactionId).update();
     }
 
+    /** An anonymous event, not counted until {@code until} has passed and no hit of ours matches it. */
+    public void addPending(long contractTargetId, long targetTornId, String cause, Instant until) {
+        jdbc.sql("""
+                        INSERT INTO outside_attack_event (contract_target_id, target_torn_id, cause, counted, pending_until)
+                        VALUES (?, ?, ?, FALSE, ?)""")
+                .params(contractTargetId, targetTornId, cause, ts(until)).update();
+    }
+
+    public record Pending(long id, long contractId, long targetTornId, Instant at) { }
+
+    /** Held anonymous events whose wait is over. */
+    public List<Pending> pendingDue(Instant now) {
+        return jdbc.sql("""
+                        SELECT e.id, ct.contract_id, e.target_torn_id, e.at FROM outside_attack_event e
+                        JOIN contract_target ct ON ct.id = e.contract_target_id
+                        WHERE e.pending_until IS NOT NULL AND e.pending_until <= ?""")
+                .param(ts(now))
+                .query((rs, n) -> new Pending(rs.getLong("id"), rs.getLong("contract_id"), rs.getLong("target_torn_id"),
+                        instant(rs, "at")))
+                .list();
+    }
+
+    /** Settles a held event: counted (an outsider) or not (one of our mercs, stealthed). */
+    public void settle(long id, boolean counted) {
+        jdbc.sql("UPDATE outside_attack_event SET counted = ?, pending_until = NULL WHERE id = ?")
+                .params(counted, id).update();
+    }
+
+    /** Whether one of our mercs recorded a hit on this player that ended between these times. */
+    public boolean ourHitBetween(long targetTornId, Instant from, Instant to) {
+        return jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
+                                       WHERE ct.target_torn_id = ? AND h.ended BETWEEN ? AND ?)""")
+                .params(targetTornId, ts(from), ts(to)).query(Boolean.class).single();
+    }
+
     /** A contract's events of these causes since a time, newest first. */
     public List<Event> events(long contractId, List<String> causes, Instant since) {
         return jdbc.sql("""

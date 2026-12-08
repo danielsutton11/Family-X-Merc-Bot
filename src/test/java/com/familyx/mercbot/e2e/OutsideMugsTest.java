@@ -66,4 +66,41 @@ class OutsideMugsTest extends E2eTest {
         outside.hospitalised(targetRepo.forContract(c.id()).getFirst(), "Mugged by someone", Instant.now());
         assertThat(events()).isZero();
     }
+
+    private long counted() {
+        return jdbc.sql("SELECT count(*) FROM outside_attack_event WHERE counted AND pending_until IS NULL")
+                .query(Long.class).single();
+    }
+
+    @Test
+    void anonymousAttackMatchedByOurMercsHitIsNotCounted() {
+        torn.rankedWar(910003, 920003, Instant.now().plus(Duration.ofHours(20)));
+        merc(2100002, 7100002, "Hoezey", MEDX, true);
+        BoardTarget t = contractOn(910003);
+        Instant at = Instant.now();
+        outside.hospitalised(t, "Mugged by someone", at);
+        assertThat(counted()).as("held, not counted yet").isZero();
+
+        // Our merc's stealthed mug shows up in the attack log
+        jdbc.sql("UPDATE contract SET attack_type = 'MUG', created_at = now() - interval '30 minutes'").update();
+        torn.attack(MEDX, 2100002, TARGET, "Mugged", at.minusSeconds(60), at.minusSeconds(40), false, null);
+        pollAttacks();
+        assertThat(jdbc.sql("SELECT count(*) FROM hit").query(Long.class).single()).isEqualTo(1);
+
+        outside.settleAnonymous(at.plus(Duration.ofMinutes(7)));
+        assertThat(counted()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM outside_attack_event WHERE pending_until IS NOT NULL")
+                .query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void anonymousAttackWithNoHitOfOursCountsAfterTheWait() {
+        BoardTarget t = contractOn(910004);
+        Instant at = Instant.now();
+        outside.hospitalised(t, "Attacked by someone", at);
+        outside.settleAnonymous(at.plus(Duration.ofMinutes(1)));
+        assertThat(counted()).as("still waiting").isZero();
+        outside.settleAnonymous(at.plus(Duration.ofMinutes(7)));
+        assertThat(counted()).isEqualTo(1);
+    }
 }
