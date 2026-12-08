@@ -137,6 +137,13 @@ public class SetupService {
         ensureChannel(guild, Layout.CH_AUDIT, "merc-audit", leaderCat, report, leadersReadOnly);
         TextChannel payouts = ensureChannel(guild, Layout.CH_PAYOUTS, "merc-payouts", leaderCat, report,
                 payoutOverrides(guild, everyone, leaders, bot));
+        // Merc Managers' own chat: only they see it, and they can post. The bot doesn't post here.
+        ensureChannel(guild, Layout.CH_MANAGERS_CHAT, "merc-managers-chat", leaderCat, report, List.of(
+                new Override(everyone, none(), EnumSet.of(Permission.VIEW_CHANNEL)),
+                new Override(leaders, EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY,
+                        Permission.MESSAGE_SEND, Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_ATTACH_FILES,
+                        Permission.MESSAGE_ADD_REACTION, Permission.CREATE_PUBLIC_THREADS), none()),
+                new Override(bot, READ, none())));
 
         // ---- pinned panels
         TextChannel requests = guild.getTextChannelById(props.requestsChannelId());
