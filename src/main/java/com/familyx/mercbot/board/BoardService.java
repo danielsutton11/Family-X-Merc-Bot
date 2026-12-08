@@ -344,7 +344,7 @@ public class BoardService {
         boolean revivableOnGold = gold && Boolean.TRUE.equals(t.revivable()) && t.conditions().allowRevivable();
         String name = t.name() == null ? "Player " + t.tornId() : t.name();
         String line1 = "**" + name + "** [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level());
-        String line2 = "BSP **" + BspService.format(r.bsp()) + "** · " + contractLabel(t);
+        String line2 = "BSP **" + BspService.format(r.bsp()) + "** · " + attackLabel(t) + " · " + contractLabel(t);
         List<String> hints = new ArrayList<>();
         hints.add(t.ref());
         if (borrowedFrom != null) {
@@ -378,6 +378,11 @@ public class BoardService {
             hints.add((t.hitsRequired() - t.hitsDone()) + " hits left");
         }
         return line1 + "\n" + line2 + "\n-# " + String.join(" · ", hints);
+    }
+
+    /** The attack the contract wants. Mug is bold: finishing with Hospitalize instead doesn't count. */
+    static String attackLabel(BoardTarget t) {
+        return t.attack() == com.familyx.mercbot.request.Choices.Attack.MUG ? "💰 **Mug**" : "🏥 Hospitalize";
     }
 
     static String contractLabel(BoardTarget t) {

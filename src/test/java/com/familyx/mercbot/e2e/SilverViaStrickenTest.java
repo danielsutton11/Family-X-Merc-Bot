@@ -163,4 +163,16 @@ class SilverViaStrickenTest extends E2eTest {
         assertThat(perkService.has(MEDX)).isFalse();
         assertThat(tiersHeld()).containsExactly("Silver"); // Silver via Stricken
     }
+
+    @Test
+    void boardRowsShowTheAttackType() {
+        merc(SHADE, SHADE_D, "Shade", MEDX, true);
+        silver(false);
+        watch();
+        assertThat(BoardService.editData(board("Silver")).toData().toString()).contains("🏥 Hospitalize · ");
+
+        jdbc.sql("UPDATE contract SET attack_type = 'MUG'").update();
+        watch();
+        assertThat(BoardService.editData(board("Silver")).toData().toString()).contains("💰 **Mug** · ");
+    }
 }
