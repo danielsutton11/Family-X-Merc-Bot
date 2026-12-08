@@ -128,6 +128,9 @@ public abstract class E2eTest {
         forget(attackPoller, "readThrough");
         forget(attackPoller, "lastWarned");
         forget(attackPoller, "lastStallWarned");
+        // Each test gets the keys' full per-minute allowance: earlier tests' calls mustn't use it up.
+        forget(keyPool, "usage");
+        keyPool.invalidate();
         forget(watcher, "lastFetch");
         forget(requests, "identities");
         forget(boards, "history");
