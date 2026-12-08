@@ -586,5 +586,6 @@ class UnitTests {
         assertEquals("<@&123>", com.familyx.mercbot.discord.Tags.role(123L));
         assertEquals("", com.familyx.mercbot.discord.Tags.role(null));
         assertEquals("┃ᴍᴇʀᴄ・ᴍᴀɴᴀɢᴇᴍᴇɴᴛ", com.familyx.mercbot.discord.Fancy.channel("merc-management"));
+        assertEquals("┃ᴍᴇʀᴄꜱ・ᴄʜᴀᴛ", com.familyx.mercbot.discord.Fancy.channel("mercs-chat"));
     }
 }

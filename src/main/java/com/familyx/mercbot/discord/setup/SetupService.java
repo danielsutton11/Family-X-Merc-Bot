@@ -125,6 +125,15 @@ public class SetupService {
         ensureChannel(guild, Layout.CH_RESULTS, "merc-results", service, report, mercsReadOnly);
         TextChannel leaderboard = ensureChannel(guild, Layout.CH_LEADERBOARD, "merc-leaderboard", service, report,
                 mercsReadOnly);
+        // Mercs' own chat: every signed-up merc (and Merc Managers) can talk. The bot doesn't post here.
+        EnumSet<Permission> chat = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY,
+                Permission.MESSAGE_SEND, Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_ATTACH_FILES,
+                Permission.MESSAGE_ADD_REACTION, Permission.CREATE_PUBLIC_THREADS);
+        ensureChannel(guild, Layout.CH_MERCS_CHAT, "mercs-chat", service, report, List.of(
+                new Override(everyone, none(), EnumSet.of(Permission.VIEW_CHANNEL)),
+                new Override(merc, chat, none()),
+                new Override(leaders, chat, none()),
+                new Override(bot, READ, none())));
 
         // ---- leader channels
         TextChannel leaderChannel = ensureChannel(guild, Layout.CH_LEADERS, "merc-management", leaderCat, report,

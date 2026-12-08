@@ -29,6 +29,7 @@ public class Layout {
     public static final String CH_PAYOUTS = "ch.payouts";
     public static final String CH_AUDIT = "ch.audit";
     public static final String CH_MANAGERS_CHAT = "ch.managerschat";
+    public static final String CH_MERCS_CHAT = "ch.mercschat";
     // Roles
     public static final String ROLE_MERC = "role.merc";
     public static final String ROLE_MERITS = "role.merits";
