@@ -134,7 +134,7 @@ public class InboxService {
         StringBuilder text = new StringBuilder();
         for (Message m : waiting) {
             if (waiting.size() > 1) {
-                text.append("-# ").append(WHEN.format(m.createdAt())).append(" UTC\n");
+                text.append("-# ").append(WHEN.format(m.createdAt())).append(" TCT\n");
             }
             text.append(quote(m.text(), 3800 / waiting.size())).append("\n\n");
         }
@@ -233,7 +233,7 @@ public class InboxService {
                 .min(Comparator.comparing(Invoice::dueAt, Comparator.nullsLast(Comparator.naturalOrder())));
         if (open.isPresent()) {
             return Money.full(open.get().due()) + "\n-# " + ("PARTIAL".equals(open.get().status()) ? "part paid · " : "")
-                    + (open.get().dueAt() == null ? "open" : "due " + WHEN.format(open.get().dueAt()) + " UTC");
+                    + (open.get().dueAt() == null ? "open" : "due " + WHEN.format(open.get().dueAt()) + " TCT");
         }
         return list.isEmpty() ? "Nothing yet\n-# no invoice" : "Nothing\n-# invoices paid";
     }

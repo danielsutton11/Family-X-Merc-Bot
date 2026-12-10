@@ -354,7 +354,7 @@ public class LeaderContractsHandler implements InteractionHandler {
         String state = switch (c.status()) {
             case "ACTIVE" -> "Live";
             case "PAUSED" -> "Paused";
-            case "PENDING_APPROVAL" -> "Waiting for approval since " + WHEN.format(c.createdAt()) + " UTC";
+            case "PENDING_APPROVAL" -> "Waiting for approval since " + WHEN.format(c.createdAt()) + " TCT";
             case "COMPLETED" -> "Completed";
             case "ENDED" -> "Ended early";
             case "CANCELLED" -> "Cancelled";
@@ -364,7 +364,7 @@ public class LeaderContractsHandler implements InteractionHandler {
         return state + " · " + who + " · " + stats.accepted() + (stats.accepted() == 1 ? " hit" : " hits")
                 + (stats.billed() > 0 ? " · " + Money.shortForm(stats.billed()) + " billed" : "")
                 + (c.endsAt() != null && ("ACTIVE".equals(c.status()) || "PAUSED".equals(c.status()))
-                ? " · until " + WHEN.format(c.endsAt()) + " UTC" : "");
+                ? " · until " + WHEN.format(c.endsAt()) + " TCT" : "");
     }
 
     private static String icon(Contract c) {

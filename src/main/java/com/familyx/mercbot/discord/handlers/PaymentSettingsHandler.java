@@ -161,8 +161,8 @@ public class PaymentSettingsHandler implements InteractionHandler {
                 + "-# Contracts with no end get an interim invoice at the close of each period." + Panels.GAP;
         StringSelectMenu period = StringSelectMenu.create(CustomId.of("payset", "period"))
                 .addOption("Settlement: per contract", "PER_CONTRACT", "Interim invoices still go out weekly")
-                .addOption("Settlement: weekly", "WEEKLY", "Closes every Monday 00:00 UTC")
-                .addOption("Settlement: monthly", "MONTHLY", "Closes on the 1st, 00:00 UTC")
+                .addOption("Settlement: weekly", "WEEKLY", "Closes every Monday 00:00 TCT")
+                .addOption("Settlement: monthly", "MONTHLY", "Closes on the 1st, 00:00 TCT")
                 .setDefaultValues(settings.settlementPeriod())
                 .build();
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS")

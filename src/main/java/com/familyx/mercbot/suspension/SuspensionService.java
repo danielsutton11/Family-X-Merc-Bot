@@ -86,7 +86,7 @@ public class SuspensionService {
     /** "until Fri 13 Nov 14:07 UTC", or "until a leader lifts it". */
     public static String until(Instant until, boolean indefinite) {
         return indefinite || until == null || until.isAfter(Instant.parse("9000-01-01T00:00:00Z"))
-                ? "until a leader lifts it" : "until " + WHEN.format(until) + " UTC";
+                ? "until a leader lifts it" : "until " + WHEN.format(until) + " TCT";
     }
 
     public Optional<State> state(long mercId) {
@@ -243,7 +243,7 @@ public class SuspensionService {
                 post(new Card(new EmbedBuilder().setColor(Panels.WARN).setAuthor("SUSPENSION REMINDER")
                         .setTitle("⛔  " + name(s) + " has been suspended for " + days + " days")
                         .setDescription("Set by " + (s.suspendedBy() == null ? "a leader" : "<@" + s.suspendedBy() + ">")
-                                + (s.suspendedAt() == null ? "" : " on " + WHEN.format(s.suspendedAt()) + " UTC")
+                                + (s.suspendedAt() == null ? "" : " on " + WHEN.format(s.suspendedAt()) + " TCT")
                                 + (s.reason() == null ? "" : " · \"" + s.reason() + "\"") + ". Still needed?")
                         .build(), List.of(ActionRow.of(
                         Button.success(CustomId.of("noshow", "lift", s.mercId()), "Lift now").withEmoji(Emoji.fromUnicode("✅")),

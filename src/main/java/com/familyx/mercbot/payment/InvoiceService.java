@@ -202,7 +202,7 @@ public class InvoiceService {
             eb.addField("🏷️  Discount", c.discountPct().stripTrailingZeros().toPlainString() + "% off "
                     + "\n-# −" + Money.full(inv.discountTotal()) + Panels.GAP, true);
         }
-        eb.addField("📅  Due", WHEN.format(inv.dueAt()) + " UTC\n-# within " + settings.paymentDueHours() + " h"
+        eb.addField("📅  Due", WHEN.format(inv.dueAt()) + " TCT\n-# within " + settings.paymentDueHours() + " h"
                         + Panels.GAP, true)
                 .addField("💸  How to pay", how + "\n-# Exact amounts are matched automatically.", false)
                 .addField("", preview.toString(), false);
@@ -221,7 +221,7 @@ public class InvoiceService {
     /** Every hit on the invoice, one row each, for opening in a spreadsheet. */
     static String csv(List<Line> lines) {
         StringBuilder sb = new StringBuilder(
-                "Time (UTC),Target,Target ID,Billed tier,Why billed lower,Hospital time,Merc,Amount,Attack log\n");
+                "Time (TCT),Target,Target ID,Billed tier,Why billed lower,Hospital time,Merc,Amount,Attack log\n");
         for (Line l : lines) {
             sb.append(cell(CSV_TIME.format(l.started()))).append(',')
                     .append(cell(l.target())).append(',')
@@ -286,7 +286,7 @@ public class InvoiceService {
         return new EmbedBuilder().setColor(Panels.BAD).setAuthor("INVOICE NOT DELIVERED")
                 .setTitle("📭  " + c.ref() + " · " + Money.full(inv.due()))
                 .setDescription("The bot couldn't DM the " + what + " to **" + who + "**. They may have turned off DMs "
-                        + "or left the server. It's still due " + WHEN.format(inv.dueAt()) + " UTC and will go overdue "
+                        + "or left the server. It's still due " + WHEN.format(inv.dueAt()) + " TCT and will go overdue "
                         + "as normal." + (note == null ? "" : "\n\n" + note))
                 .build();
     }
@@ -312,13 +312,13 @@ public class InvoiceService {
                 card.ifPresent(id -> {
                     editCard(id, new EmbedBuilder().setColor(Panels.GOOD).setAuthor("INVOICE NOT DELIVERED")
                             .setTitle("✅  " + c.ref() + " · delivered on retry")
-                            .setDescription("-# Sent " + at + " UTC by <@" + by + ">. This card deletes itself in 1 hour.")
+                            .setDescription("-# Sent " + at + " TCT by <@" + by + ">. This card deletes itself in 1 hour.")
                             .build(), List.of());
                     invoices.setUndeliveredCard(invoiceId, id, Instant.now().plus(DELIVERED_KEEP));
                 });
             } else {
                 card.ifPresent(id -> editCard(id, undeliveredEmbed(c, inv, "invoice",
-                        "-# Tried again at " + at + " UTC by <@" + by + ">: still couldn't DM them."),
+                        "-# Tried again at " + at + " TCT by <@" + by + ">: still couldn't DM them."),
                         List.of(undeliveredRow(c, invoiceId))));
             }
         });
@@ -356,7 +356,7 @@ public class InvoiceService {
     /** A deposit into the mercs pool appeared in faction news: card for leaders if it matches an invoice. */
     public void depositSpotted(Deposit d) {
         List<Invoice> matches = invoices.openWithDue(d.amount());
-        String when = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.UTC).format(d.at()) + " UTC";
+        String when = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.UTC).format(d.at()) + " TCT";
         if (matches.isEmpty()) {
             unmatched(d.newsId(), d.amount(), "By " + d.actorName() + " at " + when + ".");
             return;
@@ -421,7 +421,7 @@ public class InvoiceService {
                     trim(c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())), 100),
                     Long.toString(inv.id()),
                     trim(Money.full(inv.due()) + " due" + ("PARTIAL".equals(inv.status()) ? " (part paid)" : "")
-                            + " · since " + WHEN.format(inv.createdAt()) + " UTC", 100),
+                            + " · since " + WHEN.format(inv.createdAt()) + " TCT", 100),
                     Emoji.fromUnicode("🧾")));
         }
         return new Card(new EmbedBuilder().setColor(Panels.LEADER).setAuthor(author)
@@ -510,7 +510,7 @@ public class InvoiceService {
                 new EmbedBuilder().setColor(Panels.WARN)
                 .setAuthor("REMINDER · " + c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())).toUpperCase())
                 .setTitle("⏰  " + Money.full(inv.due()) + " is overdue")
-                .setDescription("This invoice was due " + WHEN.format(inv.dueAt()) + " UTC. "
+                .setDescription("This invoice was due " + WHEN.format(inv.dueAt()) + " TCT. "
                         + (inv.payeeTornId() == null ? "A Capacity X leader will tell you who to pay"
                         : "[Start a trade with " + inv.payeeName() + " [" + inv.payeeTornId() + "]](" + TRADE
                         + inv.payeeTornId() + ") in Torn and put it in") + ".")
@@ -527,7 +527,7 @@ public class InvoiceService {
                             .setTitle("⏰  " + c.ref() + " · " + Money.full(inv.due()) + " · " + daysLate
                                     + (daysLate == 1 ? " day late" : " days late"))
                             .setDescription("Requester: **" + requester.map(r -> r.name() + " [" + r.tornId() + "]")
-                                    .orElse("unknown") + "** · reminded " + WHEN.format(Instant.now()) + " UTC")
+                                    .orElse("unknown") + "** · reminded " + WHEN.format(Instant.now()) + " TCT")
                             .build(),
                     ActionRow.of(Button.secondary(CustomId.of("pay", "remind", inv.id()), "Remind again")
                                     .withEmoji(Emoji.fromUnicode("🔔")),

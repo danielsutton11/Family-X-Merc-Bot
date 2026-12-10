@@ -291,9 +291,9 @@ public class InvoicesHandler implements InteractionHandler {
                 .addField("Total", Money.full(inv.total()) + "\n-# " + lines.size()
                         + (lines.size() == 1 ? " hit" : " hits") + (tiers.isEmpty() ? "" : " · " + tiers) + Panels.GAP, true)
                 .addField("Paid", Money.full(inv.amountPaid()) + "\n-# " + (paid && inv.paidAt() != null
-                        ? WHEN.format(inv.paidAt()) + " UTC" : inv.amountPaid() > 0 ? "part paid" : "nothing yet")
+                        ? WHEN.format(inv.paidAt()) + " TCT" : inv.amountPaid() > 0 ? "part paid" : "nothing yet")
                         + Panels.GAP, true)
-                .addField("Due", (inv.dueAt() == null ? "–" : WHEN.format(inv.dueAt()) + " UTC") + "\n-# "
+                .addField("Due", (inv.dueAt() == null ? "–" : WHEN.format(inv.dueAt()) + " TCT") + "\n-# "
                         + (inv.payeeTornId() == null ? "no payee set" : "payee: " + inv.payeeName() + " ["
                         + inv.payeeTornId() + "]") + Panels.GAP, true);
         List<Button> buttons = new ArrayList<>();
@@ -344,7 +344,7 @@ public class InvoicesHandler implements InteractionHandler {
 
     private static String state(Invoice inv) {
         if ("PAID".equals(inv.status())) {
-            return "paid" + (inv.paidAt() == null ? "" : " " + WHEN.format(inv.paidAt()) + " UTC");
+            return "paid" + (inv.paidAt() == null ? "" : " " + WHEN.format(inv.paidAt()) + " TCT");
         }
         String part = "PARTIAL".equals(inv.status()) ? "part paid, " + Money.full(inv.amountPaid()) + " of "
                 + Money.full(inv.total()) + " · " : "";
@@ -352,7 +352,7 @@ public class InvoicesHandler implements InteractionHandler {
             Duration late = Duration.between(inv.dueAt(), Instant.now());
             return part + "overdue " + (late.toHours() < 48 ? late.toHours() + "h" : late.toDays() + " days");
         }
-        return part + (inv.dueAt() == null ? "open" : "due " + WHEN.format(inv.dueAt()) + " UTC");
+        return part + (inv.dueAt() == null ? "open" : "due " + WHEN.format(inv.dueAt()) + " TCT");
     }
 
     private static String icon(Invoice inv) {

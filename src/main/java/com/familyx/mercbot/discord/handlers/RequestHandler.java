@@ -633,7 +633,7 @@ public class RequestHandler implements InteractionHandler {
     private String enemyNote(Draft d) {
         return service.myWar(d).filter(w -> w.opponentId() == d.factionId)
                 .map(w -> " · your war enemy, " + (w.active(Instant.now()) ? "war active"
-                        : "war starts " + SHOW_TIME.format(w.start()) + " UTC"))
+                        : "war starts " + SHOW_TIME.format(w.start()) + " TCT"))
                 .orElse("");
     }
 
@@ -645,14 +645,14 @@ public class RequestHandler implements InteractionHandler {
     }
 
     private static Label startInput(Instant start, Scenarios.Defaults preview) {
-        return Label.of("Start (UTC) · default: " + preview.startNote(), TextInput.create("start", TextInputStyle.SHORT)
+        return Label.of("Start (TCT) · default: " + preview.startNote(), TextInput.create("start", TextInputStyle.SHORT)
                 .setRequired(false).setPlaceholder("e.g. 2026-11-08 18:00, or now").setMaxLength(16)
                 .setValue(start == null || !start.isAfter(Instant.now()) ? "now"
                         : INPUT.format(start.atOffset(ZoneOffset.UTC))).build());
     }
 
     private static Label endInput(Instant end, Scenarios.Defaults preview) {
-        return Label.of("End (UTC) · default: " + preview.endNote(), TextInput.create("end", TextInputStyle.SHORT)
+        return Label.of("End (TCT) · default: " + preview.endNote(), TextInput.create("end", TextInputStyle.SHORT)
                 .setRequired(false).setPlaceholder("e.g. 2026-11-09 18:00, or blank for no end").setMaxLength(16)
                 .setValue(end == null ? null : INPUT.format(end.atOffset(ZoneOffset.UTC))).build());
     }
@@ -758,7 +758,7 @@ public class RequestHandler implements InteractionHandler {
             d.changes.forEach(c -> desc.append("• ").append(c).append('\n'));
             desc.append('\n');
         }
-        desc.append("Valid until ").append(SHOW.format(q.expiresAt())).append(" UTC.").append(Panels.GAP);
+        desc.append("Valid until ").append(SHOW.format(q.expiresAt())).append(" TCT.").append(Panels.GAP);
         eb.setAuthor(d.mercMe ? "MERC ME · ALWAYS GOLD" : d.repeatOfRef != null ? "REPEAT OF " + d.repeatOfRef
                         : "NEW CONTRACT · STEP 3 OF 3")
                 .setTitle(d.mercMe ? "🎯  Your quote: hit me" : "🧾  Your quote")
@@ -783,7 +783,7 @@ public class RequestHandler implements InteractionHandler {
             eb.addField("🔢  Hits", d.hits + (d.mercMe ? "" : " per target") + Panels.GAP, true);
         } else {
             String from = d.start == null || !d.start.isAfter(Instant.now()) ? "From now" : "From " + SHOW.format(d.start);
-            String to = d.end == null ? "no end" : "until " + SHOW.format(d.end) + " UTC";
+            String to = d.end == null ? "no end" : "until " + SHOW.format(d.end) + " TCT";
             eb.addField("⏱️  When", from + "\n-# " + to + Panels.GAP, true);
         }
 
@@ -854,8 +854,8 @@ public class RequestHandler implements InteractionHandler {
                 .setDescription((notice == null ? "" : notice + "\n\n")
                         + "Changes apply to this quote. Tier and attack type need a new request." + Panels.GAP);
         if (d.mode == Mode.DURATION) {
-            String from = d.start == null || !d.start.isAfter(Instant.now()) ? "now" : SHOW.format(d.start) + " UTC";
-            eb.addField("⏱️  When", "From " + from + ", " + (d.end == null ? "no end" : "until " + SHOW.format(d.end) + " UTC"),
+            String from = d.start == null || !d.start.isAfter(Instant.now()) ? "now" : SHOW.format(d.start) + " TCT";
+            eb.addField("⏱️  When", "From " + from + ", " + (d.end == null ? "no end" : "until " + SHOW.format(d.end) + " TCT"),
                     false);
         } else {
             eb.addField("🔢  Hits", d.hits + " per target", false);
@@ -971,7 +971,7 @@ public class RequestHandler implements InteractionHandler {
             d.endInput = end.isBlank() || "none".equalsIgnoreCase(end) ? null
                     : LocalDateTime.parse(end, INPUT).toInstant(ZoneOffset.UTC);
         } catch (DateTimeParseException e) {
-            return "Times should look like 2026-11-08 18:00 (UTC).";
+            return "Times should look like 2026-11-08 18:00 (TCT).";
         }
         d.timesGiven = true;
         Instant effectiveStart = d.startInput == null ? Instant.now() : d.startInput;

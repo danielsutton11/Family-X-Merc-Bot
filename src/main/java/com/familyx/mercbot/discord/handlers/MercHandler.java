@@ -215,7 +215,7 @@ public class MercHandler implements InteractionHandler {
                 };
                 mercs.setAvailability(m.tornId(), false, until);
                 yield profile(reload(m), "🔴 Availability off" + (until == null ? " until you turn it on."
-                        : " until " + TIME.format(until) + " UTC."));
+                        : " until " + TIME.format(until) + " TCT."));
             }
             case "pings" -> {
                 mercs.setPingPref(m.tornId(), PingPref.valueOf(event.getValues().getFirst()));
@@ -296,7 +296,7 @@ public class MercHandler implements InteractionHandler {
 
         String availValue = m.available() ? "On\n-# getting pings"
                 : m.availableUntil() == null ? "Off\n-# until you turn it on"
-                : "Off\n-# until " + TIME.format(m.availableUntil()) + " UTC";
+                : "Off\n-# until " + TIME.format(m.availableUntil()) + " TCT";
         eb.addField((m.available() ? "🟢" : "🔴") + "  Availability", availValue + Panels.GAP, true);
         eb.addField((top.map(Panels::tierIcon).orElse("➖")) + "  Tier",
                 top.map(Tier::name).orElse("None") + "\n-# "
@@ -327,7 +327,7 @@ public class MercHandler implements InteractionHandler {
                 .build();
         if (!m.available() && m.availableUntil() != null) {
             avail = avail.createCopy().setDefaultValues(List.of()).setPlaceholder(
-                    "Availability: off until " + TIME.format(m.availableUntil()) + " UTC").build();
+                    "Availability: off until " + TIME.format(m.availableUntil()) + " TCT").build();
         }
 
         // Only tiers the merc qualifies for right now are listed (Gold needs Stricken on and the perk).

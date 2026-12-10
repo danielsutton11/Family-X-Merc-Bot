@@ -152,7 +152,7 @@ public class ControlPanelService {
         var r = requesters.requester(c.requesterId());
         eb.addField("👤  Requester", r.map(x -> (x.name() == null ? "Player" : x.name()) + " [" + x.tornId() + "]")
                 .orElse("Unknown") + "\n-# " + (c.myFaction() ? "Faction request" : "Personal request") + " · placed "
-                + SHOW.format(c.createdAt()) + " UTC", false);
+                + SHOW.format(c.createdAt()) + " TCT", false);
         return eb.build();
     }
 
@@ -169,7 +169,7 @@ public class ControlPanelService {
         Color colour;
         switch (c.status()) {
             case "ACTIVE" -> {
-                state = scheduled ? "STARTS " + SHOW.format(c.startsAt()).toUpperCase() + " UTC" : "LIVE";
+                state = scheduled ? "STARTS " + SHOW.format(c.startsAt()).toUpperCase() + " TCT" : "LIVE";
                 icon = scheduled ? "⏳" : "🟢";
                 colour = scheduled ? Panels.PRIVATE : Panels.GOOD;
             }
@@ -214,8 +214,8 @@ public class ControlPanelService {
                     .append(c.mercMe() ? "" : " per target");
         } else {
             desc.append(c.startsAt() == null || !c.startsAt().isAfter(now) ? "from " + SHOW.format(c.createdAt())
-                    : "from " + SHOW.format(c.startsAt())).append(" UTC, ")
-                    .append(c.endsAt() == null ? "no end" : "until " + SHOW.format(c.endsAt()) + " UTC");
+                    : "from " + SHOW.format(c.startsAt())).append(" TCT, ")
+                    .append(c.endsAt() == null ? "no end" : "until " + SHOW.format(c.endsAt()) + " TCT");
         }
 
         EmbedBuilder eb = new EmbedBuilder().setColor(colour).setAuthor("CONTRACT " + c.ref() + " · " + state)
@@ -269,7 +269,7 @@ public class ControlPanelService {
             long paid = invoiceList.stream().mapToLong(i -> i.amountPaid()).sum();
             var latest = invoiceList.get(invoiceList.size() - 1);
             String text = paid >= total ? "✅ Paid\n-# " + Money.full(total)
-                    : Money.full(total - paid) + " to pay\n-# due " + SHOW.format(latest.dueAt()) + " UTC"
+                    : Money.full(total - paid) + " to pay\n-# due " + SHOW.format(latest.dueAt()) + " TCT"
                     + (latest.payeeName() == null ? "" : " · pay " + latest.payeeName());
             eb.addField("🧾  Invoice", text + Panels.GAP, true);
         } else if (("COMPLETED".equals(c.status()) || "ENDED".equals(c.status())) && stats.accepted() == 0) {
@@ -277,7 +277,7 @@ public class ControlPanelService {
         }
         if (breakdown.lastAt() != null) {
             eb.addField("", "-# Last hit: " + breakdown.lastTarget() + " · " + breakdown.lastTier() + " · "
-                    + SHOW.format(breakdown.lastAt()) + " UTC", false);
+                    + SHOW.format(breakdown.lastAt()) + " TCT", false);
         }
 
         if (!c.mercMe()) {

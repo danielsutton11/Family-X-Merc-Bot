@@ -134,7 +134,7 @@ public class MercCheckJob {
         String lost = String.join(", ", result.lost());
         return new EmbedBuilder().setColor(Panels.WARN).setAuthor("FAMILY X MERCS")
                 .setTitle("⚠️  Your " + lost + " role" + (result.lost().size() == 1 ? " was" : "s were") + " removed")
-                .setDescription(reason + " Once that's fixed, the next daily check (04:37 UTC) restores your roles, "
+                .setDescription(reason + " Once that's fixed, the next daily check (04:37 TCT) restores your roles, "
                         + "or open your profile and press **Re-check now**. A faction perk is re-checked every hour.")
                 .build();
     }

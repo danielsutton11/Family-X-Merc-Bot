@@ -263,7 +263,7 @@ public class PayoutHandler implements InteractionHandler {
             }
             case "SENT" -> {
                 eb.setTitle("📨  " + Money.full(s.total()) + " sent to " + faction);
-                eb.setDescription(head + table + "\nSent by <@" + s.sentBy() + "> on " + WHEN.format(s.sentAt()) + " UTC. Waiting for "
+                eb.setDescription(head + table + "\nSent by <@" + s.sentBy() + "> on " + WHEN.format(s.sentAt()) + " TCT. Waiting for "
                         + faction + " to mark it received.");
             }
             default -> {

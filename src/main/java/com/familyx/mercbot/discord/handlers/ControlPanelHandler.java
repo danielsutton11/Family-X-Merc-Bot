@@ -127,7 +127,7 @@ public class ControlPanelHandler implements InteractionHandler {
                                     ? c.conditions().awayMinutes() : Conditions.DEFAULT_AWAY_MINUTES)).build()))
                     .build()).queue();
             case "end" -> event.replyModal(Modal.create(CustomId.of("cp", "endsave", c.id()), "Change the end time")
-                    .addComponents(Label.of("End (UTC) · blank for no end", TextInput.create("end",
+                    .addComponents(Label.of("End (TCT) · blank for no end", TextInput.create("end",
                             TextInputStyle.SHORT).setRequired(false).setMaxLength(16)
                             .setPlaceholder("e.g. 2026-11-09 18:00")
                             .setValue(c.endsAt() == null ? null : INPUT.format(c.endsAt().atOffset(ZoneOffset.UTC)))
@@ -369,10 +369,10 @@ public class ControlPanelHandler implements InteractionHandler {
                             notice = "❌ The end has to be in the future. Use End now to stop it straight away.";
                         } else {
                             contracts.updateEnd(c.id(), end);
-                            notice = "✅ Ends " + SHOW.format(end) + " UTC.";
+                            notice = "✅ Ends " + SHOW.format(end) + " TCT.";
                         }
                     } catch (DateTimeParseException e) {
-                        notice = "❌ Times should look like 2026-11-08 18:00 (UTC).";
+                        notice = "❌ Times should look like 2026-11-08 18:00 (TCT).";
                     }
                 }
             }
@@ -435,7 +435,7 @@ public class ControlPanelHandler implements InteractionHandler {
 
     private Modal startModal(Contract c) {
         return Modal.create(CustomId.of("cp", "startsave", c.id()), "Change start time")
-                .addComponents(Label.of("Start (UTC) · e.g. 2026-12-10 14:30, or now", TextInput.create("start",
+                .addComponents(Label.of("Start (TCT) · e.g. 2026-12-10 14:30, or now", TextInput.create("start",
                         TextInputStyle.SHORT).setRequired(true).setMaxLength(16)
                         .setValue(c.startsAt() == null ? null : INPUT.format(c.startsAt().atOffset(ZoneOffset.UTC)))
                         .build()))
@@ -455,7 +455,7 @@ public class ControlPanelHandler implements InteractionHandler {
             try {
                 start = LocalDateTime.parse(text, INPUT).toInstant(ZoneOffset.UTC);
             } catch (DateTimeParseException e) {
-                return "❌ Times should look like 2026-11-08 18:00 (UTC), or now.";
+                return "❌ Times should look like 2026-11-08 18:00 (TCT), or now.";
             }
             if (start.isBefore(now.minusSeconds(60))) {
                 return "❌ The start has to be now or in the future.";
@@ -466,13 +466,13 @@ public class ControlPanelHandler implements InteractionHandler {
         }
         Instant was = c.startsAt();
         contracts.updateStart(c.id(), start);
-        String when = start.equals(now) ? "now" : SHOW.format(start) + " UTC";
+        String when = start.equals(now) ? "now" : SHOW.format(start) + " TCT";
         cards.post(Layout.CH_INBOX, "START_MOVED", new EmbedBuilder().setColor(Panels.PRIVATE)
                 .setAuthor("CONTRACT " + c.ref())
-                .setDescription("🕒 Start moved to " + when + " (was " + SHOW.format(was) + " UTC) by the requester.")
+                .setDescription("🕒 Start moved to " + when + " (was " + SHOW.format(was) + " TCT) by the requester.")
                 .build(), java.time.Duration.ofDays(1));
         audit.log(by, "CONTRACT_START_MOVED", "contract:" + c.id(), was.toString(), start.toString(),
-                "**" + c.ref() + "** start moved to " + when + " (was " + SHOW.format(was) + " UTC)");
+                "**" + c.ref() + "** start moved to " + when + " (was " + SHOW.format(was) + " TCT)");
         changed(c.id());
         return "🕒 **" + c.ref() + "** now starts " + when + ".";
     }

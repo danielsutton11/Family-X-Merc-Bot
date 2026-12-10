@@ -95,13 +95,13 @@ public class ContractClock {
         String target = feed.targetName(c, n);
         feed.contract(c, "🟢", "started", c.mode() == Mode.HITS
                 ? c.hitsPerTarget() + (c.hitsPerTarget() == 1 ? " hit" : " hits") + (n == 1 ? "" : " each")
-                : c.endsAt() == null ? "no end" : "until " + SHOW.format(c.endsAt()) + " UTC");
+                : c.endsAt() == null ? "no end" : "until " + SHOW.format(c.endsAt()) + " TCT");
         if (tier != null) {
             String details = n + (n == 1 ? " target" : " targets") + " · " + c.attack().label
                     + (c.mercMe() ? "" : " · " + c.conditions().statusLabel())
                     + (c.mode() == Mode.HITS ? " · " + c.hitsPerTarget() + (c.hitsPerTarget() == 1 ? " hit" : " hits")
                     + (n == 1 ? "" : " each")
-                    : c.endsAt() == null ? " · no end" : " · until " + SHOW.format(c.endsAt()) + " UTC");
+                    : c.endsAt() == null ? " · no end" : " · until " + SHOW.format(c.endsAt()) + " TCT");
             pings.newContract(tier, c.ref(), target, details);
         }
         panels.refresh(c.id());

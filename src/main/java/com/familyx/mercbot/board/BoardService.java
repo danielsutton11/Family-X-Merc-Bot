@@ -479,7 +479,7 @@ public class BoardService {
                 + (rows.isEmpty() ? "### No targets on this page"
                 : "### Targets " + (from + 1) + "–" + (from + rows.size()) + " of " + b.all().size())
                 + "\n-# As of " + java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").withZone(java.time.ZoneOffset.UTC)
-                .format(asOf) + " UTC · updates automatically";
+                .format(asOf) + " TCT · updates automatically";
         parts.add(TextDisplay.of(header));
         if (!rows.isEmpty()) {
             parts.add(Separator.createDivider(Separator.Spacing.SMALL));

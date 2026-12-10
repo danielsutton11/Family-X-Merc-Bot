@@ -362,7 +362,7 @@ public class HitService {
                         + (discounted ? " (" + c.discountPct().stripTrailingZeros().toPlainString() + "% off)" : ""), true)
                 .addField("💰  Your share", Money.full(s.amount()) + "\n-# " + why, true)
                 .addField(c.attack() == Attack.MUG ? "💸  Mugged" : "🏥  Hospital",
-                        (hosp == null ? "–" : duration(hosp)) + "\n-# " + TIME.format(f.started()) + " UTC", true)
+                        (hosp == null ? "–" : duration(hosp)) + "\n-# " + TIME.format(f.started()) + " TCT", true)
                 .addField("", "-# Pending until the requester pays · [Attack log ↗](" + ATTACK_LOG + f.code() + ")",
                         false);
         return eb.build();
@@ -427,7 +427,7 @@ public class HitService {
                 new EmbedBuilder().setColor(Panels.WARN)
                 .setAuthor("CLAIMS")
                 .setTitle("⏳  Claim cooldown until " + DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.UTC)
-                        .format(until) + " UTC")
+                        .format(until) + " TCT")
                 .setDescription("Your last " + limit + " claims ended without you in the fight"
                         + hits.targetNameForClaim(claimId).map(t -> " (the latest: " + t + ")").orElse("")
                         + ". You can't claim for " + settings.claimCooldownMinutes() + " minutes. Attack still works.")

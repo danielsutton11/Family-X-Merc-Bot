@@ -104,7 +104,7 @@ public class ClaimService {
                             + " Attack still works.", List.of());
         }
         if (b.cooldownUntil() != null && b.cooldownUntil().isAfter(now)) {
-            return new Result(Kind.BLOCKED, "⏳  Claim cooldown until " + WHEN.format(b.cooldownUntil()) + " UTC",
+            return new Result(Kind.BLOCKED, "⏳  Claim cooldown until " + WHEN.format(b.cooldownUntil()) + " TCT",
                     settings.claimCooldownNoShows() + " claims in a row ended without you in the fight. Attack still works.",
                     List.of());
         }
