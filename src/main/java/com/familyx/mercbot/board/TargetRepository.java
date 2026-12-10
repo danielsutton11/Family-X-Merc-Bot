@@ -151,6 +151,50 @@ public class TargetRepository {
                 .params(contractId, tornId, name, level, factionId, hitsRequired).update();
     }
 
+    /** A member of a faction contract the requester can choose from: current targets and excluded ones. */
+    public record Member(long rowId, long tornId, String name, Integer level, boolean chosen) { }
+
+    /** Everyone on a faction contract who can be chosen (left the faction = gone), by name. */
+    public java.util.List<Member> members(long contractId) {
+        return jdbc.sql("""
+                        SELECT id, target_torn_id, target_name, level, roster_status FROM contract_target
+                        WHERE contract_id = ? AND roster_status IN ('ACTIVE', 'EXCLUDED')
+                        ORDER BY lower(coalesce(target_name, '')), target_torn_id""")
+                .param(contractId)
+                .query((rs, n) -> {
+                    int lvl = rs.getInt("level");
+                    return new Member(rs.getLong("id"), rs.getLong("target_torn_id"), rs.getString("target_name"),
+                            rs.wasNull() ? null : lvl, "ACTIVE".equals(rs.getString("roster_status")));
+                })
+                .list();
+    }
+
+    /**
+     * Narrows a faction contract to these members: they stay (or become) targets, everyone else is
+     * excluded, and new joiners are no longer added.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public void chooseMembers(long contractId, java.util.Collection<Long> chosenTornIds) {
+        Long[] ids = chosenTornIds.toArray(Long[]::new);
+        jdbc.sql("UPDATE contract SET member_selection = 'PICKED', updated_at = now() WHERE id = ?").param(contractId).update();
+        jdbc.sql("""
+                        UPDATE contract_target SET roster_status = 'ACTIVE'
+                        WHERE contract_id = ? AND roster_status = 'EXCLUDED' AND target_torn_id = ANY (?)""")
+                .params(contractId, ids).update();
+        jdbc.sql("""
+                        UPDATE contract_target SET roster_status = 'EXCLUDED', on_board = FALSE
+                        WHERE contract_id = ? AND roster_status = 'ACTIVE' AND NOT (target_torn_id = ANY (?))""")
+                .params(contractId, ids).update();
+    }
+
+    /** Back to every member: excluded members are targets again, and joiners and leavers are followed. */
+    @org.springframework.transaction.annotation.Transactional
+    public void allMembersAgain(long contractId) {
+        jdbc.sql("UPDATE contract SET member_selection = 'ALL', updated_at = now() WHERE id = ?").param(contractId).update();
+        jdbc.sql("UPDATE contract_target SET roster_status = 'ACTIVE' WHERE contract_id = ? AND roster_status = 'EXCLUDED'")
+                .param(contractId).update();
+    }
+
     /** A target left the targeted faction: they stop being a target of that contract. */
     public void markLeft(long id) {
         jdbc.sql("UPDATE contract_target SET roster_status = 'LEFT', on_board = FALSE WHERE id = ?").param(id).update();

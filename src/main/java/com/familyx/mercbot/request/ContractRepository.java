@@ -287,6 +287,11 @@ public class ContractRepository {
                         c.allowEarlyDischarge(), id).update();
     }
 
+    /** A new start for a contract that hasn't started yet. */
+    public void updateStart(long id, Instant start) {
+        jdbc.sql("UPDATE contract SET starts_at = ?, updated_at = now() WHERE id = ?").params(ts(start), id).update();
+    }
+
     public void updateEnd(long id, Instant end) {
         jdbc.sql("UPDATE contract SET ends_at = ?, updated_at = now() WHERE id = ?").params(ts(end), id).update();
     }

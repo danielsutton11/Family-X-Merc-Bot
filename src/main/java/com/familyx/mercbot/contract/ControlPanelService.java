@@ -299,6 +299,13 @@ public class ControlPanelService {
             if (!pendingApproval) {
                 manage.addOption("Edit conditions", "edit", "Status, revivable, early discharge, hits or end time, notes",
                         Emoji.fromUnicode("🎛️"));
+                if (c.startsAt() != null && c.startsAt().isAfter(Instant.now())) {
+                    manage.addOption("Change start time", "start", "Only before it starts", Emoji.fromUnicode("🕒"));
+                }
+                if (c.factionTarget() && !c.mercMe()) {
+                    manage.addOption("Choose members…", "members", "Narrow it to chosen members of the faction",
+                            Emoji.fromUnicode("👥"));
+                }
                 if (!c.mercMe()) {
                     manage.addOption("Hit specific user", "override", "Allow one hit on a user the conditions hide",
                             Emoji.fromUnicode("🎯"));
