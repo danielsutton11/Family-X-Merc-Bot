@@ -161,6 +161,7 @@ public class SetupService {
         ensureChannel(guild, Layout.CH_CONTRACT_CHAT, "merc-contract-threads", service, report, contractChat);
         // Every open contract as a read-only card, for mercs (and Merc Managers).
         ensureChannel(guild, Layout.CH_CONTRACTS, "merc-contracts", service, report, mercsReadOnly);
+        orderServiceChannels(guild, service);
 
         // ---- leader channels
         TextChannel leaderChannel = ensureChannel(guild, Layout.CH_LEADERS, "merc-management", leaderCat, report,
@@ -218,7 +219,42 @@ public class SetupService {
             return report;
         }
         syncTiers(guild, service, leaders, report);
+        orderServiceChannels(guild, service);
         return report;
+    }
+
+    /**
+     * The service category's order: sign-up, mercs' chat, contracts, the tier boards (by rank),
+     * results, leaderboard, contract threads. Anything else in the category goes after them.
+     */
+    private void orderServiceChannels(Guild guild, Category service) {
+        List<Long> wanted = new ArrayList<>();
+        layout.get(Layout.CH_SIGNUP).ifPresent(wanted::add);
+        layout.get(Layout.CH_MERCS_CHAT).ifPresent(wanted::add);
+        layout.get(Layout.CH_CONTRACTS).ifPresent(wanted::add);
+        tiers.findActive().stream().sorted(java.util.Comparator.comparingInt(Tier::rank))
+                .map(Tier::channelId).filter(java.util.Objects::nonNull).forEach(wanted::add);
+        layout.get(Layout.CH_RESULTS).ifPresent(wanted::add);
+        layout.get(Layout.CH_LEADERBOARD).ifPresent(wanted::add);
+        layout.get(Layout.CH_CONTRACT_CHAT).ifPresent(wanted::add);
+        List<TextChannel> now = service.getTextChannels(); // in their current order
+        List<TextChannel> order = new ArrayList<>();
+        for (long id : wanted) {
+            now.stream().filter(c -> c.getIdLong() == id).findFirst().ifPresent(order::add);
+        }
+        now.stream().filter(c -> !order.contains(c)).forEach(order::add);
+        if (order.equals(now)) {
+            return; // already in order: no API call
+        }
+        try {
+            var action = service.modifyTextChannelPositions();
+            for (int i = 0; i < order.size(); i++) {
+                action.selectPosition(order.get(i)).moveTo(i);
+            }
+            action.complete();
+        } catch (Exception e) {
+            log.warn("Couldn't reorder the merc service channels: {}", e.getMessage());
+        }
     }
 
     private void syncTiers(Guild guild, Category service, Role leaders, Report report) {
