@@ -756,4 +756,21 @@ class UnitTests {
         assertEquals("Nobody called \"zed\" is a target on this contract.", find.apply("zed"));
         assertNotEquals(null, h);
     }
+
+    private static BoardTarget inState(String state, boolean override) {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        var c = new com.familyx.mercbot.request.Conditions(Choices.Status.AWAY, 30, false, true);
+        return new BoardTarget(1, 1, "C-0001", "ACTIVE", 1, 0, now, true, "Foes", 10, Choices.Attack.HOSPITALIZE, c,
+                null, null, 42, "Andy", 50, 7L, state, null, null, false, false,
+                now.minusSeconds(7200), "Offline", null, false, null, 0, override, false, now);
+    }
+
+    @Test
+    void overrideShowsAnAbroadTargetButNotOneInTheAirOrInHospital() {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        assertEquals(BoardRules.Verdict.HIDDEN_TRAVELLING, BoardRules.verdict(inState("Abroad", false), now));
+        assertEquals(BoardRules.Verdict.SHOW, BoardRules.verdict(inState("Abroad", true), now));
+        assertEquals(BoardRules.Verdict.HIDDEN_TRAVELLING, BoardRules.verdict(inState("Traveling", true), now));
+        assertEquals(BoardRules.Verdict.NOT_YET, BoardRules.verdict(inState("Hospital", true), now));
+    }
 }

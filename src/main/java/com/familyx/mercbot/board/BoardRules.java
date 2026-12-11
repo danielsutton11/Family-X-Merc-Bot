@@ -65,7 +65,8 @@ public final class BoardRules {
                 return t.conditions().allowOverseas() ? Verdict.NOT_YET : Verdict.HIDDEN_TRAVELLING;
             }
             case "Abroad" -> {
-                if (!t.conditions().allowOverseas()) {
+                // "Players abroad" is a condition, so a requester override lets an abroad target through too.
+                if (!t.conditions().allowOverseas() && !t.hasOverride()) {
                     return Verdict.HIDDEN_TRAVELLING;
                 }
             }
