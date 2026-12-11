@@ -412,4 +412,26 @@ class MoneyFlowTest extends E2eTest {
         assertThat(threadCleanup.readyToClose()).extracting(com.familyx.mercbot.contract.ThreadCleanup.Closing::ref)
                 .containsExactly(c.ref());
     }
+
+    @Test
+    void unpaidInvoiceCanBeReissuedWithTheSameHitsAndTotal() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        clock.run();
+        endedAgo(c, Duration.ofMinutes(7));
+        pollAttacks();
+        Map<String, Object> inv = invoiceFor(c);
+        long id = ((Number) inv.get("id")).longValue();
+        var again = invoices.reissue(id, LEADER_DISCORD);
+        assertThat(again.total()).isEqualTo(((Number) inv.get("total")).longValue());
+        assertThat(again.payeeTornId()).isNotNull();
+        assertThat(count("SELECT count(*) FROM invoice WHERE contract_id = ?", c.id())).as("same invoice").isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM hit WHERE invoice_id = ?", id)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'INVOICE_REISSUED'")).isEqualTo(1);
+
+        payInFull(invoiceFor(c));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> invoices.reissue(id, LEADER_DISCORD), "paid invoices stay as they are");
+    }
 }

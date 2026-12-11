@@ -128,7 +128,7 @@ blocks = [
           "invoice in a few minutes\". The bot waits until every attack that started before the end has reached "
           "Torn's attack log, usually about 6 minutes, so you get one invoice with every hit on it. There are no "
           "follow-up invoices."),
-    ("p", "The invoice is posted in your contract thread and shows:"),
+    ("p", "The invoice is posted in your contract thread, tagging you, and shows:"),
     ("ul", [
         "every hit: merc, target, time, the tier it was billed at (and why, if lower), and a link to the attack log;",
         "any discount, and the total;",

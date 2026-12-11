@@ -73,6 +73,8 @@ public class InvoiceService {
     private final ObjectProvider<com.familyx.mercbot.payout.PayoutService> payouts;
     @org.springframework.beans.factory.annotation.Autowired
     private ObjectProvider<com.familyx.mercbot.contract.ContractThreads> threads;
+    @org.springframework.beans.factory.annotation.Autowired
+    private PayeeChooser payeeChooser;
     private final ObjectProvider<com.familyx.mercbot.reputation.ReputationService> reputation;
 
     public InvoiceService(InvoiceRepository invoices, ContractRepository contracts, RequestRepositories requesters,
@@ -161,7 +163,7 @@ public class InvoiceService {
         }
         long total = invoices.sumBilled(hitIds);
         long discount = invoices.discountOn(hitIds, c.id());
-        Optional<Payee> payee = settings.nextPayee();
+        Optional<Payee> payee = payeeChooser.choose();
         Instant due = Instant.now().plus(Duration.ofHours(settings.paymentDueHours()));
         long id = invoices.create(c.id(), kind, total, discount, payee.map(Payee::tornId).orElse(null),
                 payee.map(Payee::name).orElse(null), due, periodStart, periodEnd, hitIds);
@@ -248,6 +250,10 @@ public class InvoiceService {
 
     /** DMs the invoice and its spreadsheet to the requester; {@code done} says whether it got through. */
     private void deliver(Contract c, Invoice inv, java.util.function.Consumer<Boolean> done) {
+        deliver(c, inv, null, done);
+    }
+
+    private void deliver(Contract c, Invoice inv, String line, java.util.function.Consumer<Boolean> done) {
         var requester = requesters.requester(c.requesterId());
         if (requester.isEmpty()) {
             done.accept(false);
@@ -262,7 +268,7 @@ public class InvoiceService {
             buttons.add(Button.link(TRADE + inv.payeeTornId(), "Start trade with " + inv.payeeName() + " ↗")
                     .withEmoji(Emoji.fromUnicode("💸")));
         }
-        threads.getObject().send(c.id(), embed, file, done,
+        threads.getObject().sendTagged(c.id(), line, embed, file, done,
                 buttons.isEmpty() ? new ActionRow[0] : new ActionRow[] {ActionRow.of(buttons)});
     }
 
@@ -439,6 +445,33 @@ public class InvoiceService {
         return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
+    /**
+     * Re-issues an unpaid invoice: picks the payee again (whoever's been on Torn most recently) and
+     * posts the invoice in the thread once more, saying it replaces the earlier one. Same hits, total
+     * and due time.
+     */
+    public synchronized Invoice reissue(long invoiceId, long by) {
+        Invoice before = invoices.find(invoiceId).orElseThrow();
+        if (!"OPEN".equals(before.status()) || before.amountPaid() > 0) {
+            throw new IllegalStateException("only an unpaid invoice can be re-issued");
+        }
+        Contract c = contracts.find(before.contractId()).orElseThrow();
+        Optional<Payee> payee = payeeChooser.choose();
+        invoices.setPayee(invoiceId, payee.map(Payee::tornId).orElse(null), payee.map(Payee::name).orElse(null));
+        Invoice inv = invoices.find(invoiceId).orElseThrow();
+        deliver(c, inv, "🔄 This invoice has been re-issued and replaces the earlier one"
+                + (inv.payeeName() == null ? "." : ": pay **" + inv.payeeName() + "**."), ok -> {
+                    if (!ok) {
+                        undelivered(c, inv, "invoice");
+                    }
+                });
+        audit.log(by, "INVOICE_REISSUED", "invoice:" + invoiceId,
+                Map.of("payee", before.payeeName() == null ? "none" : before.payeeName()),
+                Map.of("payee", inv.payeeName() == null ? "none" : inv.payeeName()),
+                "Re-issued the invoice for **" + c.ref() + "**" + (inv.payeeName() == null ? "" : " · payee " + inv.payeeName()));
+        return inv;
+    }
+
     /** Records a payment (from a spotted deposit or typed in by a leader). */
     public synchronized Invoice pay(long invoiceId, long amount, String newsId, long leader) {
         Invoice before = invoices.find(invoiceId).orElseThrow();
@@ -448,13 +481,13 @@ public class InvoiceService {
                 Map.of("paid", inv.amountPaid(), "status", inv.status()),
                 "Recorded " + Money.full(amount) + " for **" + c.ref() + "** (" + inv.status().toLowerCase() + ")");
         String author = "INVOICE · " + c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())).toUpperCase();
-        threads.getObject().send(c.id(), "PAID".equals(inv.status())
+        threads.getObject().sendTagged(c.id(), null, "PAID".equals(inv.status())
                 ? new EmbedBuilder().setColor(Panels.GOOD).setAuthor(author).setTitle("✅  Paid in full · thank you")
                 .setDescription(Money.full(inv.amountPaid()) + " received. Nothing more to pay on this invoice.").build()
                 : new EmbedBuilder().setColor(Panels.WARN).setAuthor(author).setTitle("🧾  Part payment received")
                 .setDescription(Money.full(inv.amountPaid()) + " of " + Money.full(inv.total()) + " received. **"
                         + Money.full(inv.due()) + "** still to pay" + (inv.payeeName() == null ? "."
-                        : " to " + inv.payeeName() + " [" + inv.payeeTornId() + "].")).build());
+                        : " to " + inv.payeeName() + " [" + inv.payeeTornId() + "].")).build(), null, null);
         if ("PAID".equals(inv.status())) {
             if (!"PAID".equals(before.status())) {
                 reputation.getObject().paid(c, inv);
@@ -508,7 +541,7 @@ public class InvoiceService {
     public void remind(Invoice inv, boolean withCard) {
         Contract c = contracts.find(inv.contractId()).orElseThrow();
         var requester = requesters.requester(c.requesterId());
-        threads.getObject().send(c.id(),
+        threads.getObject().sendTagged(c.id(), null,
                 new EmbedBuilder().setColor(Panels.WARN)
                 .setAuthor("REMINDER · " + c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())).toUpperCase())
                 .setTitle("⏰  " + Money.full(inv.due()) + " is overdue")

@@ -36,6 +36,11 @@ public class InvoiceRepository {
         this.jdbc = jdbc;
     }
 
+    public void setPayee(long invoiceId, Long payeeTornId, String payeeName) {
+        jdbc.sql("UPDATE invoice SET payee_torn_id = ?, payee_name = ? WHERE id = ?")
+                .params(payeeTornId, payeeName, invoiceId).update();
+    }
+
     /** Accepted hits on a contract that aren't on an invoice yet. */
     public List<Long> uninvoicedHits(long contractId) {
         return jdbc.sql("""

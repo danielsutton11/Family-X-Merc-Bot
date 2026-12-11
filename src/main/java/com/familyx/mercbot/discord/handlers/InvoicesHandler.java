@@ -171,6 +171,21 @@ public class InvoicesHandler implements InteractionHandler {
                     invoice(invoices.find(inv.id()).orElse(inv), event.getMember(), "🔔 Reminder sent.").show(hook);
                 });
             }
+            case "reissue" -> {
+                if (!capXOnly(event)) {
+                    return;
+                }
+                withInvoice(event, id, inv -> {
+                    if (!"OPEN".equals(inv.status()) || inv.amountPaid() > 0) {
+                        invoice(inv, event.getMember(), "Only an unpaid invoice can be re-issued.").show(event);
+                        return;
+                    }
+                    InteractionHook hook = Screen.deferInPlace(event);
+                    Invoice now = service.reissue(inv.id(), event.getUser().getIdLong());
+                    invoice(now, event.getMember(), "🔄 Re-issued in the contract thread"
+                            + (now.payeeName() == null ? "." : ", payee **" + now.payeeName() + "**.")).show(hook);
+                });
+            }
             default -> list(LeaderList.OPEN, null).show(event);
         }
     }
@@ -303,6 +318,9 @@ public class InvoicesHandler implements InteractionHandler {
                 .withEmoji(Emoji.fromUnicode("🔔"));
         buttons.add(canAct ? mark : mark.asDisabled());
         buttons.add(canAct ? remind : remind.asDisabled());
+        Button reissue = Button.secondary(CustomId.of("inv", "reissue", inv.id()), "Re-issue")
+                .withEmoji(Emoji.fromUnicode("🔄"));
+        buttons.add(canAct && inv.amountPaid() == 0 ? reissue : reissue.asDisabled());
         if (access.isMercManager(viewer)) {
             buttons.add(Button.secondary(CustomId.of("lcon", "open", inv.contractId()), "Open contract")
                     .withEmoji(Emoji.fromUnicode("📋")));

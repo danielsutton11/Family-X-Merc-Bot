@@ -720,4 +720,23 @@ class UnitTests {
                 "✅ **C-0006 · Helvete X** · 3rd_Eye [1262874] hospitalized by **Hoezey**\n-# Gold").matches());
         assertNotEquals(null, feed);
     }
+
+    @Test
+    void invoiceGoesToThePayeeSeenMostRecently() {
+        var a = new com.familyx.mercbot.settings.BotSettings.Payee(1, "Leonidas", 11);
+        var b = new com.familyx.mercbot.settings.BotSettings.Payee(2, "Dan", 22);
+        var c = new com.familyx.mercbot.settings.BotSettings.Payee(3, "Kim", 33);
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        var pick = com.familyx.mercbot.payment.PayeeChooser.mostRecent(List.of(
+                new com.familyx.mercbot.payment.PayeeChooser.Seen(a, now.minus(Duration.ofHours(5)), false),
+                new com.familyx.mercbot.payment.PayeeChooser.Seen(b, now.minus(Duration.ofMinutes(3)), false),
+                new com.familyx.mercbot.payment.PayeeChooser.Seen(c, null, false)));
+        assertEquals("Dan", pick.orElseThrow().name());
+        var online = com.familyx.mercbot.payment.PayeeChooser.mostRecent(List.of(
+                new com.familyx.mercbot.payment.PayeeChooser.Seen(a, now.minus(Duration.ofMinutes(4)), true),
+                new com.familyx.mercbot.payment.PayeeChooser.Seen(b, now.minus(Duration.ofMinutes(3)), false)));
+        assertEquals("Leonidas", online.orElseThrow().name(), "online beats a slightly later idle");
+        org.junit.jupiter.api.Assertions.assertTrue(com.familyx.mercbot.payment.PayeeChooser.mostRecent(List.of(
+                new com.familyx.mercbot.payment.PayeeChooser.Seen(a, null, false))).isEmpty(), "nobody read: take turns");
+    }
 }

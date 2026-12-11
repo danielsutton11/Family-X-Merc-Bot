@@ -129,6 +129,22 @@ public class ContractThreads {
      */
     public void send(long contractId, MessageEmbed embed, net.dv8tion.jda.api.utils.FileUpload file,
                      java.util.function.Consumer<Boolean> done, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
+        send(contractId, false, null, embed, file, done, rows);
+    }
+
+    /**
+     * As {@link #send(long, MessageEmbed, net.dv8tion.jda.api.utils.FileUpload, java.util.function.Consumer,
+     * net.dv8tion.jda.api.components.actionrow.ActionRow...)}, tagging the requester in the thread (invoices,
+     * payments, reminders), with an optional line after the tag.
+     */
+    public void sendTagged(long contractId, String line, MessageEmbed embed, net.dv8tion.jda.api.utils.FileUpload file,
+                           java.util.function.Consumer<Boolean> done, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
+        send(contractId, true, line, embed, file, done, rows);
+    }
+
+    private void send(long contractId, boolean tag, String line, MessageEmbed embed,
+                      net.dv8tion.jda.api.utils.FileUpload file, java.util.function.Consumer<Boolean> done,
+                      net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
         Contract c = contracts.find(contractId).orElse(null);
         JDA api = jda.getIfAvailable();
         ThreadChannel thread = c == null || c.threadId() == null || api == null ? null : api.getThreadChannelById(c.threadId());
@@ -150,6 +166,15 @@ public class ContractThreads {
         }
         var msg = new net.dv8tion.jda.api.utils.messages.MessageCreateBuilder().setEmbeds(embed)
                 .setComponents(java.util.List.of(rows));
+        if (tag) {
+            Long requester = requesters.requester(c.requesterId()).map(RequestRepositories.Requester::discordId).orElse(null);
+            String content = (requester == null ? "" : "<@" + requester + ">")
+                    + (line == null || line.isBlank() ? "" : (requester == null ? "" : " ") + line);
+            if (!content.isBlank()) {
+                msg.setContent(content).setAllowedMentions(java.util.EnumSet.of(
+                        net.dv8tion.jda.api.entities.Message.MentionType.USER));
+            }
+        }
         if (file != null) {
             msg.setFiles(file);
         }

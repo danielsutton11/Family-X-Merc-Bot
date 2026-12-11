@@ -11,7 +11,8 @@ blocks = [
         ["Contracts", "List by status; open one for targets, hits, conditions, notes, a link to its chat and any "
                       "messages from the old inbox; approve, reprioritise, pause, end or cancel"],
         ["Invoices &amp; payouts", "Pending, owed and credited totals; owed per faction with settlement status; "
-                                   "invoices by Open, Overdue, Paid in 30 days and All; Mark paid… and Remind again"],
+                                   "invoices by Open, Overdue, Paid in 30 days and All; Mark paid…, Remind again and Re-issue (unpaid only: "
+                                   "picks the payee again and reposts the invoice in the thread)"],
         ["Mercs", "Find a merc: roles, stats, claim history, no-shows; suspend or lift claiming, Re-check now, remove "
                   "(optionally blacklist)"],
         ["Requesters", "Reputation and history, adjust score, blacklist, personal discounts, faction discounts"],
@@ -32,7 +33,7 @@ blocks = [
         "<b>Settings → Factions</b>: set each family faction and its leader role, and any protected factions "
         "requesters can't target.",
         "Each faction's leaders add at least 2 leader keys with faction API access (<b>Keys</b>).",
-        "<b>Settings → Payments</b>: choose the payees (who requesters pay; they rotate between invoices), check the "
+        "<b>Settings → Payments</b>: choose the payees (who requesters pay; each invoice goes to whichever payee was on Torn most recently, taking turns if Torn can't be read), check the "
         "mercs pool account, the due time and the settlement period.",
         "<b>Tiers &amp; pricing</b>: check prices and expected hospital times.",
     ]),
@@ -221,7 +222,7 @@ blocks = [
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 172 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 174 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 
