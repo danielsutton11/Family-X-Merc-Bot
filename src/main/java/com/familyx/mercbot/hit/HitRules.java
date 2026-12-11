@@ -66,6 +66,18 @@ public final class HitRules {
     }
 
     /** The rejection reason for how the target stood at the attack (scope doc 7.3), or null if it counts. */
+    /**
+     * As {@link #rejectReason(Optional)}, except that a target with an unused requester override is
+     * let through whatever the conditions said: the board may still have had them hidden when the
+     * override was added and the merc attacked before its next refresh.
+     */
+    public static String rejectReason(Optional<Verdict> at, boolean override) {
+        if (override && at.isPresent() && at.get().hiddenByConditions()) {
+            return null;
+        }
+        return rejectReason(at);
+    }
+
     public static String rejectReason(Optional<Verdict> at) {
         if (at.isEmpty()) {
             return null;

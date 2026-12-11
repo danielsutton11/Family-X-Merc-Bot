@@ -439,9 +439,9 @@ class MoneyFlowTest extends E2eTest {
     void mercsArePingedOnceAboutAContractStartingWithinFifteenMinutes() {
         Contract soon = gold(1, TAMSIN);
         Contract later = gold(1, GRIMLY);
-        jdbc.sql("UPDATE contract SET starts_at = now() + interval '10 minutes', started_announced = FALSE WHERE id = ?")
+        jdbc.sql("UPDATE contract SET status = 'ACTIVE', start_warned = FALSE, starts_at = now() + interval '10 minutes', started_announced = FALSE WHERE id = ?")
                 .param(soon.id()).update();
-        jdbc.sql("UPDATE contract SET starts_at = now() + interval '40 minutes', started_announced = FALSE WHERE id = ?")
+        jdbc.sql("UPDATE contract SET status = 'ACTIVE', start_warned = FALSE, starts_at = now() + interval '40 minutes', started_announced = FALSE WHERE id = ?")
                 .param(later.id()).update();
         var lead = java.time.Duration.ofMinutes(15);
         assertThat(contracts.toWarn(lead)).extracting(com.familyx.mercbot.request.ContractRepository.Contract::id)

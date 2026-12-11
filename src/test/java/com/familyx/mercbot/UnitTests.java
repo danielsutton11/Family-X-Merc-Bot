@@ -773,4 +773,13 @@ class UnitTests {
         assertEquals(BoardRules.Verdict.HIDDEN_TRAVELLING, BoardRules.verdict(inState("Traveling", true), now));
         assertEquals(BoardRules.Verdict.NOT_YET, BoardRules.verdict(inState("Hospital", true), now));
     }
+
+    @Test
+    void hitOnATargetWithAnOverrideIsntRejectedForTheConditions() {
+        var hidden = java.util.Optional.of(BoardRules.Verdict.HIDDEN_ONLINE);
+        assertEquals("status condition not met", com.familyx.mercbot.hit.HitRules.rejectReason(hidden, false));
+        assertNull(com.familyx.mercbot.hit.HitRules.rejectReason(hidden, true));
+        assertEquals("no hits left on that target", com.familyx.mercbot.hit.HitRules.rejectReason(
+                java.util.Optional.of(BoardRules.Verdict.DONE), true), "an override doesn't add hits");
+    }
 }

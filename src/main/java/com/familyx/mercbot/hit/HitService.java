@@ -204,7 +204,7 @@ public class HitService {
         }
         Optional<com.familyx.mercbot.board.BoardRules.Verdict> at = boards.verdictAt(r.id(), f.started());
         if (at.isPresent()) {
-            return HitRules.rejectReason(at);
+            return HitRules.rejectReason(at, r.hasOverride());
         }
         // No record from the board (just restarted): check what doesn't change with an attack.
         if (!r.hasOverride() && !r.conditions().allowRevivable() && Boolean.TRUE.equals(r.revivable())) {
