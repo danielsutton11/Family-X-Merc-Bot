@@ -213,6 +213,31 @@ public class ControlPanelService {
         return layout.get(com.familyx.mercbot.discord.Layout.CH_CONTRACTS).map(api::getTextChannelById).orElse(null);
     }
 
+    /** Members with an unused one-off hit, or null when there are none. Kept inside a field's 1024 characters. */
+    public static String overridesLine(List<BoardTarget> list) {
+        List<String> names = list.stream().filter(BoardTarget::hasOverride)
+                .map(t -> t.name() == null ? String.valueOf(t.tornId()) : t.name())
+                .sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        if (names.isEmpty()) {
+            return null;
+        }
+        String foot = "\n-# one hit each, whatever the conditions";
+        StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        for (String n : names) {
+            String add = (shown == 0 ? "" : ", ") + n;
+            if (sb.length() + add.length() + foot.length() + 20 > 1024) {
+                break;
+            }
+            sb.append(add);
+            shown++;
+        }
+        if (shown < names.size()) {
+            sb.append(" and ").append(names.size() - shown).append(" more");
+        }
+        return sb + foot;
+    }
+
     /** The read-only card mercs see: no requester, price, bill or buttons. */
     public net.dv8tion.jda.api.entities.MessageEmbed mercCard(Contract c) {
         var panel = render(c).getEmbeds().get(0);
@@ -449,6 +474,10 @@ public class ControlPanelService {
         if (!c.mercMe()) {
             Conditions k = c.conditions();
             eb.addField("🎛️  Conditions", k.plainLines(c.attack() == Attack.HOSPITALIZE), false);
+            String overrides = overridesLine(list);
+            if (overrides != null) {
+                eb.addField("📌  Overrides", overrides, false);
+            }
         }
         if (c.notes() != null && !c.notes().isBlank()) {
             eb.addField("📝  Notes", c.notes(), false);

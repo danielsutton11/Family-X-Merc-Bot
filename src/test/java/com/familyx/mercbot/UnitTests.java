@@ -679,4 +679,27 @@ class UnitTests {
         assertEquals(true, move.test(now.minus(Duration.ofSeconds(90)), now), "posted under it, quiet a minute");
         assertEquals(true, move.test(null, now.plus(Duration.ofDays(5))), "5 days old: reposted so the thread stays open");
     }
+
+    private static BoardTarget named(String name, boolean override) {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        var c = new com.familyx.mercbot.request.Conditions(Choices.Status.AWAY, 30, false, true);
+        return new BoardTarget(1, 1, "C-0001", "ACTIVE", 1, 0, now, true, "Foes", 10, Choices.Attack.HOSPITALIZE, c,
+                null, null, 42, name, 50, 7L, "Okay", null, null, false, false,
+                now, "Offline", null, false, null, 0, override, false, now);
+    }
+
+    @Test
+    void panelListsMembersWithAnUnusedOverride() {
+        assertNull(com.familyx.mercbot.contract.ControlPanelService.overridesLine(List.of(named("Andy", false))));
+        String line = com.familyx.mercbot.contract.ControlPanelService.overridesLine(
+                List.of(named("VANTE", true), named("Zed", false), named("andy", true)));
+        assertEquals("andy, VANTE\n-# one hit each, whatever the conditions", line);
+        var many = new java.util.ArrayList<BoardTarget>();
+        for (int i = 0; i < 200; i++) {
+            many.add(named("Member" + i, true));
+        }
+        String capped = com.familyx.mercbot.contract.ControlPanelService.overridesLine(many);
+        org.junit.jupiter.api.Assertions.assertTrue(capped.length() <= 1024, "fits in an embed field");
+        org.junit.jupiter.api.Assertions.assertTrue(capped.contains(" more\n-#"), "says how many weren't listed");
+    }
 }
