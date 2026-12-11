@@ -93,6 +93,8 @@ public class Panels {
                 ActionRow.of(
                         Button.primary(CustomId.of("req", "start"), "New Contract")
                                 .withEmoji(Emoji.fromUnicode("⚔️")),
+                        Button.secondary(CustomId.of("req", "mercme"), "Hit Me")
+                                .withEmoji(Emoji.fromUnicode("🙋")),
                         Button.secondary(CustomId.of("req", "repeat"), "Repeat Previous")
                                 .withEmoji(Emoji.fromUnicode("🔁")),
                         Button.secondary(CustomId.of("help", "requests"), "Help")
@@ -107,8 +109,9 @@ public class Panels {
                     tierWho(t), false);
         }
         eb.addField("📖  How it works", "**1** Press **New Contract** and say what you need: Protect Faction, Attack "
-                + "Faction, Attack Player/s or Hit Me.\n**2** Pick the targets (and times for a faction).\n**3** Check "
-                + "the quote and accept. Everything on it is filled in for you.", false);
+                + "Faction or Attack Player/s.\n**2** Pick the targets (and times for a faction).\n**3** Check the "
+                + "quote and accept. Everything on it is filled in for you.\n**Hit Me** goes straight to a quote: "
+                + "Gold, one hit on you.", false);
         eb.addField("🗡️  Attack types", "**Hospitalize** puts targets in hospital. **Mug** keeps war targets in rotation. "
                 + "Protect Faction and Hit Me always hospitalize, and your war enemy before the war is mugged; otherwise "
                 + "you choose on the quote.", false);

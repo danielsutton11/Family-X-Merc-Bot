@@ -23,8 +23,10 @@ public class JdaConfig {
             throw new IllegalStateException("DISCORD_TOKEN is not set");
         }
         // GUILD_MEMBERS is privileged: enable "Server Members Intent" in the Discord developer portal.
-        // It's needed from phase 2 to add and remove merc roles.
-        return JDABuilder.createLight(props.discordToken(), GatewayIntent.GUILD_MEMBERS)
+        // It's needed from phase 2 to add and remove merc roles. GUILD_MESSAGES (not privileged; message
+        // text isn't needed) tells the bot when someone posts in a contract thread, so the control panel
+        // is only moved after that.
+        return JDABuilder.createLight(props.discordToken(), GatewayIntent.GUILD_MEMBERS, GatewayIntent.GUILD_MESSAGES)
                 .setMemberCachePolicy(MemberCachePolicy.NONE)
                 .build()
                 .awaitReady();

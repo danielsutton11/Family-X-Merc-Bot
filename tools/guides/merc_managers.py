@@ -47,8 +47,8 @@ blocks = [
         "<b>Priority ▾</b>: higher-priority contracts sit higher on the boards.",
     ]),
     ("h2", "What requesters choose"),
-    ("p", "Requesters press New Contract, answer one question (Protect Faction, Attack Faction, Attack Player/s or "
-          "Hit Me), pick targets, and get a quote with everything filled in from the request defaults (Settings → "
+    ("p", "Requesters press New Contract, answer one question (Protect Faction, Attack Faction or Attack Player/s), "
+          "or Hit Me for a Gold hit on themselves; they pick targets, and get a quote with everything filled in from the request defaults (Settings → "
           "Requests). Players get a hit count; factions get a start and end time. The tier and the conditions can be "
           "changed on the quote. The attack type is fixed for Protect Faction and Hit Me (Hospitalize), your war "
           "enemy before the war (Mug) and a faction at war with someone else (protect = Hospitalize, hit = Mug); "
@@ -217,7 +217,7 @@ blocks = [
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 167 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 168 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

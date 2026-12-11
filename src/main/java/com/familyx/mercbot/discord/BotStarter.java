@@ -26,10 +26,12 @@ public class BotStarter {
     private final BotProperties props;
     private final LeaderPanelService leaderPanel;
     private final MemberLeaveListener leaves;
+    private final ThreadActivity threadActivity;
 
     public BotStarter(JDA jda, InteractionRouter router, BotProperties props, LeaderPanelService leaderPanel,
-                      MemberLeaveListener leaves) {
+                      MemberLeaveListener leaves, ThreadActivity threadActivity) {
         this.leaves = leaves;
+        this.threadActivity = threadActivity;
         this.jda = jda;
         this.router = router;
         this.props = props;
@@ -38,7 +40,7 @@ public class BotStarter {
 
     @EventListener(ApplicationReadyEvent.class)
     public void start() {
-        jda.addEventListener(router, leaves);
+        jda.addEventListener(router, leaves, threadActivity);
 
         Guild guild = jda.getGuildById(props.guildId());
         if (guild == null) {

@@ -96,7 +96,7 @@ public class RequestHandler implements InteractionHandler {
         long user = event.getUser().getIdLong();
         switch (id.sub()) {
             case "start", "repeat" -> begin(event, id.sub());
-            case "mercme" -> begin(event, "start"); // request panels posted before "Hit me" moved into step 1
+            case "mercme" -> begin(event, "mercme"); // Hit Me on the request panel
             case "what" -> withDraft(event, d -> what(event, d, id.arg(0)));
             case "cancel" -> {
                 drafts.remove(user);
@@ -162,6 +162,16 @@ public class RequestHandler implements InteractionHandler {
             }
             drafts.put(user, d);
             repeatPicker(recent, null).show(hook);
+            return;
+        }
+        if ("mercme".equals(how)) {
+            if (!service.mercMeAvailable()) {
+                closing(hook, notice(Panels.WARN, "🙋  Hit Me is unavailable", "No Gold mercs right now."), AutoDismiss.SHORT);
+                return;
+            }
+            service.prepareMercMe(d);
+            drafts.put(user, d);
+            showQuote(hook, d);
             return;
         }
         drafts.put(user, d);
@@ -430,22 +440,18 @@ public class RequestHandler implements InteractionHandler {
     /** Step 1: what do you need? */
     private Screen whatScreen(Draft d, String notice) {
         boolean inFaction = d.requesterFactionId != null;
-        boolean hitMe = service.mercMeAvailable();
         String body = (notice == null ? "" : notice + "\n\n")
                 + "🛡️ **Protect Faction**: hospitalize your own members so a war enemy can't hit them\n"
                 + "⚔️ **Attack Faction**: your war enemy is filled in if you have one\n"
-                + "🎯 **Attack Player/s**: paste IDs or profile links\n"
-                + "🙋 **Hit Me**: Gold, one hit on you" + Panels.GAP;
+                + "🎯 **Attack Player/s**: paste IDs or profile links" + Panels.GAP;
         EmbedBuilder eb = new EmbedBuilder().setColor(BLUE).setAuthor("NEW CONTRACT · STEP 1 OF 3")
                 .setTitle("⚔️  What do you need?").setDescription(body);
         Button protect = Button.primary(CustomId.of("req", "what", "protect"), "Protect Faction")
                 .withEmoji(Emoji.fromUnicode("🛡️"));
-        Button me = Button.secondary(CustomId.of("req", "what", "me"), "Hit Me").withEmoji(Emoji.fromUnicode("🙋"));
         return Screen.of(eb.build(),
                 ActionRow.of(inFaction ? protect : protect.asDisabled(),
                         Button.primary(CustomId.of("req", "what", "faction"), "Attack Faction").withEmoji(Emoji.fromUnicode("⚔️")),
-                        Button.primary(CustomId.of("req", "what", "players"), "Attack Player/s").withEmoji(Emoji.fromUnicode("🎯")),
-                        hitMe ? me : me.asDisabled()),
+                        Button.primary(CustomId.of("req", "what", "players"), "Attack Player/s").withEmoji(Emoji.fromUnicode("🎯"))),
                 ActionRow.of(Button.secondary(CustomId.of("req", "cancel"), "Cancel").withEmoji(Emoji.fromUnicode("✖️"))));
     }
 
@@ -781,7 +787,9 @@ public class RequestHandler implements InteractionHandler {
         } else {
             buttons.add(Button.secondary(CustomId.of("req", "conds"), "Conditions").withEmoji(Emoji.fromUnicode("🎛️")));
         }
-        buttons.add(Button.secondary(CustomId.of("req", "back"), "Back").withEmoji(Emoji.fromUnicode("⬅️")));
+        if (!d.mercMe) { // Hit Me opens straight from the request panel: nothing to go back to
+            buttons.add(Button.secondary(CustomId.of("req", "back"), "Back").withEmoji(Emoji.fromUnicode("⬅️")));
+        }
         buttons.add(Button.secondary(CustomId.of("req", "cancel"), "Cancel").withEmoji(Emoji.fromUnicode("✖️")));
         rows.add(ActionRow.of(buttons));
         return new Screen(eb.build(), rows);

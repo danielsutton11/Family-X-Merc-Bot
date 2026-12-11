@@ -75,6 +75,8 @@ public class ControlPanelService {
     private com.familyx.mercbot.discord.Layout layout;
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.dm.DmRepository dmPanels;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.discord.ThreadActivity activity;
 
     public ControlPanelService(ObjectProvider<JDA> jda, ContractRepository contracts, TargetRepository targets,
                                TierRepository tiers, RequestRepositories requesters, PanelHashes hashes,
@@ -141,10 +143,10 @@ public class ControlPanelService {
     static final java.time.Duration KEEP_ALIVE = java.time.Duration.ofDays(5);
 
     /**
-     * Every minute: open contracts' panels go back to the bottom of their thread once something has
-     * been posted under them and the thread has been quiet for a minute (Discord tells the bot each
-     * thread's latest message, so this check costs no API calls). Panels missing from a thread are
-     * posted, and the #merc-contracts cards are added or removed.
+     * Every minute: open contracts' panels go back to the bottom of their thread once someone has
+     * posted under them and the thread has been quiet for a minute (the bot hears every post, so this
+     * check costs no API calls and does nothing while the panel is already last). Panels missing from
+     * a thread are posted, and the #merc-contracts cards are added or removed.
      */
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000, initialDelay = 50_000)
     public void keepPanelsAtBottom() {
@@ -158,25 +160,29 @@ public class ControlPanelService {
                 postInThread(c.id());
             }
             for (Contract c : contracts.openThreadPanels()) {
-                ThreadChannel thread = api.getThreadChannelById(c.threadId());
-                if (thread == null) {
-                    continue;
-                }
-                long latest = thread.getLatestMessageIdLong();
-                if (latest == 0) {
-                    continue;
-                }
-                Instant latestAt = net.dv8tion.jda.api.utils.TimeUtil.getTimeCreated(latest).toInstant();
-                boolean buried = latest != c.panelMessageId() && latestAt.isBefore(now.minus(QUIET));
-                boolean quietTooLong = latestAt.isBefore(now.minus(KEEP_ALIVE));
-                if (buried || quietTooLong) {
+                if (needsMoving(c.panelMessageId(), activity.lastPost(c.threadId()), now)) {
+                    Instant seen = activity.lastPost(c.threadId());
                     postInThread(c.id());
+                    if (seen != null) {
+                        activity.handled(c.threadId(), seen);
+                    }
                 }
             }
             syncContractsCards(api);
         } catch (Exception e) {
             log.warn("Keeping control panels at the bottom failed: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Whether the panel goes back to the bottom: someone posted after it and the thread has since
+     * been quiet for {@link #QUIET}, or the panel is {@link #KEEP_ALIVE} old (so the thread doesn't archive).
+     */
+    public static boolean needsMoving(long panelMessageId, Instant lastPersonPost, Instant now) {
+        Instant panelAt = net.dv8tion.jda.api.utils.TimeUtil.getTimeCreated(panelMessageId).toInstant();
+        boolean buried = lastPersonPost != null && lastPersonPost.isAfter(panelAt)
+                && !lastPersonPost.isAfter(now.minus(QUIET));
+        return buried || panelAt.isBefore(now.minus(KEEP_ALIVE));
     }
 
     // ------------------------------------------------------------------ #merc-contracts

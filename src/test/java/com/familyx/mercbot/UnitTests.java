@@ -666,4 +666,17 @@ class UnitTests {
         assertEquals("[**-BAMA\\_BEAST-**](https://www.torn.com/profiles.php?XID=3413058)",
                 com.familyx.mercbot.board.BoardService.profileLink("-BAMA_BEAST-", 3413058));
     }
+
+    @Test
+    void controlPanelOnlyMovesAfterSomeonePostsUnderItAndThingsGoQuiet() {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        long panel = net.dv8tion.jda.api.utils.TimeUtil.getDiscordTimestamp(now.minus(Duration.ofMinutes(10)).toEpochMilli());
+        var move = (java.util.function.BiPredicate<Instant, Instant>) (post, at) ->
+                com.familyx.mercbot.contract.ControlPanelService.needsMoving(panel, post, at);
+        assertEquals(false, move.test(null, now), "nobody posted: it's already last");
+        assertEquals(false, move.test(now.minus(Duration.ofMinutes(20)), now), "posted before the panel");
+        assertEquals(false, move.test(now.minus(Duration.ofSeconds(20)), now), "still talking");
+        assertEquals(true, move.test(now.minus(Duration.ofSeconds(90)), now), "posted under it, quiet a minute");
+        assertEquals(true, move.test(null, now.plus(Duration.ofDays(5))), "5 days old: reposted so the thread stays open");
+    }
 }

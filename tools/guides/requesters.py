@@ -18,9 +18,11 @@ blocks = [
     ]),
 
     ("h1", "3. The request panel"),
-    ("p", "Go to <b>#merc-requests</b>. The panel shows each tier's price and three buttons:"),
+    ("p", "Go to <b>#merc-requests</b>. The panel shows each tier's price and four buttons:"),
     ("table", ["Button", "What it does"], [
         ["New Contract", "The normal way to ask for hits (next section)."],
+        ["Hit Me", "You become the target, for example to get yourself hospitalised. Always Gold, one hit (you can "
+                   "change the hits on the quote). Goes straight to the quote. Says so if no Gold mercs are around."],
         ["Repeat Previous", "Pick one of your last 5 contracts. You get a fresh quote with the same choices at today's "
                         "prices, and it points out anything that changed."],
         ["Help", "A private guide to the options and tiers."],
@@ -35,8 +37,6 @@ blocks = [
         ["Attack Faction", "Any faction. Your war enemy is filled in if your faction has a ranked war; enter "
                            "another faction's ID, profile link or name to change it."],
         ["Attack Player/s", "Up to 25 player IDs or profile links, and the hits on each player."],
-        ["Hit Me", "You become the target, for example to get yourself hospitalised. Always Gold, one hit. "
-                   "Greyed out when no Gold mercs are around."],
     ], [0.3, 0.7]),
     ("h2", "Step 2: targets"),
     ("p", "For Protect Faction and Attack Faction, one dropdown asks who the mercs should hit:"),
