@@ -89,20 +89,11 @@ public class Panels {
                     "**" + Money.shortForm(t.pricePerHit()) + "** per hit\n-# " + tierWhoShort(t) + GAP, true);
         }
         pad(eb, enabled.size());
-        eb.addField("📖  How it works", """
-                **1**  Choose tier, target, attack type and mode
-                **2**  Enter the players, or pick faction members
-                **3**  Check the quote; conditions are pre-filled
-                **4**  Pay the invoice in Torn when it ends""" + GAP, false);
-        eb.setFooter("🔁 Repeat previous contract fills everything in  ·  🎯 Merc me is billed at Gold");
         return new Panel(eb.build(), List.of(
                 ActionRow.of(
-                        Button.primary(CustomId.of("req", "start"), "Request a contract")
+                        Button.primary(CustomId.of("req", "start"), "New Contract")
                                 .withEmoji(Emoji.fromUnicode("⚔️")),
-                        Button.secondary(CustomId.of("req", "mercme"), "Merc me (Gold)")
-                                .withEmoji(Emoji.fromUnicode("🎯"))),
-                ActionRow.of(
-                        Button.secondary(CustomId.of("req", "repeat"), "Repeat previous contract")
+                        Button.secondary(CustomId.of("req", "repeat"), "Repeat Previous")
                                 .withEmoji(Emoji.fromUnicode("🔁")),
                         Button.secondary(CustomId.of("help", "requests"), "Help")
                                 .withEmoji(Emoji.fromUnicode("❓")))));
@@ -115,12 +106,18 @@ public class Panels {
             eb.addField(tierIcon(t) + "  " + t.name() + " · " + Money.full(t.pricePerHit()) + " per hit",
                     tierWho(t), false);
         }
+        eb.addField("📖  How it works", "**1** Press **New Contract** and say what you need: Protect Faction, Attack "
+                + "Faction, Attack Player/s or Hit Me.\n**2** Pick the targets (and times for a faction).\n**3** Check "
+                + "the quote and accept. Everything on it is filled in for you.", false);
         eb.addField("🗡️  Attack types", "**Hospitalize** puts targets in hospital. **Mug** keeps war targets in rotation. "
-                + "One type per contract.", false);
-        eb.addField("⏱️  Modes", "**Hit count**: a set number of hits per target.\n"
-                + "**Duration**: hit whenever possible between a start and end time.", false);
-        eb.addField("🎛️  Conditions", "Choose whether targets must be online or away, whether revivable targets "
-                + "count, and whether to skip early discharge. Hits that break your conditions aren't billed.", false);
+                + "Protect Faction and Hit Me always hospitalize, and your war enemy before the war is mugged; otherwise "
+                + "you choose on the quote.", false);
+        eb.addField("⏱️  How long", "Players get a set number of hits each. Factions are hit whenever possible "
+                + "between a start and end time (48 hours by default; war contracts start an hour before the war).", false);
+        eb.addField("🎛️  Conditions", "Status (online or away), revivable, early discharge and players abroad. "
+                + "Hits on players these rule out aren't billed.", false);
+        eb.addField("💬  Questions", "Each contract gets a private chat thread with the Merc Managers in the server.",
+                false);
         eb.addField("💰  Paying", "When the contract ends you get an invoice by DM. Pay the named leader in Torn.",
                 false);
         return eb.build();

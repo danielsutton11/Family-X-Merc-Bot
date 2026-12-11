@@ -71,6 +71,8 @@ public class InvoiceService {
     private final ObjectProvider<JDA> jda;
 
     private final ObjectProvider<com.familyx.mercbot.payout.PayoutService> payouts;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ObjectProvider<com.familyx.mercbot.contract.ContractThreads> threads;
     private final ObjectProvider<com.familyx.mercbot.reputation.ReputationService> reputation;
 
     public InvoiceService(InvoiceRepository invoices, ContractRepository contracts, RequestRepositories requesters,
@@ -255,12 +257,14 @@ public class InvoiceService {
         MessageEmbed embed = invoiceEmbed(c, inv, lines);
         FileUpload file = FileUpload.fromData(csv(lines).getBytes(StandardCharsets.UTF_8),
                 c.ref() + ("INTERIM".equals(inv.kind()) ? "-interim-" + inv.id() : "") + "-invoice.csv");
-        Button message = Button.secondary(CustomId.of("msg", "write", c.id()), "Message leaders")
-                .withEmoji(Emoji.fromUnicode("✉️"));
-        ActionRow row = inv.payeeTornId() == null ? ActionRow.of(message)
-                : ActionRow.of(Button.link(TRADE + inv.payeeTornId(), "Start trade with " + inv.payeeName() + " ↗")
-                .withEmoji(Emoji.fromUnicode("💸")), message);
-        dms.send(requester.get().discordId(), embed, file, done, row);
+        List<Button> buttons = new java.util.ArrayList<>();
+        if (inv.payeeTornId() != null) {
+            buttons.add(Button.link(TRADE + inv.payeeTornId(), "Start trade with " + inv.payeeName() + " ↗")
+                    .withEmoji(Emoji.fromUnicode("💸")));
+        }
+        threads.getObject().chatButton(c.id()).ifPresent(buttons::add);
+        dms.send(requester.get().discordId(), embed, file, done,
+                buttons.isEmpty() ? new ActionRow[0] : new ActionRow[] {ActionRow.of(buttons)});
     }
 
     // ------------------------------------------------------------------ invoice not delivered
@@ -518,8 +522,7 @@ public class InvoiceService {
                     if (!ok) {
                         undelivered(c, inv, "overdue reminder");
                     }
-                }, ActionRow.of(Button.secondary(CustomId.of("msg", "write", c.id()), "Message leaders")
-                .withEmoji(Emoji.fromUnicode("✉️")))));
+                }, threads.getObject().chatRows(c.id())));
         Long card = null;
         if (withCard) {
             long daysLate = Math.max(1, Duration.between(inv.dueAt(), Instant.now()).toDays());

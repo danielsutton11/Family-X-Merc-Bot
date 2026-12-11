@@ -353,10 +353,18 @@ public class BoardService {
             hints.add("billed at Silver");
         }
         if (r.early()) {
-            String where = "Hospital".equals(t.lastState()) ? "🏥 " : "Jail".equals(t.lastState()) ? "⛓️ " : "⚔️ ";
-            hints.add(where + "hittable <t:" + BoardRules.hittableAt(t, now).getEpochSecond() + ":R>");
+            if ("Traveling".equals(t.lastState())) {
+                hints.add("✈️ " + (t.statusDetails() == null ? "Flying" : t.statusDetails()) + ", lands <t:"
+                        + BoardRules.hittableAt(t, now).getEpochSecond() + ":R>");
+            } else {
+                String where = "Hospital".equals(t.lastState()) ? "🏥 " : "Jail".equals(t.lastState()) ? "⛓️ " : "⚔️ ";
+                hints.add(where + "hittable <t:" + BoardRules.hittableAt(t, now).getEpochSecond() + ":R>");
+            }
         } else {
             hints.add(BoardRules.activity(t, now));
+        }
+        if ("Abroad".equals(t.lastState())) {
+            hints.add("🌴 **" + (t.statusDetails() == null ? "Abroad" : t.statusDetails()) + "**: fly there to attack");
         }
         if (r.claim() != null) {
             ClaimRepository.OpenClaim c = r.claim();
@@ -406,7 +414,7 @@ public class BoardService {
         labels.put(Verdict.HIDDEN_ONLINE, "online (contract wants offline)");
         labels.put(Verdict.HIDDEN_OFFLINE, "offline (contract wants online)");
         labels.put(Verdict.HIDDEN_EARLY_DISCHARGE, "early discharge");
-        labels.put(Verdict.HIDDEN_TRAVELLING, "travelling");
+        labels.put(Verdict.HIDDEN_TRAVELLING, "abroad or travelling");
         List<String> parts = new ArrayList<>();
         labels.forEach((v, label) -> {
             int c = b.hidden().getOrDefault(v, 0);

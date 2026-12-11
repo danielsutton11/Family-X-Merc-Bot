@@ -35,10 +35,15 @@ public class ContractClock {
     private final BoardService boards;
 
     private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices;
+    private final com.familyx.mercbot.board.TargetRepository targets;
+    private final ContractThreads threads;
 
     public ContractClock(ContractRepository contracts, TierRepository tiers, ResultsFeed feed, PingService pings,
                          ControlPanelService panels, BoardService boards,
-                         org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices) {
+                         org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices,
+                         com.familyx.mercbot.board.TargetRepository targets, ContractThreads threads) {
+        this.targets = targets;
+        this.threads = threads;
         this.invoices = invoices;
         this.contracts = contracts;
         this.tiers = tiers;
@@ -60,6 +65,21 @@ public class ContractClock {
     /** Also called straight after a contract goes live, so its start isn't delayed by up to a minute. */
     public synchronized void run() {
         boolean changed = false;
+        for (Contract c : contracts.dueAllMembers()) {
+            // "Picked before the war, everyone after it starts": the war has started.
+            targets.allMembersAgain(c.id());
+            contracts.clearAllMembersAt(c.id());
+            String faction = c.targetFactionName() == null ? "the faction" : c.targetFactionName();
+            if (!"PENDING_APPROVAL".equals(c.status())) {
+                feed.contract(c, "⚔️", "war started", "now targets every member of " + faction);
+            }
+            threads.note(c, "WAR_SWITCH", new net.dv8tion.jda.api.EmbedBuilder()
+                    .setColor(com.familyx.mercbot.discord.Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
+                    .setDescription("⚔️ The war has started: every member of " + faction + " is now a target.").build(),
+                    java.time.Duration.ofDays(1));
+            panels.refresh(c.id());
+            changed = true;
+        }
         for (Contract c : contracts.toAnnounce()) {
             contracts.markAnnounced(c.id());
             announceStart(c);

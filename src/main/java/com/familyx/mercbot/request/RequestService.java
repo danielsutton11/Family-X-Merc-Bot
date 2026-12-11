@@ -84,13 +84,16 @@ public class RequestService {
     private final ApprovalCards approvals;
     private final com.familyx.mercbot.contract.ControlPanelService controlPanels;
     private final com.familyx.mercbot.contract.ContractClock clock;
+    private final com.familyx.mercbot.contract.ContractThreads threads;
     private final Map<Long, CachedIdentity> identities = new ConcurrentHashMap<>();
 
     public RequestService(TornLookups torn, RequestRepositories repos, ContractRepository contracts,
                           TierRepository tiers, FamilyFactionRepository factions, RoleSync roles,
                           BotSettings settings, BotProperties props, Dms dms, AuditService audit,
                           ApprovalCards approvals, com.familyx.mercbot.contract.ControlPanelService controlPanels,
-                          com.familyx.mercbot.contract.ContractClock clock) {
+                          com.familyx.mercbot.contract.ContractClock clock,
+                          com.familyx.mercbot.contract.ContractThreads threads) {
+        this.threads = threads;
         this.controlPanels = controlPanels;
         this.clock = clock;
         this.torn = torn;
@@ -137,10 +140,10 @@ public class RequestService {
         if (r == null || r.dmOkAt() == null || r.dmOkAt().isBefore(Instant.now().minus(DM_RECHECK))) {
             boolean ok = dms.sendNow(discordId, com.familyx.mercbot.discord.Dms.Clean.after("DM_TEST", java.time.Duration.ofMinutes(1)), new EmbedBuilder().setColor(Panels.GOOD)
                     .setTitle("👋  DMs are working")
-                    .setDescription("Your contract control panel, invoices and leader replies will arrive here.").build());
+                    .setDescription("Your contract control panel and invoices will arrive here.").build());
             if (!ok) {
                 return new Gate.Blocked("You can't request yet", "Your DMs from this server are closed. Your control "
-                        + "panel, invoice and leader replies arrive by DM.\n-# Server menu → Privacy Settings → allow "
+                        + "panel and invoices arrive by DM.\n-# Server menu → Privacy Settings → allow "
                         + "Direct Messages, then click Request again.");
             }
             repos.markDmOk(identity.requesterTornId);
@@ -200,14 +203,32 @@ public class RequestService {
     }
 
     /**
-     * Pre-selects Tier, Attack and Mode on step 1 from the scenario, except any the requester has
-     * picked themselves in this request. Faction targets need {@code d.factionId} set first. When
-     * the scenario has no defaults, the options not picked by the requester are cleared.
+     * Sets Tier, Attack and Mode from the scenario, except any the requester has picked themselves
+     * in this request (on the quote, or a repeat). Faction targets need {@code d.factionId} set
+     * first. Mode follows the target: players get Hit count, factions Duration. When the scenario
+     * has no defaults (war against the enemy already active) it's Gold and Hospitalize, changeable
+     * on the quote.
      */
     public void applyStep1Defaults(Draft d) {
         if (d.forTarget == null || d.mercMe) {
             return;
         }
+        applyScenarioStep1(d);
+        if (!d.chosenInStep1.contains("mode")) {
+            d.mode = d.forTarget.kind == Kind.PLAYERS ? Mode.HITS : Mode.DURATION;
+        }
+        if (d.attack == null) {
+            d.attack = Choices.Attack.HOSPITALIZE;
+        }
+        List<Tier> offered = offeredTiers();
+        if (d.tierId == null || offered.stream().noneMatch(t -> t.id() == d.tierId)) {
+            d.tierId = goldTier().filter(g -> offered.stream().anyMatch(t -> t.id() == g.id()))
+                    .or(() -> offered.stream().max(Comparator.comparingInt(Tier::rank)))
+                    .map(Tier::id).orElse(null);
+        }
+    }
+
+    private void applyScenarioStep1(Draft d) {
         Scenarios.War myWar = d.requesterFactionId == null ? null : torn.war(d.requesterFactionId).orElse(null);
         Scenarios.War targetWar = d.factionId == null ? null : torn.war(d.factionId).orElse(null);
         Scenarios.Step1 s = Scenarios.step1(new Scenarios.Situation(d.forTarget, false, d.factionId, myWar, targetWar,
@@ -353,8 +374,14 @@ public class RequestService {
             d.factionId = f.id();
             d.factionName = f.name();
             d.factionMembers = f.members();
-            d.allMembers = true;
             d.picked.clear();
+            d.warSwitchAt = null;
+            if (d.forTarget != null && d.forTarget.kind == Kind.OWN_FACTION && d.requesterFactionId != null) {
+                d.warSwitchAt = Scenarios.warSwitchAt(Kind.OWN_FACTION, torn.war(d.requesterFactionId).orElse(null),
+                        Instant.now());
+            }
+            // Protect Faction with a war to come: picked before, everyone after. Otherwise all members.
+            d.setTargetMode(d.warSwitchAt != null ? Choices.TargetMode.WAR_SWITCH : Choices.TargetMode.ALL);
             return null;
         } catch (Exception e) {
             return "Torn couldn't find faction " + factionId + ".";
@@ -398,8 +425,20 @@ public class RequestService {
         Scenarios.War targetWar = d.factionId == null || d.mercMe ? null : torn.war(d.factionId).orElse(null);
         Scenarios.Situation situation = new Scenarios.Situation(d.mercMe ? null : d.forTarget, d.mercMe, d.factionId,
                 myWar, targetWar, d.attack, d.posture);
-        if (!d.mercMe && Scenarios.pick(situation, now) == Scenarios.Scenario.D && !d.confirmedNoWar) {
+        Scenarios.Scenario picked = Scenarios.pick(situation, now);
+        if (!d.mercMe && picked == Scenarios.Scenario.D && !d.confirmedNoWar) {
             return new QuoteResult.ConfirmNoWar(d.requesterFactionName == null ? "Your faction" : d.requesterFactionName);
+        }
+        if (picked == Scenarios.Scenario.G && d.posture == null) {
+            d.posture = Choices.Posture.DEFENSIVE;
+        }
+        Choices.Attack fixed = fixedAttack(d, picked);
+        if (fixed != null && d.attack != fixed) {
+            d.attack = fixed; // the situation decides it: back to that attack type's defaults
+            d.conditions = null;
+            d.quotedAt = null;
+            situation = new Scenarios.Situation(d.mercMe ? null : d.forTarget, d.mercMe, d.factionId, myWar, targetWar,
+                    d.attack, d.posture);
         }
         if (d.quotedAt == null || d.scenario == null) {
             Scenarios.Defaults defaults = Scenarios.defaults(situation, now, settings::requestDefaults);
@@ -451,6 +490,19 @@ public class RequestService {
                 total, expires));
     }
 
+    /** The attack type the request's situation decides, or null when the requester chooses it. */
+    public Choices.Attack fixedAttack(Draft d) {
+        if (d.mercMe) {
+            return Choices.Attack.HOSPITALIZE;
+        }
+        return d.scenario == null ? null : fixedAttack(d, d.scenario);
+    }
+
+    private static Choices.Attack fixedAttack(Draft d, Scenarios.Scenario sc) {
+        boolean own = !d.mercMe && d.forTarget != null && d.forTarget.kind == Kind.OWN_FACTION;
+        return Scenarios.fixedAttack(d.mercMe ? Scenarios.Scenario.F : sc, own, d.posture);
+    }
+
     /**
      * The default times for this request as far as it's known, for pre-filling the times box.
      * Call once the targets are known (for faction targets, after the faction ID).
@@ -483,26 +535,31 @@ public class RequestService {
         int score = r == null ? 50 : r.score();
         boolean live = (family && settings.autoAcceptFamily()) || score >= settings.autoAcceptScore();
 
-        List<NewTarget> targets = d.targets().stream()
-                .map(p -> new NewTarget(p.id(), p.name(), p.level(), p.factionId())).toList();
         boolean factionTarget = !d.mercMe && d.forTarget.kind != Kind.PLAYERS;
+        boolean warSwitch = factionTarget && d.targetMode == Choices.TargetMode.WAR_SWITCH && d.warSwitchAt != null;
+        List<NewTarget> targets = (warSwitch ? d.factionMembers : d.targets()).stream()
+                .map(p -> new NewTarget(p.id(), p.name(), p.level(), p.factionId(),
+                        warSwitch && !d.picked.contains(p.id()))).toList();
+        int targetCount = d.targets().size();
         Contract c = contracts.create(new NewContract(d.requesterTornId, !d.mercMe && d.forTarget.myFaction, d.mercMe,
                 d.scenario == null ? null : d.scenario.name(), d.posture, q.tier().id(),
                 tiers.currentPriceVersionId(q.tier().id()), q.unitPrice(), q.discountPct(), settings.factionCutPct(),
                 settings.starterPct(), settings.claimerNoShowPct(), d.attack, d.mode, d.start, d.end,
                 d.mode == Mode.HITS ? d.hits : null, factionTarget, factionTarget ? d.factionId : null,
-                factionTarget ? d.factionName : null, d.allMembers, d.conditions, d.notes,
-                live ? "ACTIVE" : "PENDING_APPROVAL", targets));
+                factionTarget ? d.factionName : null, factionTarget && d.targetMode == Choices.TargetMode.ALL,
+                d.conditions, d.notes, live ? "ACTIVE" : "PENDING_APPROVAL", targets, warSwitch ? d.warSwitchAt : null));
         audit.log(discordId, live ? "CONTRACT_PLACED" : "CONTRACT_REQUESTED", "contract:" + c.id(), null,
-                Map.of("tier", q.tier().name(), "targets", targets.size(), "perHit", q.perHit()),
+                Map.of("tier", q.tier().name(), "targets", targetCount, "perHit", q.perHit()),
                 (live ? "Placed " : "Requested ") + "**" + c.ref() + "**: " + q.tier().name() + ", "
-                        + targets.size() + " target" + (targets.size() == 1 ? "" : "s")
+                        + targetCount + " target" + (targetCount == 1 ? "" : "s")
+                        + (warSwitch ? " (every member from the war's start)" : "")
                         + (live ? " (auto-accepted)" : " (waiting for approval)"));
         if (!live) {
             approvals.post(c, d, q, score);
         }
         controlPanels.create(c.id(), discordId);
         if (live) {
+            threads.openSoon(c.id());
             Thread.ofVirtual().start(clock::run); // announce the start straight away
         }
         return new AcceptResult.Placed(c, live);
@@ -552,12 +609,13 @@ public class RequestService {
                 return null;
             }
             int before = contracts.targetCount(c.id());
-            if (c.allMembers()) {
+            if (c.allMembers() && c.allMembersAt() == null) {
+                d.setTargetMode(Choices.TargetMode.ALL);
                 if (d.factionMembers.size() != before) {
                     changes.add(d.factionName + " has " + d.factionMembers.size() + " members (was " + before + ")");
                 }
             } else {
-                d.allMembers = false;
+                d.setTargetMode(d.warSwitchAt != null ? Choices.TargetMode.WAR_SWITCH : Choices.TargetMode.PICKED);
                 Set<Long> previous = Set.copyOf(contracts.targetIds(c.id()));
                 d.factionMembers.stream().map(Player::id).filter(previous::contains).forEach(d.picked::add);
                 int gone = previous.size() - d.picked.size();
@@ -577,6 +635,39 @@ public class RequestService {
         }
         d.changes = changes;
         return d;
+    }
+
+    /**
+     * Who's billed by default: your faction for your own faction, your war enemy, or players in a
+     * Family X faction (which only a faction request may target); you otherwise.
+     */
+    public void defaultBillTo(Draft d) {
+        if (d.mercMe || d.forTarget == null) {
+            return;
+        }
+        boolean faction;
+        if (d.forTarget.kind == Kind.OWN_FACTION) {
+            faction = true;
+        } else if (d.requesterFactionId == null) {
+            faction = false;
+        } else if (d.forTarget.kind == Kind.FACTION) {
+            faction = myWar(d).map(w -> d.factionId != null && w.opponentId() == d.factionId).orElse(false);
+        } else {
+            Set<Long> family = factions.findActive().stream().map(FamilyFaction::tornFactionId).collect(Collectors.toSet());
+            faction = d.players.stream().anyMatch(p -> p.factionId() != null
+                    && (family.contains(p.factionId()) || p.factionId().equals(d.requesterFactionId)));
+        }
+        setBillTo(d, faction);
+    }
+
+    /** Bill to me (personal) or my faction: the matching target choice for the same kind of target. */
+    public static void setBillTo(Draft d, boolean faction) {
+        d.factionRequest = faction;
+        d.forTarget = switch (d.forTarget.kind) {
+            case OWN_FACTION -> Choices.ForTarget.MY_FACTION_MINE;
+            case FACTION -> faction ? Choices.ForTarget.MY_FACTION_OTHER : Choices.ForTarget.PERSONAL_FACTION;
+            case PLAYERS -> faction ? Choices.ForTarget.MY_FACTION_PLAYERS : Choices.ForTarget.PERSONAL_PLAYERS;
+        };
     }
 
     /** Merc me: the requester is the only target, always Gold, one hit (scope doc 4.1, scenario F). */

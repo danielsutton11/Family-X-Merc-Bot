@@ -1,0 +1,220 @@
+"""Merc Bot guide - Merc Managers.pdf"""
+from guidekit import build
+
+blocks = [
+    ("h1", "1. Your role"),
+    ("p", "Merc Managers run the service: approve requests, watch contracts, talk to requesters in their contract "
+          "chats, handle mercs and requesters, set prices and settings, and keep an eye on the money. Almost "
+          "everything happens from the pinned leader panel in <b>#merc-management</b>, and from cards the bot posts "
+          "there when something needs you."),
+    ("table", ["Leader panel button", "What you do there"], [
+        ["Contracts", "List by status; open one for targets, hits, conditions, notes, a link to its chat and any "
+                      "messages from the old inbox; approve, reprioritise, pause, end or cancel"],
+        ["Invoices &amp; payouts", "Pending, owed and credited totals; owed per faction with settlement status; "
+                                   "invoices by Open, Overdue, Paid in 30 days and All; Mark paid… and Remind again"],
+        ["Mercs", "Find a merc: roles, stats, claim history, no-shows; suspend or lift claiming, Re-check now, remove "
+                  "(optionally blacklist)"],
+        ["Requesters", "Reputation and history, adjust score, blacklist, personal discounts, faction discounts"],
+        ["Tiers &amp; pricing", "Create, edit or retire tiers and set what each needs (Silver: 10/10 merits + hosp "
+                                "perk or Stricken); every price change is a new version, so live contracts keep their "
+                                "price"],
+        ["Reports", "Revenue, mercs, contracts, hospital time, requesters, and the audit log, over 7 d, 30 d, 90 d or "
+                    "all time"],
+        ["Keys", "Key count and health per faction (also open to faction leaders). Re-check keys checks every leader "
+                 "key now; a faction leader's press checks only their own"],
+        ["Settings", "Every setting, by group (section 9)"],
+    ], [0.27, 0.73]),
+
+    ("h1", "2. Setting up"),
+    ("ol", [
+        "Run <b>/merc-setup</b> (the only slash command). It builds every channel, role and pinned panel, and repairs "
+        "any that were deleted. Running it again changes nothing.",
+        "<b>Settings → Factions</b>: set each family faction and its leader role, and any protected factions "
+        "requesters can't target.",
+        "Each faction's leaders add at least 2 leader keys with faction API access (<b>Keys</b>).",
+        "<b>Settings → Payments</b>: choose the payees (who requesters pay; they rotate between invoices), check the "
+        "mercs pool account, the due time and the settlement period.",
+        "<b>Tiers &amp; pricing</b>: check prices and expected hospital times.",
+    ]),
+
+    ("h1", "3. Requests, approvals and contracts"),
+    ("p", "Requests from family members, and from requesters with a reputation score of 70 or more (a setting), go "
+          "live straight away. Others post an <b>approval card</b> in #merc-management showing the contract, targets, "
+          "conditions, total and the requester's reputation history:"),
+    ("ul", [
+        "<b>Approve</b>: the contract goes live, the requester is told, and its contract chat opens.",
+        "<b>Reject…</b>: a box asks for a reason, which is sent to the requester.",
+        "<b>Priority ▾</b>: higher-priority contracts sit higher on the boards.",
+    ]),
+    ("h2", "What requesters choose"),
+    ("p", "Requesters press New Contract, answer one question (Protect Faction, Attack Faction, Attack Player/s or "
+          "Hit Me), pick targets, and get a quote with everything filled in from the request defaults (Settings → "
+          "Requests). Players get a hit count; factions get a start and end time. The tier and the conditions can be "
+          "changed on the quote. The attack type is fixed for Protect Faction and Hit Me (Hospitalize), your war "
+          "enemy before the war (Mug) and a faction at war with someone else (protect = Hospitalize, hit = Mug); "
+          "otherwise the requester chooses. Whether it's a personal or a faction request (which discount applies) "
+          "is decided by the bot: faction for their own faction, their war enemy or Family X players."),
+    ("h2", "War contracts"),
+    ("p", "Protect Faction with a war still to come defaults to <b>Selected Members Pre-War, All Members After "
+          "Start</b>. At the war's start the bot switches the contract to every member and notes it in "
+          "#merc-results and the contract chat. Other faction contracts default to All Members. War contracts "
+          "(including against the requester's war enemy) start 1 hour before the war; Duration contracts end 48 "
+          "hours from the request unless the requester changes it. Requesters type and see times in UK format."),
+    ("h2", "How a contract ends"),
+    ("p", "A contract ends at its end time, when its last hit is done, or when you or the requester press End now. "
+          "The <b>final invoice waits</b> until every family faction's attack log has been read past the end plus 5½ "
+          "minutes (a Torn fight lasts at most 5), so it never goes out short: usually about 6 minutes after the "
+          "end. Meanwhile the contract's Invoice box says \"Final invoice in a few minutes\"."),
+    ("note", "If a faction's attack log can't be read (for example its leader keys stopped working), the Invoice box "
+             "changes to <b>\"Final invoice waiting for attack logs\"</b> after 10 minutes and the invoice holds until "
+             "a working key is added. The KEY PROBLEM card tells you which faction."),
+
+    ("h1", "4. Contract chat"),
+    ("p", "Every contract gets a private thread in <b>#merc-contract-chat</b> as soon as it goes live (auto-accepted "
+          "or approved). The requester and every Merc Manager are added to it. Requesters can only see their own "
+          "threads; Merc Managers can see them all. Talk to the requester there."),
+    ("p", "The bot also posts in the thread when a war contract switches to every member, and when the requester "
+          "moves the start time or chooses members. A contract without a thread gets those notes in "
+          "#merc-management instead (1 day)."),
+    ("p", "Messages sent through the old inbox still show on the contract (Leader panel → Contracts). /merc-setup "
+          "removes #merc-inbox once no request is waiting for approval."),
+
+    ("h1", "5. Cards that need you"),
+    ("p", "Cards that need someone to act tag <b>@Merc Managers</b>: approvals, and invoice, payment, "
+          "defensive-service and claim no-show cards, all in #merc-management. Information-only notes aren't "
+          "tagged. A KEY PROBLEM card tags that faction's own leader role instead."),
+    ("table", ["Card in #merc-management", "When", "What you can do"], [
+        ["Approval", "A request needs approving", "Approve · Reject… · Priority ▾"],
+        ["Claim no-shows", "A merc has 3 no-shows in 24 hours", "Suspend claiming ▾ · Ignore"],
+        ["Possible defensive merc service", "Outsiders hospitalise 3 of a contract's targets in 30 minutes",
+         "Pause contract (the requester is told) · Ignore for 6 h"],
+        ["KEY PROBLEM", "A faction drops below 2 healthy keys", "Open Keys"],
+        ["KEY POOL BUSY", "The bot's Torn API use passes 80% of what the keys allow. Single-player targets are then "
+                          "checked every 20 s", "Open Keys (more keys = more capacity) · Board settings. Deleted once "
+                                                "use stays under 60% for 10 minutes"],
+        ["Unpaid a week", "An invoice is still unpaid after 7 days (−25 reputation)",
+         "Blacklist… · Open requester · Not now. Nothing is blacklisted automatically"],
+        ["Merc / Leader left the Discord", "A signed-up merc or a leader key owner leaves the server. Mercs are taken "
+                                           "out of service; their merc key and any leader keys are removed. Earned "
+                                           "shares stay owed",
+         "Nothing needed (a KEY PROBLEM card follows if a faction drops below 2 keys). Deleted after 1 day"],
+        ["Merc taken out of service / Leader key removed", "A key has been broken for 7 days. The merc is told by DM",
+         "Nothing needed. Deleted after 1 day"],
+        ["Payment and invoice cards", "Payments spotted, overdue and undelivered invoices",
+         "Handled by Capacity X leaders (and you)"],
+    ], [0.27, 0.38, 0.35]),
+    ("p", "Outsiders <i>mugging or attacking</i> 3 of a contract's targets in 30 minutes (a likely offensive service) "
+          "doesn't make a card. Mugs only count while the target's faction has a ranked war scheduled or running, "
+          "since everyday mugging is normal Torn play. Anonymous attacks (“by someone”) wait about 6 minutes and are "
+          "dropped if one of our mercs' hits on that target matches, since that was one of ours with stealth on: the "
+          "bot sends urgent pings to that tier's mercs instead, up to 3, 10 minutes apart. When a tier loses its last "
+          "merc (or gets one back), each Merc Manager gets a DM and the tier leaves (or rejoins) the request panel."),
+
+    ("h1", "6. Mercs and suspensions"),
+    ("ul", [
+        "<b>Mercs</b> → find a merc to see roles, stats, claim history, no-shows and suspensions.",
+        "<b>Re-check now</b> re-reads their merits and faction perk from Torn and updates roles.",
+        "<b>Suspend claiming</b> for 24 hours, 3 days, 7 days or until turned back on, with a reason. The merc gets a "
+        "DM; they can still attack. Claiming comes back by itself when the time's up (with a DM and a note in "
+        "#merc-management). For \"until turned back on\", you get a reminder card every 7 days with Lift now and "
+        "Keep.",
+        "<b>Remove</b> takes a merc off the service and their roles away. Tick blacklist to stop them signing up "
+        "again; Mercs → Blacklist lists them.",
+        "The bot handles small problems itself: 2 no-shows in a row stops a merc claiming for 10 minutes before "
+        "you're involved.",
+    ]),
+
+    ("h1", "7. Requesters, reputation and discounts"),
+    ("table", ["Reputation event", "Change"], [
+        ["Invoice paid on time (within 48 hours)", "+5"],
+        ["Contract's last invoice paid in full", "+2"],
+        ["Paid in full after the due time", "−10"],
+        ["Still only part paid at the due time", "−15"],
+        ["Unpaid after 7 days", "−25, plus the blacklist suggestion card"],
+        ["Your adjustment", "Any amount, with a reason (logged)"],
+    ], [0.6, 0.4]),
+    ("ul", [
+        "Scores run from 0 to 100 and start at 50. All the values are settings.",
+        "<b>Blacklist</b> a requester with a reason; they're told the reason when they try to request.",
+        "<b>Discounts are Gold only.</b> Personal discounts apply to that player's personal requests (and Hit Me). "
+        "Faction discounts (Requesters → Faction discounts) apply to that faction's members' faction requests. A "
+        "discount is fixed when the quote is accepted.",
+    ]),
+
+    ("h1", "8. Money"),
+    ("p", "Requesters pay a payee into Capacity X's mercs pool. The bot spots the deposit in faction news and a "
+          "Capacity X leader confirms it. Each merc's share then goes <b>Pending → Owed → Credited</b>. Capacity X "
+          "credits its own mercs; other factions are credited by their own leaders once Capacity X has settled with "
+          "them (Owed → Sent → Received)."),
+    ("table", ["Thing", "How it works"], [
+        ["Faction cut", "1% of each billed hit (Settings → Billing)"],
+        ["Split", "Unclaimed: 75% to the merc who started the fight, 25% shared by joiners. Claimed: 100% to the "
+                  "claimer"],
+        ["Due time", "48 hours, then a reminder DM and an overdue card"],
+        ["Interim invoices", "Contracts with no end time are invoiced each settlement period for the hits so far"],
+        ["Settlement period", "Per contract, weekly (Monday 00:00 TCT) or monthly"],
+    ], [0.27, 0.73]),
+
+    ("h1", "9. Settings"),
+    ("p", "Leader panel → Settings. Every change is logged in #merc-audit with who made it and the before and after "
+          "values. Numbers out of range are refused with nothing changed."),
+    ("table", ["Group", "What's in it"], [
+        ["Factions", "Family factions, their leader roles, protected factions"],
+        ["Requests", "Auto-accept and its threshold, quote validity, and the defaults for each kind of request: tier, "
+                     "attack type, conditions (including players abroad) and length"],
+        ["Tiers", "Exclusive tiers (mercs hold only their highest), auto-disable empty tiers"],
+        ["Boards", "Target checks (fast 5–60 s, default 10; slow 30–600 s, default 60), ping grouping window (default "
+                   "2 min, 0 = off), ranked-war outsider window (60 s)"],
+        ["Reputation", "Starting score and each +/− value"],
+        ["Claims", "On or off, show-early minutes, lock length, max claims, cooldown and leader-alert thresholds"],
+        ["Billing", "Faction cut, the starter's share of an unclaimed target, the claimer's share when they take no "
+                    "part. Changes apply to new contracts only"],
+        ["Payments", "Payees, mercs pool account, due time, reminders, settlement period"],
+        ["Alerts", "Outside-service thresholds, urgent ping count and gap, availability reminder gap"],
+        ["Hard reset…", "Section 11"],
+    ], [0.2, 0.8]),
+
+    ("h1", "10. Reports, leaderboard and audit"),
+    ("ul", [
+        "<b>Reports</b>: revenue (billed, paid, outstanding, faction cut), merc performance, contract performance, "
+        "hospital time against each tier's expected range, and requesters, over 7 d, 30 d, 90 d or all time. The "
+        "faction filter narrows Revenue, Mercs and Hospital time.",
+        "<b>Audit</b>: every change to settings, prices, approvals, payments, credits, blacklists, discounts, keys and "
+        "suspensions, filterable by area and searchable by contract number.",
+        "<b>#merc-leaderboard</b>: this week and this month, edited every 10 minutes. <b>#merc-results</b>: a live "
+        "feed of hits and contract events, never naming requesters.",
+    ]),
+
+    ("h1", "11. Hard reset"),
+    ("p", "<b>Settings → Hard reset…</b> wipes data for good. Use it to clear test data before going live."),
+    ("ol", [
+        "Tick the groups: contracts and money, requesters, mercs, audit log, and every DM the bot has sent. Step 1 "
+        "shows exactly how much would go.",
+        "Press Continue and type the phrase: <b>RESET MERC BOT</b>, or <b>RESET WITH MONEY</b> if real payments would "
+        "be deleted (the preview warns in red).",
+        "Contract numbers restart at C-0001; boards, payouts and the leaderboard redraw empty; feeds, cards, contract "
+        "chat threads and DMs are tidied in the background.",
+    ]),
+    ("p", "Settings, tiers, prices, factions, leader keys, payees and channels are kept. Take a Railway Postgres "
+          "backup first if you might want anything back."),
+
+    ("h1", "12. Behind the scenes"),
+    ("table", ["What", "How often"], [
+        ["Board targets checked", "Every 10 s (Settings → Boards), others every 60 s"],
+        ["Attack logs read", "Every 30 s"],
+        ["Faction news read (payments, credits)", "Every 5 min"],
+        ["Final invoice after a contract ends", "About 6 min, once every attack log is read"],
+        ["War contracts switched to every member", "Within a minute of the war starting"],
+        ["Contract chat opened", "As the contract goes live (any missed are retried every minute)"],
+        ["Merits re-checked", "Daily"],
+        ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
+        ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
+    ], [0.55, 0.45]),
+    ("p", "Every deploy runs 166 automated tests first (money, boards and claims, war contracts, leader tools and "
+          "every screen); a failing test stops the deploy, so a broken bot never goes live."),
+]
+
+if __name__ == "__main__":
+    print(build("Merc Bot guide - Merc Managers.pdf", "Guide for Merc Managers", "Guide for Merc Managers",
+                "Running the service: approvals, alerts, mercs, requesters, money and settings.",
+                "people with the Merc Managers role.", blocks))

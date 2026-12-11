@@ -35,6 +35,7 @@ class ContractChangesTest extends E2eTest {
         d.forTarget = Choices.ForTarget.PERSONAL_FACTION;
         d.hitsInput = 1;
         assertThat(requests.loadFaction(d, BC)).isNull();
+        assertThat(d.targetMode).as("Attack Faction: all members by default").isEqualTo(Choices.TargetMode.ALL);
         var q = requests.quote(d);
         assertThat(q).isInstanceOf(com.familyx.mercbot.request.RequestService.QuoteResult.Ready.class);
         var a = requests.accept(d, ((com.familyx.mercbot.request.RequestService.QuoteResult.Ready) q).quote(), REQ_D);
@@ -47,6 +48,77 @@ class ContractChangesTest extends E2eTest {
     private Set<Long> activeTargets(Contract c) {
         return Set.copyOf(rows("SELECT target_torn_id FROM contract_target WHERE contract_id = ? AND roster_status = 'ACTIVE'",
                 c.id()).stream().map(r -> ((Number) r.get("target_torn_id")).longValue()).toList());
+    }
+
+    // ------------------------------------------------------------------ picked before the war, everyone after
+
+    /** Protect Faction: the requester's own faction BC has a war coming. */
+    private Contract warSwitchContract(Instant warStart) {
+        requester(REQ, REQ_D, "Requester", BC);
+        target(A, "Ahmed", BC);
+        target(B, "Banksy", BC);
+        target(C, "Bandito", BC);
+        torn.rankedWar(BC, 777, warStart);
+        Draft d = draft(REQ_D, "Silver", Choices.Mode.DURATION);
+        d.forTarget = Choices.ForTarget.MY_FACTION_MINE;
+        d.factionRequest = true;
+        assertThat(requests.loadFaction(d, BC)).isNull();
+        assertThat(d.targetMode).as("the default for a war still to come").isEqualTo(Choices.TargetMode.WAR_SWITCH);
+        assertThat(d.warSwitchAt).isEqualTo(warStart);
+        d.picked.add(A);
+        var q = requests.quote(d);
+        assertThat(q).isInstanceOf(com.familyx.mercbot.request.RequestService.QuoteResult.Ready.class);
+        var ready = ((com.familyx.mercbot.request.RequestService.QuoteResult.Ready) q).quote();
+        assertThat(ready.targetCount()).isEqualTo(1);
+        var a = requests.accept(d, ready, REQ_D);
+        return live(((com.familyx.mercbot.request.RequestService.AcceptResult.Placed) a).contract());
+    }
+
+    @Test
+    void pickedMembersUntilTheWarThenEveryMember() {
+        Instant warStart = Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS);
+        Contract c = warSwitchContract(warStart);
+        assertThat(c.allMembers()).isFalse();
+        assertThat(c.allMembersAt()).isEqualTo(warStart);
+        assertThat(activeTargets(c)).containsExactly(A);
+        assertThat(targetRepo.members(c.id())).extracting(TargetRepository.Member::tornId)
+                .containsExactlyInAnyOrder(A, B, C, REQ);
+        assertThat(c.attack()).as("Protect Faction always hospitalizes").isEqualTo(Choices.Attack.HOSPITALIZE);
+
+        // Not yet: nothing changes
+        clock.run();
+        assertThat(activeTargets(c)).containsExactly(A);
+
+        // The war starts
+        jdbc.sql("UPDATE contract SET all_members_at = now() - interval '1 minute' WHERE id = ?").param(c.id()).update();
+        clock.run();
+        Contract after = reload(c);
+        assertThat(after.allMembers()).isTrue();
+        assertThat(after.allMembersAt()).isNull();
+        assertThat(activeTargets(c)).containsExactlyInAnyOrder(A, B, C, REQ);
+    }
+
+    @Test
+    void choosingMembersStopsTheSwitchAtWarStart() {
+        Contract c = warSwitchContract(Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
+        targetRepo.chooseMembers(c.id(), List.of(A, B));
+        contracts.clearAllMembersAt(c.id()); // what Save on Choose members does
+        assertThat(reload(c).allMembersAt()).isNull();
+        clock.run();
+        assertThat(activeTargets(c)).containsExactlyInAnyOrder(A, B);
+    }
+
+    @Test
+    void attackFactionHasNoSwitchEvenAgainstYourWarEnemy() {
+        requester(REQ, REQ_D, "Requester", CAPX);
+        target(A, "Ahmed", BC);
+        torn.rankedWar(CAPX, BC, Instant.now().plus(Duration.ofHours(3)));
+        torn.rankedWar(BC, CAPX, Instant.now().plus(Duration.ofHours(3)));
+        Draft d = draft(REQ_D, "Silver", Choices.Mode.DURATION);
+        d.forTarget = Choices.ForTarget.MY_FACTION_OTHER;
+        assertThat(requests.loadFaction(d, BC)).isNull();
+        assertThat(d.warSwitchAt).isNull();
+        assertThat(d.targetMode).isEqualTo(Choices.TargetMode.ALL);
     }
 
     // ------------------------------------------------------------------ choose members
@@ -116,11 +188,11 @@ class ContractChangesTest extends E2eTest {
     void requesterCanMoveTheStartBeforeItStarts() {
         Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MINUTES);
         Contract c = scheduled(start, start.plus(Duration.ofHours(6)));
-        String result = panel.changeStart(c, "2099-01-01 18:00", REQ_D);
+        String result = panel.changeStart(c, "01/01/2099 18:00", REQ_D);
         assertThat(result).contains("end has to be after the start");
 
         Instant later = start.plus(Duration.ofHours(1));
-        String text = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        String text = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
                 .format(later.atOffset(java.time.ZoneOffset.UTC));
         assertThat(panel.changeStart(c, text, REQ_D)).startsWith("🕒");
         assertThat(reload(c).startsAt()).isEqualTo(later);
@@ -139,7 +211,7 @@ class ContractChangesTest extends E2eTest {
     void startCantBeMovedOnceStartedOrIntoThePast() {
         Instant start = Instant.now().plus(Duration.ofHours(2));
         Contract c = scheduled(start, null);
-        assertThat(panel.changeStart(c, "2020-01-01 10:00", REQ_D)).contains("now or in the future");
+        assertThat(panel.changeStart(c, "01/01/2020 10:00", REQ_D)).contains("now or in the future");
         assertThat(panel.changeStart(c, "tomorrow", REQ_D)).contains("Times should look like");
 
         Contract started = scheduled(null, null);

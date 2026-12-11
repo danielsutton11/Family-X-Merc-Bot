@@ -32,12 +32,14 @@ public class ApprovalCards {
     public void post(Contract c, Draft d, RequestService.Quote q, int score) {
         JDA api = jda.getIfAvailable();
         TextChannel inbox = api == null ? null
-                : layout.get(Layout.CH_INBOX).map(id -> api.getTextChannelById(id)).orElse(null);
+                : layout.get(Layout.CH_LEADERS).map(id -> api.getTextChannelById(id)).orElse(null);
         if (inbox == null) {
             return;
         }
         String targets = c.factionTarget()
-                ? d.factionName + (c.allMembers() ? "\n-# all " + q.targetCount() + " members" : "\n-# " + q.targetCount() + " picked members")
+                ? d.factionName + (c.allMembersAt() != null ? "\n-# " + q.targetCount() + " picked, then all "
+                + d.factionMembers.size() + " from the war's start"
+                : c.allMembers() ? "\n-# all " + q.targetCount() + " members" : "\n-# " + q.targetCount() + " picked members")
                 : q.targetCount() + (q.targetCount() == 1 ? " player" : " players");
         String price = q.total() != null
                 ? Money.shortForm(q.total()) + "\n-# " + q.targetCount() + " × " + c.hitsPerTarget() + " hit"
@@ -51,10 +53,7 @@ public class ApprovalCards {
                 .addField("🎯  Targets", targets + Panels.GAP, true)
                 .addField(Panels.tierIcon(q.tier()) + "  Tier", q.tier().name() + "\n-# " + c.attack().label + Panels.GAP, true)
                 .addField("💰  Price", price + Panels.GAP, true)
-                .addField("🎛️  Conditions", "Status: **" + c.conditions().statusLabel() + "**\nRevivable: **"
-                        + (c.conditions().allowRevivable() ? "Hit" : "Don't hit") + "**"
-                        + (c.attack() == Choices.Attack.HOSPITALIZE ? "\nEarly discharge: **"
-                        + (c.conditions().allowEarlyDischarge() ? "Hit" : "Skip") + "**" : ""), false);
+                .addField("🎛️  Conditions", c.conditions().plainLines(c.attack() == Choices.Attack.HOSPITALIZE), false);
         if (c.notes() != null && !c.notes().isBlank()) {
             eb.addField("📝  Notes", c.notes(), false);
         }

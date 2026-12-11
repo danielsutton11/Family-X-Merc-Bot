@@ -22,7 +22,11 @@ import java.util.Optional;
 public class ContractRepository {
 
     /** One target row to store. */
-    public record NewTarget(long tornId, String name, Integer level, Long factionId) { }
+    public record NewTarget(long tornId, String name, Integer level, Long factionId, boolean excluded) {
+        public NewTarget(long tornId, String name, Integer level, Long factionId) {
+            this(tornId, name, level, factionId, false);
+        }
+    }
 
     /** What gets stored when a quote is accepted. */
     public record NewContract(long requesterId, boolean myFaction, boolean mercMe, String scenario, Posture posture,
@@ -31,7 +35,20 @@ public class ContractRepository {
                               Attack attack, Mode mode, Instant startsAt, Instant endsAt, Integer hitsPerTarget,
                               boolean factionTarget, Long targetFactionId, String targetFactionName,
                               boolean allMembers, Conditions conditions, String notes, String status,
-                              List<NewTarget> targets) { }
+                              List<NewTarget> targets, Instant allMembersAt) {
+        public NewContract(long requesterId, boolean myFaction, boolean mercMe, String scenario, Posture posture,
+                           int tierId, int priceVersionId, long unitPrice, BigDecimal discountPct,
+                           BigDecimal factionCutPct, BigDecimal starterPct, BigDecimal claimerNoShowPct,
+                           Attack attack, Mode mode, Instant startsAt, Instant endsAt, Integer hitsPerTarget,
+                           boolean factionTarget, Long targetFactionId, String targetFactionName,
+                           boolean allMembers, Conditions conditions, String notes, String status,
+                           List<NewTarget> targets) {
+            this(requesterId, myFaction, mercMe, scenario, posture, tierId, priceVersionId, unitPrice, discountPct,
+                    factionCutPct, starterPct, claimerNoShowPct, attack, mode, startsAt, endsAt, hitsPerTarget,
+                    factionTarget, targetFactionId, targetFactionName, allMembers, conditions, notes, status, targets,
+                    null);
+        }
+    }
 
     /** A stored contract, as much as the request flow needs. */
     public record Contract(long id, String ref, long requesterId, boolean myFaction, boolean mercMe, String scenario,
@@ -39,7 +56,8 @@ public class ContractRepository {
                            Mode mode, Instant startsAt, Instant endsAt, Integer hitsPerTarget, boolean factionTarget,
                            Long targetFactionId, String targetFactionName, boolean allMembers, Conditions conditions,
                            String notes, String status, Long approvalMessageId, Instant createdAt,
-                           Long dmChannelId, Long dmPanelMessageId, Instant endedAt, int priority) {
+                           Long dmChannelId, Long dmPanelMessageId, Instant endedAt, int priority,
+                           Instant allMembersAt, Long threadId) {
 
         /** Running right now: live and inside its time window. */
         public boolean running(Instant now) {
@@ -68,8 +86,8 @@ public class ContractRepository {
                             price_version_id, unit_price, discount_pct, faction_cut_pct, starter_pct,
                             claimer_noshow_pct, attack_type, mode, starts_at, ends_at, hits_per_target, target_kind,
                             target_faction_id, target_faction_name, member_selection, status_condition, away_minutes,
-                            allow_revivable, allow_early_discharge, status, notes)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            allow_revivable, allow_early_discharge, status, notes, allow_overseas, all_members_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         RETURNING id""")
                 .params(ref, c.requesterId(), c.myFaction() ? "MY_FACTION" : "PERSONAL", c.mercMe(), c.scenario(),
                         c.posture() == null ? null : c.posture().name(), c.tierId(), c.priceVersionId(),
@@ -80,15 +98,16 @@ public class ContractRepository {
                         c.factionTarget() ? (c.allMembers() ? "ALL" : "PICKED") : null,
                         c.conditions().status().name(),
                         c.conditions().status() == Status.AWAY ? c.conditions().awayMinutes() : null,
-                        c.conditions().allowRevivable(), c.conditions().allowEarlyDischarge(), c.status(), c.notes())
+                        c.conditions().allowRevivable(), c.conditions().allowEarlyDischarge(), c.status(), c.notes(),
+                        c.conditions().allowOverseas(), ts(c.allMembersAt()))
                 .query(Long.class).single();
         for (NewTarget t : c.targets()) {
             jdbc.sql("""
                             INSERT INTO contract_target (contract_id, target_torn_id, target_name, level, faction_id,
-                                hits_required) VALUES (?, ?, ?, ?, ?, ?)
+                                hits_required, roster_status) VALUES (?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (contract_id, target_torn_id) DO NOTHING""")
                     .params(id, t.tornId(), t.name(), t.level(), t.factionId(),
-                            c.mode() == Mode.HITS ? c.hitsPerTarget() : null)
+                            c.mode() == Mode.HITS ? c.hitsPerTarget() : null, t.excluded() ? "EXCLUDED" : "ACTIVE")
                     .update();
         }
         return find(id).orElseThrow();
@@ -157,12 +176,13 @@ public class ContractRepository {
     }
 
     public List<Long> targetIds(long contractId) {
-        return jdbc.sql("SELECT target_torn_id FROM contract_target WHERE contract_id = ? ORDER BY id")
+        return jdbc.sql("SELECT target_torn_id FROM contract_target WHERE contract_id = ? AND roster_status <> 'EXCLUDED' ORDER BY id")
                 .param(contractId).query(Long.class).list();
     }
 
     public int targetCount(long contractId) {
-        return jdbc.sql("SELECT count(*) FROM contract_target WHERE contract_id = ?").param(contractId)
+        return jdbc.sql("SELECT count(*) FROM contract_target WHERE contract_id = ? AND roster_status <> 'EXCLUDED'")
+                .param(contractId)
                 .query(Integer.class).single();
     }
 
@@ -277,6 +297,36 @@ public class ContractRepository {
                 .param(contractId).query((rs, n) -> new int[] {rs.getInt("done"), rs.getInt("wanted")}).single();
     }
 
+    // ------------------------------------------------------------------ war target mode and threads
+
+    /** Picked-before-the-war contracts whose war has started: they switch to every member now. */
+    public List<Contract> dueAllMembers() {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE all_members_at IS NOT NULL AND all_members_at <= now()
+                          AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED')""")
+                .query(this::map).list();
+    }
+
+    /** Stops a pending switch to every member (the requester chose members, or it has switched). */
+    public void clearAllMembersAt(long id) {
+        jdbc.sql("UPDATE contract SET all_members_at = NULL, updated_at = now() WHERE id = ?").param(id).update();
+    }
+
+    /** Picked members until {@code at}, then every member (Choose members… on a Protect Faction contract). */
+    public void setAllMembersAt(long id, Instant at) {
+        jdbc.sql("UPDATE contract SET all_members_at = ?, updated_at = now() WHERE id = ?").params(ts(at), id).update();
+    }
+
+    /** Live contracts with no chat thread yet. */
+    public List<Contract> withoutThread() {
+        return jdbc.sql("SELECT * FROM contract WHERE thread_id IS NULL AND status IN ('ACTIVE', 'PAUSED') ORDER BY id")
+                .query(this::map).list();
+    }
+
+    public void setThread(long id, Long threadId) {
+        jdbc.sql("UPDATE contract SET thread_id = ? WHERE id = ?").params(threadId, id).update();
+    }
+
     // ------------------------------------------------------------------ phase 3b: edits from the control panel
 
     public void updateConditions(long id, Conditions c) {
@@ -285,6 +335,7 @@ public class ContractRepository {
                                allow_early_discharge = ?, updated_at = now() WHERE id = ?""")
                 .params(c.status().name(), c.status() == Status.AWAY ? c.awayMinutes() : null, c.allowRevivable(),
                         c.allowEarlyDischarge(), id).update();
+        jdbc.sql("UPDATE contract SET allow_overseas = ? WHERE id = ?").params(c.allowOverseas(), id).update();
     }
 
     /** A new start for a contract that hasn't started yet. */
@@ -336,9 +387,11 @@ public class ContractRepository {
                 "FACTION".equals(rs.getString("target_kind")), nullableLong(rs, "target_faction_id"),
                 rs.getString("target_faction_name"), "ALL".equals(rs.getString("member_selection")),
                 new Conditions(Status.valueOf(rs.getString("status_condition")), awayMinutes,
-                        rs.getBoolean("allow_revivable"), rs.getBoolean("allow_early_discharge")),
+                        rs.getBoolean("allow_revivable"), rs.getBoolean("allow_early_discharge"),
+                        rs.getBoolean("allow_overseas")),
                 rs.getString("notes"), rs.getString("status"), nullableLong(rs, "approval_message_id"),
                 instant(rs, "created_at"), nullableLong(rs, "dm_channel_id"), nullableLong(rs, "dm_panel_message_id"),
-                instant(rs, "ended_at"), rs.getInt("priority"));
+                instant(rs, "ended_at"), rs.getInt("priority"), instant(rs, "all_members_at"),
+                nullableLong(rs, "thread_id"));
     }
 }

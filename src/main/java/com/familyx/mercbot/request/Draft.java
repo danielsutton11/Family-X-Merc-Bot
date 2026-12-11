@@ -44,6 +44,10 @@ public class Draft {
     public String factionName;
     public List<Player> factionMembers = new ArrayList<>();
     public boolean allMembers = true;
+    /** Faction targets: who's targeted. {@code allMembers} follows it (true only for ALL). */
+    public Choices.TargetMode targetMode = Choices.TargetMode.ALL;
+    /** The war start a WAR_SWITCH contract moves to every member at; null when that mode isn't offered. */
+    public Instant warSwitchAt;
     public Set<Long> picked = new LinkedHashSet<>();
     public Instant startInput;
     public Instant endInput;
@@ -68,10 +72,15 @@ public class Draft {
         return mercMe || (tierId != null && forTarget != null && attack != null && mode != null);
     }
 
+    public void setTargetMode(Choices.TargetMode m) {
+        targetMode = m;
+        allMembers = m == Choices.TargetMode.ALL;
+    }
+
     /** The targets the contract will hold. */
     public List<Player> targets() {
         if (forTarget != null && forTarget.kind != Choices.Kind.PLAYERS && !mercMe) {
-            if (allMembers) {
+            if (targetMode == Choices.TargetMode.ALL) {
                 return factionMembers;
             }
             return factionMembers.stream().filter(p -> picked.contains(p.id())).toList();
@@ -86,6 +95,8 @@ public class Draft {
         factionName = null;
         factionMembers = new ArrayList<>();
         allMembers = true;
+        targetMode = Choices.TargetMode.ALL;
+        warSwitchAt = null;
         picked = new LinkedHashSet<>();
         startInput = null;
         endInput = null;

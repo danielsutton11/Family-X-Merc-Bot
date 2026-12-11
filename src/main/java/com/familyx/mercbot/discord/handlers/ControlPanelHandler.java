@@ -52,8 +52,8 @@ import java.util.Optional;
 @Component
 public class ControlPanelHandler implements InteractionHandler {
 
-    private static final DateTimeFormatter INPUT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    private static final DateTimeFormatter SHOW = DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter INPUT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final DateTimeFormatter SHOW = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneOffset.UTC);
     private static final int LIST_SIZE = 25;
     private static final int MAX_LISTS = 4;
 
@@ -68,16 +68,24 @@ public class ControlPanelHandler implements InteractionHandler {
 
     private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices;
     private final com.familyx.mercbot.discord.ChannelCards cards;
+    private final com.familyx.mercbot.contract.ContractThreads threads;
     private final com.familyx.mercbot.audit.AuditService audit;
     /** Choose members: each requester's ticks so far, per contract, until they press Save. */
     private final java.util.Map<String, java.util.Set<Long>> picks = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Choose members: each requester's target mode so far, per contract, until they press Save. */
+    private final java.util.Map<String, com.familyx.mercbot.request.Choices.TargetMode> modes =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.request.TornLookups lookups;
 
     public ControlPanelHandler(ContractRepository contracts, RequestRepositories requesters, TargetRepository targets,
                                ControlPanelService panels, ResultsFeed feed, BoardService boards, Layout layout,
                                ObjectProvider<net.dv8tion.jda.api.JDA> jda,
                                org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices,
-                               com.familyx.mercbot.discord.ChannelCards cards, com.familyx.mercbot.audit.AuditService audit) {
+                               com.familyx.mercbot.discord.ChannelCards cards, com.familyx.mercbot.audit.AuditService audit,
+                               com.familyx.mercbot.contract.ContractThreads threads) {
         this.cards = cards;
+        this.threads = threads;
         this.audit = audit;
         this.invoices = invoices;
         this.contracts = contracts;
@@ -129,7 +137,7 @@ public class ControlPanelHandler implements InteractionHandler {
             case "end" -> event.replyModal(Modal.create(CustomId.of("cp", "endsave", c.id()), "Change the end time")
                     .addComponents(Label.of("End (TCT) · blank for no end", TextInput.create("end",
                             TextInputStyle.SHORT).setRequired(false).setMaxLength(16)
-                            .setPlaceholder("e.g. 2026-11-09 18:00")
+                            .setPlaceholder("e.g. 13/12/2026 18:00")
                             .setValue(c.endsAt() == null ? null : INPUT.format(c.endsAt().atOffset(ZoneOffset.UTC)))
                             .build()))
                     .build()).queue();
@@ -171,38 +179,9 @@ public class ControlPanelHandler implements InteractionHandler {
                 }
             }
             case "start" -> event.replyModal(startModal(c)).queue();
-            case "mpaste" -> event.replyModal(Modal.create(CustomId.of("cp", "mpastesave", c.id()), "Choose members")
-                    .addComponents(Label.of("Torn IDs or profile links of who to keep", TextInput.create("ids",
-                            TextInputStyle.PARAGRAPH).setRequired(true).setMaxLength(4000)
-                            .setPlaceholder("1561637, https://www.torn.com/profiles.php?XID=2826292").build()))
-                    .build()).queue();
-            case "msave" -> {
-                java.util.Set<Long> chosen = picks.getOrDefault(pickKey(c, event.getUser().getIdLong()), chosenNow(c));
-                if (chosen.isEmpty()) {
-                    membersScreen(c, event.getUser().getIdLong(), "❌ Pick at least one member, or use All members again.")
-                            .show(event);
-                    return;
-                }
-                int before = targets.members(c.id()).stream().filter(TargetRepository.Member::chosen).toList().size();
-                boolean wasAll = c.allMembers();
-                targets.chooseMembers(c.id(), chosen);
-                picks.remove(pickKey(c, event.getUser().getIdLong()));
-                String was = wasAll ? "all " + before : before + " chosen";
-                memberNote(c, event.getUser().getIdLong(), "now targets " + chosen.size() + " chosen member"
-                        + (chosen.size() == 1 ? "" : "s") + " of " + faction(c) + " (was " + was + ")");
-                changed(c.id());
-                closing(event, "👥 **" + c.ref() + "** now targets " + chosen.size() + " chosen member"
-                        + (chosen.size() == 1 ? "" : "s") + " of " + faction(c) + " (was " + was + ").\n"
-                        + "-# Price and discount unchanged. New joiners aren't added while you've chosen members.");
-            }
-            case "mall" -> {
-                targets.allMembersAgain(c.id());
-                picks.remove(pickKey(c, event.getUser().getIdLong()));
-                memberNote(c, event.getUser().getIdLong(), "back to all members of " + faction(c));
-                changed(c.id());
-                closing(event, "👥 **" + c.ref() + "** targets every member of " + faction(c)
-                        + " again. New joiners are added and leavers dropped.");
-            }
+            case "mnext" -> membersScreen(c, event.getUser().getIdLong(), null).show(event);
+            case "mback" -> memberModeScreen(c, event.getUser().getIdLong(), null).show(event);
+            case "msave" -> saveMembers(event, c);
             case "close" -> closing(event, "Saved.");
             default -> closing(event, "Unknown option.");
         }
@@ -220,6 +199,18 @@ public class ControlPanelHandler implements InteractionHandler {
         String v = event.getValues().isEmpty() ? "" : event.getValues().getFirst();
         switch (id.sub()) {
             case "manage" -> {
+                if ("pause".equals(v) || "resume".equals(v)) {
+                    event.deferEdit().queue();
+                    boolean pause = "pause".equals(v);
+                    if (pause ? contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")
+                            : contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE")) {
+                        feed.contract(c, pause ? "⏸️" : "▶️", pause ? "paused by the requester" : "resumed by the requester",
+                                pause ? "off the boards until resumed" : "back on the boards");
+                        changed(c.id());
+                    }
+                    Thread.ofVirtual().start(() -> panels.forceRefresh(c.id()));
+                    return;
+                }
                 if ("start".equals(v)) {
                     if (c.startsAt() == null || !c.startsAt().isAfter(Instant.now())) {
                         closing(event, "**" + c.ref() + "** has already started. Use Pause to hold it.");
@@ -231,7 +222,15 @@ public class ControlPanelHandler implements InteractionHandler {
                 }
                 Screen screen = switch (v) {
                     case "edit" -> editScreen(c, null);
-                    case "members" -> c.factionTarget() ? membersScreen(c, event.getUser().getIdLong(), null) : null;
+                    case "members" -> {
+                        if (!c.factionTarget()) {
+                            yield null;
+                        }
+                        String key = pickKey(c, event.getUser().getIdLong());
+                        picks.remove(key);
+                        modes.remove(key);
+                        yield memberModeScreen(c, event.getUser().getIdLong(), null);
+                    }
                     case "override" -> overrideScreen(c, null);
                     case "end" -> Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
                                     .setTitle("⏹️  End this contract now?")
@@ -275,6 +274,11 @@ public class ControlPanelHandler implements InteractionHandler {
                 changed(c.id());
                 editScreen(reload(c), "✅ Saved.").show(event);
             }
+            case "abroad" -> {
+                contracts.updateConditions(c.id(), c.conditions().withOverseas("hit".equals(v)));
+                changed(c.id());
+                editScreen(reload(c), "✅ Saved.").show(event);
+            }
             case "pick" -> {
                 long targetRow = Long.parseLong(v);
                 Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.id() == targetRow).findFirst();
@@ -290,6 +294,10 @@ public class ControlPanelHandler implements InteractionHandler {
                                 .setDescription("They show on the board, flagged \"📌 Requester Override (1 hit)\", as soon "
                                         + "as they can be hit.").build()).build())
                         .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
+            }
+            case "mmode" -> {
+                modes.put(pickKey(c, event.getUser().getIdLong()), com.familyx.mercbot.request.Choices.TargetMode.valueOf(v));
+                memberModeScreen(c, event.getUser().getIdLong(), null).show(event);
             }
             case "mpick" -> {
                 // One page of the member list: replace that page's ticks with what's ticked now.
@@ -320,26 +328,6 @@ public class ControlPanelHandler implements InteractionHandler {
         }
         Contract c = found.get();
         String text = event.getValue(fieldOf(id.sub())) == null ? "" : event.getValue(fieldOf(id.sub())).getAsString().trim();
-        if ("mpastesave".equals(id.sub())) {
-            List<Long> ids = com.familyx.mercbot.request.RequestService.parsePlayerIds(text);
-            if (ids == null || ids.isEmpty()) {
-                membersScreen(c, event.getUser().getIdLong(), "❌ Use Torn IDs like 1561637 or profile links, "
-                        + "separated by spaces, commas or new lines.").show(hook);
-                return;
-            }
-            java.util.Set<Long> members = new java.util.HashSet<>(targets.members(c.id()).stream()
-                    .map(TargetRepository.Member::tornId).toList());
-            List<Long> notMembers = ids.stream().filter(x -> !members.contains(x)).toList();
-            java.util.Set<Long> chosen = new java.util.LinkedHashSet<>(ids);
-            chosen.removeAll(notMembers);
-            picks.put(pickKey(c, event.getUser().getIdLong()), chosen);
-            membersScreen(c, event.getUser().getIdLong(), notMembers.isEmpty()
-                    ? "✅ Ticked " + chosen.size() + ". Press Save to apply."
-                    : "⚠️ Ticked " + chosen.size() + ". Not members of " + faction(c) + ", so left out: "
-                    + notMembers.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "))
-                    + ". Press Save to apply.").show(hook);
-            return;
-        }
         if ("startsave".equals(id.sub())) {
             String result = changeStart(c, text, event.getUser().getIdLong());
             hook.editOriginal(new net.dv8tion.jda.api.utils.messages.MessageEditBuilder().setReplace(true)
@@ -372,7 +360,7 @@ public class ControlPanelHandler implements InteractionHandler {
                             notice = "✅ Ends " + SHOW.format(end) + " TCT.";
                         }
                     } catch (DateTimeParseException e) {
-                        notice = "❌ Times should look like 2026-11-08 18:00 (TCT).";
+                        notice = "❌ Times should look like 12/12/2026 18:00 (TCT).";
                     }
                 }
             }
@@ -400,25 +388,17 @@ public class ControlPanelHandler implements InteractionHandler {
     private Screen editScreen(Contract c, String notice) {
         Conditions k = c.conditions();
         EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
-                .setTitle("🎛️  Edit conditions")
+                .setTitle("🎛️  Conditions")
                 .setDescription((notice == null ? "" : notice + "\n\n")
                         + "Changes apply to later hits. Tier and attack type need a new contract." + Panels.GAP);
         List<ActionRow> rows = new ArrayList<>();
         if (!c.mercMe()) {
-            rows.add(ActionRow.of(StringSelectMenu.create(CustomId.of("cp", "status", c.id()))
-                    .addOption("Status: Any", Status.ANY.name())
-                    .addOption("Status: Online", Status.ONLINE.name())
-                    .addOption(k.status() == Status.AWAY ? "Status: Idle/Offline " + k.awayMinutes() + "+ min"
-                            : "Status: Idle/Offline for X+ minutes", Status.AWAY.name(), "You choose the minutes")
-                    .setDefaultValues(k.status().name()).build()));
-            rows.add(ActionRow.of(StringSelectMenu.create(CustomId.of("cp", "reviv", c.id()))
-                    .addOption("Revivable: Hit", "hit").addOption("Revivable: Don't hit", "skip")
-                    .setDefaultValues(k.allowRevivable() ? "hit" : "skip").build()));
+            rows.add(ActionRow.of(com.familyx.mercbot.discord.ConditionMenus.who(CustomId.of("cp", "status", c.id()), k)));
+            rows.add(ActionRow.of(com.familyx.mercbot.discord.ConditionMenus.revivable(CustomId.of("cp", "reviv", c.id()), k, false)));
             if (c.attack() == Attack.HOSPITALIZE) {
-                rows.add(ActionRow.of(StringSelectMenu.create(CustomId.of("cp", "early", c.id()))
-                        .addOption("Early discharge: Hit", "hit").addOption("Early discharge: Skip", "skip")
-                        .setDefaultValues(k.allowEarlyDischarge() ? "hit" : "skip").build()));
+                rows.add(ActionRow.of(com.familyx.mercbot.discord.ConditionMenus.early(CustomId.of("cp", "early", c.id()), k)));
             }
+            rows.add(ActionRow.of(com.familyx.mercbot.discord.ConditionMenus.abroad(CustomId.of("cp", "abroad", c.id()), k)));
         }
         List<Button> buttons = new ArrayList<>();
         if (!c.mercMe() && k.status() == Status.AWAY) {
@@ -427,7 +407,6 @@ public class ControlPanelHandler implements InteractionHandler {
         buttons.add(c.mode() == Mode.HITS
                 ? Button.secondary(CustomId.of("cp", "hits", c.id()), "Change hits").withEmoji(Emoji.fromUnicode("🔢"))
                 : Button.secondary(CustomId.of("cp", "end", c.id()), "Change end time").withEmoji(Emoji.fromUnicode("🕒")));
-        buttons.add(Button.secondary(CustomId.of("cp", "notes", c.id()), "Notes").withEmoji(Emoji.fromUnicode("📝")));
         buttons.add(Button.primary(CustomId.of("cp", "close", c.id()), "Done").withEmoji(Emoji.fromUnicode("✅")));
         rows.add(ActionRow.of(buttons));
         return new Screen(eb.build(), rows);
@@ -435,7 +414,7 @@ public class ControlPanelHandler implements InteractionHandler {
 
     private Modal startModal(Contract c) {
         return Modal.create(CustomId.of("cp", "startsave", c.id()), "Change start time")
-                .addComponents(Label.of("Start (TCT) · e.g. 2026-12-10 14:30, or now", TextInput.create("start",
+                .addComponents(Label.of("Start (TCT) · e.g. 12/12/2026 14:30, or now", TextInput.create("start",
                         TextInputStyle.SHORT).setRequired(true).setMaxLength(16)
                         .setValue(c.startsAt() == null ? null : INPUT.format(c.startsAt().atOffset(ZoneOffset.UTC)))
                         .build()))
@@ -455,7 +434,7 @@ public class ControlPanelHandler implements InteractionHandler {
             try {
                 start = LocalDateTime.parse(text, INPUT).toInstant(ZoneOffset.UTC);
             } catch (DateTimeParseException e) {
-                return "❌ Times should look like 2026-11-08 18:00 (TCT), or now.";
+                return "❌ Times should look like 12/12/2026 18:00 (TCT), or now.";
             }
             if (start.isBefore(now.minusSeconds(60))) {
                 return "❌ The start has to be now or in the future.";
@@ -467,7 +446,7 @@ public class ControlPanelHandler implements InteractionHandler {
         Instant was = c.startsAt();
         contracts.updateStart(c.id(), start);
         String when = start.equals(now) ? "now" : SHOW.format(start) + " TCT";
-        cards.post(Layout.CH_INBOX, "START_MOVED", new EmbedBuilder().setColor(Panels.PRIVATE)
+        threads.note(c, "START_MOVED", new EmbedBuilder().setColor(Panels.PRIVATE)
                 .setAuthor("CONTRACT " + c.ref())
                 .setDescription("🕒 Start moved to " + when + " (was " + SHOW.format(was) + " TCT) by the requester.")
                 .build(), java.time.Duration.ofDays(1));
@@ -477,24 +456,81 @@ public class ControlPanelHandler implements InteractionHandler {
         return "🕒 **" + c.ref() + "** now starts " + when + ".";
     }
 
+    // ------------------------------------------------------------------ choose members (same as the request's 2a/2b)
+
+    private static final com.familyx.mercbot.request.Choices.TargetMode WAR = com.familyx.mercbot.request.Choices.TargetMode.WAR_SWITCH;
+    private static final com.familyx.mercbot.request.Choices.TargetMode ALL = com.familyx.mercbot.request.Choices.TargetMode.ALL;
+    private static final com.familyx.mercbot.request.Choices.TargetMode PICKED = com.familyx.mercbot.request.Choices.TargetMode.PICKED;
+
+    /** The war start a Protect Faction contract can switch at: the requester's own faction's war, still to come. */
+    private Instant warStartFor(Contract c) {
+        Long own = requesters.requester(c.requesterId()).map(RequestRepositories.Requester::factionId).orElse(null);
+        if (own == null || c.targetFactionId() == null || !own.equals(c.targetFactionId())) {
+            return null;
+        }
+        return lookups.war(own).map(com.familyx.mercbot.request.Scenarios.War::start)
+                .filter(t -> t.isAfter(Instant.now())).orElse(null);
+    }
+
+    private com.familyx.mercbot.request.Choices.TargetMode modeFor(Contract c, long user, Instant warStart) {
+        var mode = modes.get(pickKey(c, user));
+        if (mode == null) {
+            mode = c.allMembersAt() != null ? WAR : c.allMembers() ? ALL : PICKED;
+        }
+        return mode == WAR && warStart == null ? PICKED : mode;
+    }
+
+    private static String modeLabel(com.familyx.mercbot.request.Choices.TargetMode m) {
+        return switch (m) {
+            case WAR_SWITCH -> "Selected Members Pre-War, All Members After Start";
+            case ALL -> "All Members";
+            case PICKED -> "Selected Only";
+        };
+    }
+
+    /** Who to target: a single dropdown, then Save (All Members) or Next: pick members. */
+    private Screen memberModeScreen(Contract c, long user, String notice) {
+        Instant warStart = warStartFor(c);
+        var mode = modeFor(c, user, warStart);
+        StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "mmode", c.id()));
+        if (warStart != null) {
+            menu.addOption(modeLabel(WAR), WAR.name(), "Only who you pick until the war starts, then every member",
+                    Emoji.fromUnicode("⚔️"));
+        }
+        menu.addOption(modeLabel(ALL), ALL.name(), "Every member, the whole time", Emoji.fromUnicode("👥"));
+        menu.addOption(modeLabel(PICKED), PICKED.name(), "Only who you pick, the whole time", Emoji.fromUnicode("☑️"));
+        menu.setDefaultValues(mode.name());
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CHOOSE MEMBERS · " + c.ref())
+                .setTitle("👥  Who should the mercs hit?")
+                .setDescription((notice == null ? "" : notice + "\n\n")
+                        + (warStart == null ? "" : "Your war starts **" + SHOW.format(warStart) + " TCT**.\n")
+                        + "Now: **" + modeLabel(c.allMembersAt() != null ? WAR : c.allMembers() ? ALL : PICKED)
+                        + "**. Price and discount stay the same." + Panels.GAP);
+        Button next = mode == ALL
+                ? Button.success(CustomId.of("cp", "msave", c.id()), "Save").withEmoji(Emoji.fromUnicode("✅"))
+                : Button.success(CustomId.of("cp", "mnext", c.id()), "Next: pick members").withEmoji(Emoji.fromUnicode("➡️"));
+        return Screen.of(eb.build(), ActionRow.of(menu.build()),
+                ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close").withEmoji(Emoji.fromUnicode("✖️")),
+                        next));
+    }
+
+    /** Pick members: up to four A–Z lists of 25, current targets ticked. */
     private Screen membersScreen(Contract c, long user, String notice) {
         List<TargetRepository.Member> all = targets.members(c.id());
         java.util.Set<Long> chosen = picks.getOrDefault(pickKey(c, user), chosenNow(c));
-        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE)
-                .setAuthor("CHOOSE MEMBERS · " + c.ref() + " · " + all.size() + " MEMBERS")
-                .setTitle("👥  Who stays a target?")
+        Instant warStart = warStartFor(c);
+        var mode = modeFor(c, user, warStart);
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CHOOSE MEMBERS · " + c.ref())
+                .setTitle("☑️  Pick members · " + faction(c))
                 .setDescription((notice == null ? "" : notice + "\n\n")
-                        + "Tick who stays a target. Everyone else comes off the boards. Price and discount stay the same."
-                        + "\n-# " + chosen.size() + " ticked · "
-                        + (c.allMembers() ? "now: every member (new joiners added)" : "now: chosen members only") + Panels.GAP);
+                        + (mode == WAR ? "Tick who to hit before the war. From " + SHOW.format(warStart)
+                        + " TCT every member is a target." : "Tick who to hit.") + Panels.GAP)
+                .addField("Picked", "**" + chosen.size() + "** of " + all.size(), false);
         List<ActionRow> rows = new ArrayList<>();
-        if (all.size() > LIST_SIZE * MAX_LISTS) {
-            eb.addField("​", "-# Only the first " + LIST_SIZE * MAX_LISTS + " are listed; paste IDs for the rest.", false);
-        }
         for (int i = 0; i < MAX_LISTS && i * LIST_SIZE < all.size(); i++) {
             List<TargetRepository.Member> chunk = all.subList(i * LIST_SIZE, Math.min(all.size(), (i + 1) * LIST_SIZE));
             StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "mpick", c.id(), i))
-                    .setPlaceholder("Members " + (i * LIST_SIZE + 1) + "–" + (i * LIST_SIZE + chunk.size()))
+                    .setPlaceholder(letters(chunk) + " (" + chunk.size() + ")")
                     .setRequiredRange(0, chunk.size());
             List<String> ticked = new ArrayList<>();
             for (TargetRepository.Member m : chunk) {
@@ -507,15 +543,58 @@ public class ControlPanelHandler implements InteractionHandler {
             menu.setDefaultValues(ticked);
             rows.add(ActionRow.of(menu.build()));
         }
-        List<Button> buttons = new ArrayList<>();
-        buttons.add(Button.secondary(CustomId.of("cp", "mpaste", c.id()), "Paste IDs…").withEmoji(Emoji.fromUnicode("📋")));
-        buttons.add(Button.success(CustomId.of("cp", "msave", c.id()), "Save").withEmoji(Emoji.fromUnicode("✅")));
-        if (!c.allMembers()) {
-            buttons.add(Button.secondary(CustomId.of("cp", "mall", c.id()), "All members again")
-                    .withEmoji(Emoji.fromUnicode("↩️")));
-        }
-        rows.add(ActionRow.of(buttons));
+        Button save = Button.success(CustomId.of("cp", "msave", c.id()), "Save").withEmoji(Emoji.fromUnicode("✅"));
+        rows.add(ActionRow.of(Button.secondary(CustomId.of("cp", "mback", c.id()), "Back").withEmoji(Emoji.fromUnicode("⬅️")),
+                chosen.isEmpty() ? save.asDisabled() : save));
         return new Screen(eb.build(), rows);
+    }
+
+    private static String letters(List<TargetRepository.Member> chunk) {
+        String first = letter(chunk.getFirst().name());
+        String last = letter(chunk.getLast().name());
+        return first.equals(last) ? first : first + "–" + last;
+    }
+
+    private static String letter(String name) {
+        return name != null && !name.isEmpty() && Character.isLetter(name.charAt(0))
+                ? name.substring(0, 1).toUpperCase() : "#";
+    }
+
+    private void saveMembers(ButtonInteractionEvent event, Contract c) {
+        long user = event.getUser().getIdLong();
+        String key = pickKey(c, user);
+        Instant warStart = warStartFor(c);
+        var mode = modeFor(c, user, warStart);
+        int before = targets.members(c.id()).stream().filter(TargetRepository.Member::chosen).toList().size();
+        String was = c.allMembers() ? "all " + before : before + " chosen";
+        if (mode == ALL) {
+            targets.allMembersAgain(c.id());
+            contracts.clearAllMembersAt(c.id());
+            picks.remove(key);
+            modes.remove(key);
+            memberNote(c, user, "now targets every member of " + faction(c));
+            changed(c.id());
+            closing(event, "👥 **" + c.ref() + "** targets every member of " + faction(c) + ".");
+            return;
+        }
+        java.util.Set<Long> chosen = picks.getOrDefault(key, chosenNow(c));
+        if (chosen.isEmpty()) {
+            membersScreen(c, user, "❌ Pick at least one member.").show(event);
+            return;
+        }
+        targets.chooseMembers(c.id(), chosen);
+        if (mode == WAR) {
+            contracts.setAllMembersAt(c.id(), warStart);
+        } else {
+            contracts.clearAllMembersAt(c.id());
+        }
+        picks.remove(key);
+        modes.remove(key);
+        String what = chosen.size() + " picked member" + (chosen.size() == 1 ? "" : "s") + " of " + faction(c)
+                + (mode == WAR ? ", then every member from " + SHOW.format(warStart) + " TCT" : "");
+        memberNote(c, user, "now targets " + what + " (was " + was + ")");
+        changed(c.id());
+        closing(event, "👥 **" + c.ref() + "** now targets " + what + ".\n-# Price and discount unchanged.");
     }
 
     private java.util.Set<Long> chosenNow(Contract c) {
@@ -533,7 +612,7 @@ public class ControlPanelHandler implements InteractionHandler {
     }
 
     private void memberNote(Contract c, long by, String what) {
-        cards.post(Layout.CH_INBOX, "MEMBERS_CHOSEN", new EmbedBuilder().setColor(Panels.PRIVATE)
+        threads.note(c, "MEMBERS_CHOSEN", new EmbedBuilder().setColor(Panels.PRIVATE)
                 .setAuthor("CONTRACT " + c.ref())
                 .setDescription("👥 " + c.ref() + " " + what + ", by the requester.").build(), java.time.Duration.ofDays(1));
         audit.log(by, "CONTRACT_MEMBERS", "contract:" + c.id(), null, null, "**" + c.ref() + "** " + what);
@@ -607,8 +686,11 @@ public class ControlPanelHandler implements InteractionHandler {
         if (api == null || c.approvalMessageId() == null) {
             return;
         }
-        layout.get(Layout.CH_INBOX).map(id -> api.getTextChannelById(id)).ifPresent(ch ->
-                ch.deleteMessageById(c.approvalMessageId().longValue()).queue(null, ignored -> { }));
+        // Approval cards are in #merc-management; older ones may still be in #merc-inbox.
+        for (String key : java.util.List.of(Layout.CH_LEADERS, Layout.CH_INBOX)) {
+            layout.get(key).map(id -> api.getTextChannelById(id)).ifPresent(ch ->
+                    ch.deleteMessageById(c.approvalMessageId().longValue()).queue(null, ignored -> { }));
+        }
     }
 
     private static void closing(GenericComponentInteractionCreateEvent event, String text) {
@@ -626,7 +708,6 @@ public class ControlPanelHandler implements InteractionHandler {
             case "endsave" -> "end";
             case "hitsave" -> "hits";
             case "startsave" -> "start";
-            case "mpastesave" -> "ids";
             default -> "notes";
         };
     }

@@ -87,7 +87,7 @@ public class RequestDefaultsHandler implements InteractionHandler {
                 Key k = Key.valueOf(id.arg(0));
                 Integer h = settings.requestDefaults(k).lengthHours();
                 event.replyModal(Modal.create(CustomId.of("reqdef", "lensave", k.name(), fresh()), "Scenario " + shortName(k) + " · length")
-                        .addComponents(Label.of("Hours from the start (blank for no end)", TextInput.create("v", TextInputStyle.SHORT)
+                        .addComponents(Label.of("Hours from the request (blank for no end)", TextInput.create("v", TextInputStyle.SHORT)
                                 .setRequired(false).setMaxLength(4).setValue(h == null ? null : Integer.toString(h)).build()))
                         .build()).queue();
             }
@@ -122,7 +122,8 @@ public class RequestDefaultsHandler implements InteractionHandler {
             case "status" -> e.withStatus(Status.valueOf(v), e.awayMinutes());
             case "re" -> {
                 String[] p = v.split("\\.");
-                yield e.withRevivableEarly(Boolean.parseBoolean(p[0]), Early.valueOf(p[1]));
+                Entry x = e.withRevivableEarly(Boolean.parseBoolean(p[0]), Early.valueOf(p[1]));
+                yield p.length > 2 ? x.withOverseas(Boolean.parseBoolean(p[2])) : x;
             }
             default -> e;
         };
@@ -198,7 +199,7 @@ public class RequestDefaultsHandler implements InteractionHandler {
         Entry e = settings.requestDefaults(k);
         boolean mercMe = k == Key.F;
         String body = (notice == null ? "" : notice + "\n\n") + k.about + "\n\n" + summary(k, e)
-                + (mercMe ? "\n-# Tier, attack type and hits are fixed for Merc me." : "") + Panels.GAP;
+                + (mercMe ? "\n-# Tier, attack type and hits are fixed for Hit me." : "") + Panels.GAP;
 
         StringSelectMenu.Builder tier = StringSelectMenu.create(CustomId.of("reqdef", "tier", k.name()))
                 .setPlaceholder("Tier…");
@@ -227,14 +228,16 @@ public class RequestDefaultsHandler implements InteractionHandler {
         status.setDefaultValues(e.status().name());
 
         StringSelectMenu.Builder re = StringSelectMenu.create(CustomId.of("reqdef", "re", k.name()))
-                .setPlaceholder("Revivable and early discharge…");
+                .setPlaceholder("Revivable, early discharge and abroad…");
         for (boolean r : new boolean[] {false, true}) {
             for (Early x : Early.values()) {
-                re.addOption("Revivable: " + (r ? "Hit" : "Don't hit") + " · Early discharge: " + earlyLabel(x),
-                        r + "." + x.name(), null, Emoji.fromUnicode("♻️"));
+                for (boolean o : new boolean[] {false, true}) {
+                    re.addOption("Revivable: " + (r ? "Hit" : "Skip") + " · Early: " + earlyLabel(x) + " · Abroad: "
+                            + (o ? "Hit" : "Skip"), r + "." + x.name() + "." + o, null, Emoji.fromUnicode("♻️"));
+                }
             }
         }
-        re.setDefaultValues(e.revivable() + "." + e.early().name());
+        re.setDefaultValues(e.revivable() + "." + e.early().name() + "." + e.overseas());
 
         Button mins = Button.secondary(CustomId.of("reqdef", "mins", k.name()), "Change idle mins")
                 .withEmoji(Emoji.fromUnicode("⏳"));
@@ -291,14 +294,15 @@ public class RequestDefaultsHandler implements InteractionHandler {
         return tier + " · " + e.attack().label + " · " + amount + " · "
                 + new Conditions(e.status(), e.awayMinutes(), e.revivable(), false).statusLabel()
                 + " · Revivable: " + (e.revivable() ? "Hit" : "Don't hit")
-                + " · Early discharge: " + earlyLabel(e.early());
+                + " · Early discharge: " + earlyLabel(e.early())
+                + " · Abroad: " + (e.overseas() ? "Hit" : "Don't hit");
     }
 
     private static String when(Key k, Entry e) {
-        String len = e.lengthHours() == null ? ", no end" : " + " + e.lengthHours() + "h";
+        String len = e.lengthHours() == null ? ", no end" : ", ends " + e.lengthHours() + "h from now";
         return switch (k) {
-            case A -> "war start (or now)" + len;
-            case G_DEF -> "their war start (or now)" + len;
+            case A -> "1h before war start (or now)" + len;
+            case G_DEF -> "1h before their war start (or now)" + len;
             case E, C, F -> "now" + len;
             case B -> "now until war start";
             case G_OFF -> "now until their war start";

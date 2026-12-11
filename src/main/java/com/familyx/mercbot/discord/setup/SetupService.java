@@ -72,6 +72,8 @@ public class SetupService {
     private final BotProperties props;
     private final PanelHashes hashes;
     private final com.familyx.mercbot.board.BoardService boards;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.request.ContractRepository contracts;
 
     private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.discord.GuidePoster> guides;
 
@@ -135,6 +137,29 @@ public class SetupService {
                 new Override(leaders, chat, none()),
                 new Override(bot, READ, none())));
 
+        // Contract chat: one private thread per contract with its requester and the Merc Managers.
+        // Requesters must see the channel to see their thread, but can only post in their own threads;
+        // Merc Managers can see every thread.
+        Role requesterRole = props.verifiedRoleId() == 0 ? null : guild.getRoleById(props.verifiedRoleId());
+        EnumSet<Permission> inThreads = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY,
+                Permission.MESSAGE_SEND_IN_THREADS, Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_ATTACH_FILES,
+                Permission.MESSAGE_ADD_REACTION);
+        EnumSet<Permission> managerThreads = EnumSet.copyOf(inThreads);
+        managerThreads.add(Permission.MANAGE_THREADS);
+        EnumSet<Permission> botThreads = EnumSet.copyOf(BOT);
+        botThreads.addAll(EnumSet.of(Permission.MESSAGE_SEND_IN_THREADS, Permission.CREATE_PRIVATE_THREADS,
+                Permission.MANAGE_THREADS));
+        List<Override> contractChat = new ArrayList<>();
+        if (requesterRole == null) {
+            contractChat.add(new Override(everyone, inThreads, NO_POSTING));
+        } else {
+            contractChat.add(new Override(everyone, none(), EnumSet.of(Permission.VIEW_CHANNEL)));
+            contractChat.add(new Override(requesterRole, inThreads, NO_POSTING));
+        }
+        contractChat.add(new Override(leaders, managerThreads, NO_POSTING));
+        contractChat.add(new Override(bot, botThreads, none()));
+        ensureChannel(guild, Layout.CH_CONTRACT_CHAT, "merc-contract-chat", service, report, contractChat);
+
         // ---- leader channels
         TextChannel leaderChannel = ensureChannel(guild, Layout.CH_LEADERS, "merc-management", leaderCat, report,
                 leaderPanelOverrides(guild, everyone, leaders, bot));
@@ -142,7 +167,7 @@ public class SetupService {
                 new Override(everyone, none(), EnumSet.of(Permission.VIEW_CHANNEL)),
                 new Override(leaders, READ, NO_POSTING),
                 new Override(bot, BOT, none()));
-        ensureChannel(guild, Layout.CH_INBOX, "merc-inbox", leaderCat, report, leadersReadOnly);
+        retireInbox(guild, report);
         ensureChannel(guild, Layout.CH_AUDIT, "merc-audit", leaderCat, report, leadersReadOnly);
         TextChannel payouts = ensureChannel(guild, Layout.CH_PAYOUTS, "merc-payouts", leaderCat, report,
                 payoutOverrides(guild, everyone, leaders, bot));
@@ -358,6 +383,27 @@ public class SetupService {
                 : create(guild, name, category, overrides, report);
         layout.put(key, channel.getIdLong());
         return channel;
+    }
+
+    /**
+     * #merc-inbox was replaced by contract chat threads. It's deleted once no request is waiting for
+     * approval (older approval cards may still be there; they also show in Leader panel → Contracts).
+     */
+    private void retireInbox(Guild guild, Report report) {
+        Optional<TextChannel> inbox = layout.get(Layout.CH_INBOX).map(guild::getTextChannelById);
+        if (inbox.isEmpty()) {
+            layout.remove(Layout.CH_INBOX);
+            return;
+        }
+        int waiting = contracts.countStatus("PENDING_APPROVAL");
+        if (waiting > 0) {
+            report.problems().add("#merc-inbox is kept until the " + waiting + " request" + (waiting == 1 ? "" : "s")
+                    + " waiting for approval are handled (Leader panel → Contracts). Run setup again after.");
+            return;
+        }
+        inbox.get().delete().complete();
+        layout.remove(Layout.CH_INBOX);
+        report.repaired().add("#merc-inbox removed (contract chat threads replace it)");
     }
 
     private TextChannel ensureTierChannel(Guild guild, Tier tier, Category category, Report report,

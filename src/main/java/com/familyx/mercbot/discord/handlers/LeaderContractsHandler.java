@@ -243,7 +243,7 @@ public class LeaderContractsHandler implements InteractionHandler {
                 .setTitle("📋  Contracts").setDescription(body + Panels.GAP).build(), rows.toArray(new ActionRow[0]));
     }
 
-    /** The contract view, for other leader screens that return to it (phase 5a: inbox replies). */
+    /** The contract view, for other leader screens that return to it. */
     public Screen screen(Contract c, String notice) {
         return contract(c, notice);
     }
@@ -263,15 +263,11 @@ public class LeaderContractsHandler implements InteractionHandler {
         }
         List<ActionRow> rows = new ArrayList<>();
         Button back = Button.primary(CustomId.of("lcon", "list", "LIVE"), "All contracts").withEmoji(Emoji.fromUnicode("⬅️"));
-        Button reply = Button.secondary(CustomId.of("inbox", "reply", c.id()), "Reply").withEmoji(Emoji.fromUnicode("↩️"));
         switch (c.status()) {
-            case "PENDING_APPROVAL" -> rows.add(talk == null ? ActionRow.of(
+            case "PENDING_APPROVAL" -> rows.add(ActionRow.of(
                     Button.success(CustomId.of("lcon", "approve", c.id()), "Approve").withEmoji(Emoji.fromUnicode("✅")),
                     Button.danger(CustomId.of("lcon", "reject", c.id()), "Reject…").withEmoji(Emoji.fromUnicode("✖️")),
-                    back) : ActionRow.of(
-                    Button.success(CustomId.of("lcon", "approve", c.id()), "Approve").withEmoji(Emoji.fromUnicode("✅")),
-                    Button.danger(CustomId.of("lcon", "reject", c.id()), "Reject…").withEmoji(Emoji.fromUnicode("✖️")),
-                    reply, back));
+                    back));
             case "ACTIVE", "PAUSED" -> {
                 StringSelectMenu.Builder prio = StringSelectMenu.create(CustomId.of("lcon", "prio", c.id()));
                 for (int p = 0; p < PRIORITY.length; p++) {
@@ -291,11 +287,8 @@ public class LeaderContractsHandler implements InteractionHandler {
                         Button.secondary(CustomId.of("lcon", "end", c.id()), "End now").withEmoji(Emoji.fromUnicode("⏹️")),
                         hits ? cancel.asDisabled() : cancel,
                         back));
-                if (talk != null) {
-                    rows.add(ActionRow.of(reply));
-                }
             }
-            default -> rows.add(talk == null ? ActionRow.of(back) : ActionRow.of(reply, back));
+            default -> rows.add(ActionRow.of(back));
         }
         return Screen.of(embed, rows.toArray(new ActionRow[0]));
     }
@@ -387,8 +380,11 @@ public class LeaderContractsHandler implements InteractionHandler {
         if (api == null || c.approvalMessageId() == null) {
             return;
         }
-        layout.get(Layout.CH_INBOX).map(api::getTextChannelById).ifPresent(ch ->
-                ch.deleteMessageById(c.approvalMessageId().longValue()).queue(null, ignored -> { }));
+        // Approval cards are in #merc-management; older ones may still be in #merc-inbox.
+        for (String key : java.util.List.of(Layout.CH_LEADERS, Layout.CH_INBOX)) {
+            layout.get(key).map(api::getTextChannelById).ifPresent(ch ->
+                    ch.deleteMessageById(c.approvalMessageId().longValue()).queue(null, ignored -> { }));
+        }
     }
 
     private static String trim(String s, int max) {

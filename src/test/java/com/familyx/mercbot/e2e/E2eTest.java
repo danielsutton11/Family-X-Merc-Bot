@@ -69,6 +69,7 @@ public abstract class E2eTest {
 
     @Autowired protected JdbcClient jdbc;
     @Autowired protected FakeTorn torn;
+    @Autowired protected com.familyx.mercbot.request.TornLookups lookups;
     @Autowired protected RecordingDms dms;
     @Autowired protected KeyCipher cipher;
     @Autowired protected TornKeyPool keyPool;
@@ -133,6 +134,7 @@ public abstract class E2eTest {
         keyPool.invalidate();
         forget(watcher, "lastFetch");
         forget(requests, "identities");
+        forget(lookups, "wars"); // ranked wars are set per test
         forget(boards, "history");
         forget(boards, "lastVerdict");
         forget(boards, "announcedEarly");

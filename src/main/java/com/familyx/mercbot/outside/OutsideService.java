@@ -12,7 +12,6 @@ import com.familyx.mercbot.discord.Layout;
 import com.familyx.mercbot.discord.Panels;
 import com.familyx.mercbot.faction.FamilyFactionRepository;
 import com.familyx.mercbot.faction.FamilyFactionRepository.FamilyFaction;
-import com.familyx.mercbot.inbox.InboxService;
 import com.familyx.mercbot.merc.MercRepository;
 import com.familyx.mercbot.merc.MercRepository.Merc;
 import com.familyx.mercbot.outside.HospitalCause.Cause;
@@ -95,6 +94,8 @@ public class OutsideService {
     private final BotSettings settings;
     private final Layout layout;
     private final ObjectProvider<JDA> jda;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ObjectProvider<com.familyx.mercbot.contract.ContractThreads> threads;
 
     public OutsideService(OutsideRepository repo, ContractRepository contracts, TierRepository tiers,
                           RequestRepositories requesters, FamilyFactionRepository factions, MercRepository mercs,
@@ -331,9 +332,9 @@ public class OutsideService {
                 com.familyx.mercbot.discord.Dms.Clean.when("DEFENSIVE_PAUSE", "contract:" + c.id()), new EmbedBuilder()
                 .setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref()).setTitle("⏸️  Paused by a leader")
                 .setDescription("Another group seems to be putting your targets in hospital to protect them, so our "
-                        + "hits wouldn't land. Your contract is paused; hits so far are still billed. Message leaders "
-                        + "if you'd like to talk it through.")
-                .build(), ActionRow.of(InboxService.messageButton(c.id()))));
+                        + "hits wouldn't land. Your contract is paused; hits so far are still billed. Use the "
+                        + "contract's chat if you'd like to talk it through.")
+                .build(), threads.getObject().chatRows(c.id())));
         panels.refresh(c.id());
         Thread.ofVirtual().start(() -> boards.getObject().refresh());
         TextChannel ch = leaders();

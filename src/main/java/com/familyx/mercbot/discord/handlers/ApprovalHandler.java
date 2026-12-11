@@ -37,10 +37,13 @@ public class ApprovalHandler implements InteractionHandler {
     private final AuditService audit;
     private final com.familyx.mercbot.contract.ControlPanelService panels;
     private final com.familyx.mercbot.contract.ContractClock clock;
+    private final com.familyx.mercbot.contract.ContractThreads threads;
 
     public ApprovalHandler(ContractRepository contracts, RequestRepositories requesters, Dms dms, AuditService audit,
                            com.familyx.mercbot.contract.ControlPanelService panels,
-                           com.familyx.mercbot.contract.ContractClock clock) {
+                           com.familyx.mercbot.contract.ContractClock clock,
+                           com.familyx.mercbot.contract.ContractThreads threads) {
+        this.threads = threads;
         this.panels = panels;
         this.clock = clock;
         this.contracts = contracts;
@@ -101,6 +104,7 @@ public class ApprovalHandler implements InteractionHandler {
         }
         panels.refresh(c.id());
         if (approve) {
+            threads.openSoon(c.id());
             Thread.ofVirtual().start(clock::run);
         }
         audit.log(leader, approve ? "CONTRACT_APPROVED" : "CONTRACT_REJECTED", "contract:" + c.id(), null,
@@ -110,7 +114,8 @@ public class ApprovalHandler implements InteractionHandler {
                 ? com.familyx.mercbot.discord.Dms.Clean.after("APPROVED", java.time.Duration.ofHours(1)) : com.familyx.mercbot.discord.Dms.Clean.after("REJECTED", java.time.Duration.ofDays(7)), approve
                 ? new EmbedBuilder().setColor(Panels.GOOD).setAuthor("CONTRACT " + c.ref())
                 .setTitle("✅  Your contract is approved and live")
-                .setDescription("Updates on your contract will arrive here.").build()
+                .setDescription("Updates on your contract will arrive here. To talk to the Merc Managers, use the "
+                        + "contract's chat thread in the server (you've been added to it).").build()
                 : new EmbedBuilder().setColor(Panels.BAD).setAuthor("CONTRACT " + c.ref())
                 .setTitle("✖️  Your request wasn't approved")
                 .setDescription(reason + "\n-# Nothing has been billed.").build()));

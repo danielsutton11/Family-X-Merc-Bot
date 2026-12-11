@@ -178,15 +178,16 @@ class UnitTests {
         Scenarios.War active = new Scenarios.War(42, "Enemy", now.minus(Duration.ofHours(1)), null);
         var hosp = Choices.Attack.HOSPITALIZE;
 
-        // A: own faction at war; starts at the war, 24h, idle 30+, don't hit revivable
+        // A: own faction at war; starts 1h before the war, ends 48h from now, idle 30+, don't hit revivable
         var a = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE, false, 1L, scheduled,
                 null, hosp, null), now);
         assertEquals(Scenarios.Scenario.A, a.scenario());
         assertEquals(Choices.Status.AWAY, a.conditions().status());
         assertEquals(30, a.conditions().awayMinutes());
         assertEquals(false, a.conditions().allowRevivable());
-        assertEquals(scheduled.start(), a.start());
-        assertEquals(scheduled.start().plus(Duration.ofHours(24)), a.end());
+        assertEquals(scheduled.start().minus(Duration.ofHours(1)), a.start());
+        assertEquals(now.plus(Duration.ofHours(48)), a.end());
+        assertEquals(false, a.conditions().allowOverseas());
 
         // D: own faction, no war
         assertEquals(Scenarios.Scenario.D, Scenarios.pick(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE,
@@ -197,6 +198,7 @@ class UnitTests {
                 null, Choices.Attack.MUG, null), now);
         assertEquals(Scenarios.Scenario.B, b.scenario());
         assertEquals(Choices.Status.ONLINE, b.conditions().status());
+        assertEquals(scheduled.start().minus(Duration.ofHours(1)), b.start());
         assertEquals(scheduled.start(), b.end());
         assertEquals(false, b.conditions().allowEarlyDischarge());
 
@@ -205,6 +207,7 @@ class UnitTests {
                 null, hosp, null), now);
         assertEquals(Scenarios.Scenario.WAR_ACTIVE, w.scenario());
         assertNull(w.conditions());
+        assertEquals(now.plus(Duration.ofHours(48)), w.end());
 
         // C: personal against players
         assertEquals(Scenarios.Scenario.C, Scenarios.pick(new Scenarios.Situation(Choices.ForTarget.PERSONAL_PLAYERS,
@@ -213,7 +216,7 @@ class UnitTests {
         var e = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.PERSONAL_FACTION, false, 99L, null, null,
                 hosp, null), now);
         assertEquals(Scenarios.Scenario.E, e.scenario());
-        assertNull(e.end());
+        assertEquals(now.plus(Duration.ofHours(48)), e.end());
         assertEquals(false, e.conditions().allowEarlyDischarge());
         // G: another faction at war, offensive: online until their war start
         Scenarios.War theirs = new Scenarios.War(5, "X", now.plus(Duration.ofHours(3)), null);
@@ -222,9 +225,76 @@ class UnitTests {
         assertEquals(Scenarios.Scenario.G, g.scenario());
         assertEquals(Choices.Status.ONLINE, g.conditions().status());
         assertEquals(theirs.start(), g.end());
+        // G defensive: starts 1h before their war
+        var gd = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_OTHER, false, 99L, null, theirs,
+                hosp, Choices.Posture.DEFENSIVE), now);
+        assertEquals(theirs.start().minus(Duration.ofHours(1)), gd.start());
+        assertEquals(now.plus(Duration.ofHours(48)), gd.end());
         // F: merc me
         assertEquals(Scenarios.Scenario.F, Scenarios.pick(new Scenarios.Situation(null, true, null, null, null, hosp,
                 null), now));
+    }
+
+    @Test
+    void warContractsStartAnHourBeforeAndEndAfterTheStartWhenTheWarIsFarAway() {
+        Instant now = Instant.parse("2026-11-06T20:00:00Z");
+        var hosp = Choices.Attack.HOSPITALIZE;
+        // War in 30 minutes: start now (an hour before has passed)
+        Scenarios.War soon = new Scenarios.War(42, "Enemy", now.plus(Duration.ofMinutes(30)), null);
+        var a = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE, false, 1L, soon, null, hosp,
+                null), now);
+        assertEquals(now, a.start());
+        // War in 3 days: now + 48h would be before the start, so the end is start + 48h
+        Scenarios.War far = new Scenarios.War(42, "Enemy", now.plus(Duration.ofDays(3)), null);
+        var f = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE, false, 1L, far, null, hosp,
+                null), now);
+        assertEquals(far.start().minus(Duration.ofHours(1)), f.start());
+        assertEquals(f.start().plus(Duration.ofHours(48)), f.end());
+    }
+
+    @Test
+    void warSwitchIsOnlyForProtectFactionWithAWarToCome() {
+        Instant now = Instant.parse("2026-11-06T20:00:00Z");
+        Scenarios.War mine = new Scenarios.War(42, "Enemy", now.plus(Duration.ofHours(5)), null);
+        Scenarios.War running = new Scenarios.War(42, "Enemy", now.minus(Duration.ofHours(2)), null);
+        assertEquals(mine.start(), Scenarios.warSwitchAt(Choices.Kind.OWN_FACTION, mine, now));
+        assertNull(Scenarios.warSwitchAt(Choices.Kind.OWN_FACTION, null, now));
+        assertNull(Scenarios.warSwitchAt(Choices.Kind.OWN_FACTION, running, now));
+        // Attack Faction never offers it
+        assertNull(Scenarios.warSwitchAt(Choices.Kind.FACTION, mine, now));
+        assertNull(Scenarios.warSwitchAt(Choices.Kind.PLAYERS, mine, now));
+    }
+
+    @Test
+    void theSituationFixesTheAttackTypeWhereItCan() {
+        var hosp = Choices.Attack.HOSPITALIZE;
+        var mug = Choices.Attack.MUG;
+        assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.A, true, null)); // Protect Faction
+        assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.D, true, null));
+        assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.F, false, null)); // Hit Me
+        assertEquals(mug, Scenarios.fixedAttack(Scenarios.Scenario.B, false, null)); // your war enemy before the war
+        assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.G, false, Choices.Posture.DEFENSIVE));
+        assertEquals(mug, Scenarios.fixedAttack(Scenarios.Scenario.G, false, Choices.Posture.OFFENSIVE));
+        // The requester chooses: another faction with no war, players, the enemy once the war's on
+        assertNull(Scenarios.fixedAttack(Scenarios.Scenario.E, false, null));
+        assertNull(Scenarios.fixedAttack(Scenarios.Scenario.C, false, null));
+        assertNull(Scenarios.fixedAttack(Scenarios.Scenario.A, false, null)); // faction request against players
+        assertNull(Scenarios.fixedAttack(Scenarios.Scenario.WAR_ACTIVE, false, null));
+    }
+
+    @Test
+    void playersAbroadShowOnlyWhenTheContractAllowsIt() {
+        Instant now = Instant.parse("2026-11-08T12:00:00Z");
+        var stay = new com.familyx.mercbot.request.Conditions(Choices.Status.ANY, 30, true, true, false);
+        var fly = stay.withOverseas(true);
+        assertEquals(BoardRules.Verdict.HIDDEN_TRAVELLING, BoardRules.verdict(target("Abroad", false, "Online", 0, stay, now), now));
+        assertEquals(BoardRules.Verdict.SHOW, BoardRules.verdict(target("Abroad", false, "Online", 0, fly, now), now));
+        assertEquals(BoardRules.Verdict.HIDDEN_TRAVELLING, BoardRules.verdict(target("Traveling", false, "Online", 0, stay, now), now));
+        // In the air nobody can be attacked: not yet, like hospital
+        assertEquals(BoardRules.Verdict.NOT_YET, BoardRules.verdict(target("Traveling", false, "Online", 0, fly, now), now));
+        // The other conditions still apply abroad
+        assertEquals(BoardRules.Verdict.HIDDEN_REVIVABLE, BoardRules.verdict(target("Abroad", true, "Online", 0,
+                fly.withRevivable(false), now), now));
     }
 
     private static BoardTarget target(String state, boolean revivable, String lastActionStatus, int minutesAgo,

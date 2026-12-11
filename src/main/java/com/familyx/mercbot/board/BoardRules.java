@@ -60,8 +60,14 @@ public final class BoardRules {
             case "Hospital", "Jail" -> {
                 return Verdict.NOT_YET;
             }
-            case "Traveling", "Abroad" -> {
-                return Verdict.HIDDEN_TRAVELLING;
+            case "Traveling" -> {
+                // In the air nobody can be attacked. With overseas allowed they're "not yet", like hospital.
+                return t.conditions().allowOverseas() ? Verdict.NOT_YET : Verdict.HIDDEN_TRAVELLING;
+            }
+            case "Abroad" -> {
+                if (!t.conditions().allowOverseas()) {
+                    return Verdict.HIDDEN_TRAVELLING;
+                }
             }
             case "Federal", "Fallen" -> {
                 return Verdict.GONE;
@@ -118,7 +124,7 @@ public final class BoardRules {
      * faction is in a ranked war), or now if they already can be.
      */
     public static Instant hittableAt(BoardTarget t, Instant now) {
-        if ("Hospital".equals(t.lastState()) || "Jail".equals(t.lastState())) {
+        if ("Hospital".equals(t.lastState()) || "Jail".equals(t.lastState()) || "Traveling".equals(t.lastState())) {
             Instant out = t.statusUntil() == null ? now : t.statusUntil();
             return "Hospital".equals(t.lastState()) && t.inRankedWar() ? out.plus(warLock) : out;
         }

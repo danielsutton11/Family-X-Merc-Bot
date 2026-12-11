@@ -299,6 +299,12 @@ public class HardResetService {
             for (String ch : List.of(Layout.CH_RESULTS, Layout.CH_INBOX, Layout.CH_LEADERS, Layout.CH_PAYOUTS)) {
                 layout.get(ch).map(api::getTextChannelById).ifPresent(c -> purgeChannel(api, c, keep));
             }
+            // Contract chat threads belong to the wiped contracts.
+            layout.get(Layout.CH_CONTRACT_CHAT).map(api::getTextChannelById).ifPresent(c -> {
+                c.getThreadChannels().forEach(t -> t.delete().queue(null, ignored -> { }));
+                c.retrieveArchivedPrivateThreadChannels().queue(list -> list.forEach(t -> t.delete().queue(null,
+                        ignored -> { })), ignored -> { });
+            });
         }
         int deleted = 0;
         if (groups.contains(Group.DMS)) {

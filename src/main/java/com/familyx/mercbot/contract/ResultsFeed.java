@@ -42,10 +42,10 @@ public class ResultsFeed {
                 + (detail == null || detail.isBlank() ? "" : " · " + detail));
     }
 
-    /** Who the contract is on: the faction, the one player, "Merc me" or "N players". */
+    /** Who the contract is on: the faction, the one player, "Hit me" or "N players". */
     public String targetName(Contract c, int n) {
         if (c.mercMe()) {
-            return "Merc me";
+            return "Hit me";
         }
         if (c.factionTarget()) {
             return c.targetFactionName() == null ? "Faction" : c.targetFactionName();

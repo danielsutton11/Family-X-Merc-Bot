@@ -54,7 +54,7 @@ public class TargetRepository {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
-                               c.allow_revivable, c.allow_early_discharge, c.starts_at, c.ends_at,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
                                (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
                                     AND x.roster_status = 'ACTIVE') AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
@@ -71,7 +71,7 @@ public class TargetRepository {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
-                               c.allow_revivable, c.allow_early_discharge, c.starts_at, c.ends_at,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
                                (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
                                     AND x.roster_status = 'ACTIVE') AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
@@ -89,7 +89,7 @@ public class TargetRepository {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
-                               c.allow_revivable, c.allow_early_discharge, c.starts_at, c.ends_at,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
                                (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
                                     AND x.roster_status = 'ACTIVE') AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
@@ -230,7 +230,7 @@ public class TargetRepository {
         Integer away = integer(rs, "away_minutes");
         Conditions conditions = new Conditions(Status.valueOf(rs.getString("status_condition")),
                 away == null ? Conditions.DEFAULT_AWAY_MINUTES : away, rs.getBoolean("allow_revivable"),
-                rs.getBoolean("allow_early_discharge"));
+                rs.getBoolean("allow_early_discharge"), rs.getBoolean("allow_overseas"));
         return new BoardTarget(rs.getLong("id"), rs.getLong("contract_id"), rs.getString("ref"),
                 rs.getString("contract_status"), rs.getInt("tier_id"), rs.getInt("priority"),
                 instant(rs, "c_created"), "FACTION".equals(rs.getString("target_kind")),

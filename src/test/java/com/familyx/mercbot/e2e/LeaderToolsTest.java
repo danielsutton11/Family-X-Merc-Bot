@@ -142,18 +142,18 @@ class LeaderToolsTest extends E2eTest {
         assertThat(one("SELECT blacklisted FROM requester WHERE torn_id = ?", Boolean.class, FAM)).isFalse();
     }
 
-    // ------------------------------------------------------------------ inbox
+    // ------------------------------------------------------------------ old inbox messages
+
+    @Autowired com.familyx.mercbot.inbox.InboxRepository inboxMessages;
 
     @Test
-    void requesterMessageReplyAndRateLimit() {
+    void oldInboxMessagesStillShowOnTheContract() {
         Contract c = placeHits(FAM_D, "Gold", 1, TAMSIN);
-        assertThat(inbox.refusal(c, FAM_D)).isNull();
-        inbox.fromRequester(c, FAM_D, "Family Req", "Can you hurry?");
-        assertThat(inbox.refusal(c, FAM_D)).contains("in a minute");
-        inbox.reply(c, LEADER_DISCORD, "Kestrel", "On it.");
-        assertThat(dms.to(FAM_D, "Kestrel replied")).singleElement()
-                .satisfies(d -> assertThat(d.all()).contains("On it.").contains("Can you hurry?"));
-        assertThat(inbox.conversation(c)).contains("Can you hurry?").contains("On it.");
+        assertThat(inbox.conversation(c)).isNull();
+        inboxMessages.add(c.id(), true, FAM_D, "Family Req", "Can you hurry?");
+        inboxMessages.add(c.id(), false, LEADER_DISCORD, "Kestrel", "On it.");
+        assertThat(inbox.conversation(c)).contains("Can you hurry?").contains("On it.")
+                .contains("from before contract chat");
     }
 
     // ------------------------------------------------------------------ outside merc services

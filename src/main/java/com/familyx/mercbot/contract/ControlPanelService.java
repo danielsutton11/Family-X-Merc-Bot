@@ -54,7 +54,7 @@ import java.util.concurrent.TimeUnit;
 public class ControlPanelService {
 
     private static final Logger log = LoggerFactory.getLogger(ControlPanelService.class);
-    private static final DateTimeFormatter SHOW = DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter SHOW = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneOffset.UTC);
     private static final Color GREY = new Color(0x6D6F78);
 
     private final ObjectProvider<JDA> jda;
@@ -205,7 +205,7 @@ public class ControlPanelService {
             }
         }
 
-        String target = c.mercMe() ? "Merc me"
+        String target = c.mercMe() ? "Hit me"
                 : c.factionTarget() ? (c.targetFactionName() == null ? "Faction" : c.targetFactionName())
                 : targetCountLabel(c);
         StringBuilder desc = new StringBuilder(c.attack().label).append(" · ");
@@ -237,10 +237,11 @@ public class ControlPanelService {
                     notYet++;
                 }
             }
-            eb.addField("🎯  Targets", "PAUSED".equals(c.status()) ? "Off the boards\n-# while paused" + Panels.GAP
-                    : onBoard + " on the board\n-# " + hidden + " hidden · " + notYet + " in hospital" + Panels.GAP, true);
+            eb.addField("🎯  Targets", ("PAUSED".equals(c.status()) ? "Off the boards\n-# while paused"
+                    : onBoard + " on the board\n-# " + hidden + " hidden · " + notYet + " not hittable yet")
+                    + warLine(c) + Panels.GAP, true);
         } else {
-            eb.addField("🎯  Targets", list.size() + (list.size() == 1 ? " target" : " targets") + Panels.GAP, true);
+            eb.addField("🎯  Targets", list.size() + (list.size() == 1 ? " target" : " targets") + warLine(c) + Panels.GAP, true);
         }
 
         // hits and bill
@@ -282,10 +283,11 @@ public class ControlPanelService {
 
         if (!c.mercMe()) {
             Conditions k = c.conditions();
-            eb.addField("🎛️  Conditions", "Status: **" + k.statusLabel() + "**\nRevivable: **"
-                    + (k.allowRevivable() ? "Hit" : "Don't hit") + "**"
-                    + (c.attack() == Attack.HOSPITALIZE ? "\nEarly discharge: **"
-                    + (k.allowEarlyDischarge() ? "Hit" : "Skip") + "**" : ""), false);
+            eb.addField("🎛️  Conditions", k.plainLines(c.attack() == Attack.HOSPITALIZE), false);
+        }
+        String chat = ContractThreads.mention(c);
+        if (chat != null) {
+            eb.addField("💬  Chat", chat + "\n-# Talk to the Merc Managers about this contract", false);
         }
         if (c.notes() != null && !c.notes().isBlank()) {
             eb.addField("📝  Notes", c.notes(), false);
@@ -296,14 +298,19 @@ public class ControlPanelService {
             StringSelectMenu.Builder manage = StringSelectMenu.create(CustomId.of("cp", "manage", c.id()))
                     .setPlaceholder("Manage…");
             boolean pendingApproval = "PENDING_APPROVAL".equals(c.status());
+            if ("ACTIVE".equals(c.status())) {
+                manage.addOption("Pause", "pause", "Take it off the boards until you resume it", Emoji.fromUnicode("⏸️"));
+            } else if ("PAUSED".equals(c.status())) {
+                manage.addOption("Resume", "resume", "Put it back on the boards", Emoji.fromUnicode("▶️"));
+            }
             if (!pendingApproval) {
-                manage.addOption("Edit conditions", "edit", "Status, revivable, early discharge, hits or end time, notes",
+                manage.addOption("Change conditions", "edit", "Status, revivable, early discharge, abroad, hits or end time",
                         Emoji.fromUnicode("🎛️"));
                 if (c.startsAt() != null && c.startsAt().isAfter(Instant.now())) {
                     manage.addOption("Change start time", "start", "Only before it starts", Emoji.fromUnicode("🕒"));
                 }
                 if (c.factionTarget() && !c.mercMe()) {
-                    manage.addOption("Choose members…", "members", "Narrow it to chosen members of the faction",
+                    manage.addOption("Choose members…", "members", "All members, or only the ones you pick",
                             Emoji.fromUnicode("👥"));
                 }
                 if (!c.mercMe()) {
@@ -318,21 +325,14 @@ public class ControlPanelService {
                         Emoji.fromUnicode("✖️"));
             }
             rows.add(ActionRow.of(manage.build()));
-            List<Button> buttons = new ArrayList<>();
-            if ("ACTIVE".equals(c.status())) {
-                buttons.add(Button.secondary(CustomId.of("cp", "pause", c.id()), "Pause").withEmoji(Emoji.fromUnicode("⏸️")));
-            } else if ("PAUSED".equals(c.status())) {
-                buttons.add(Button.success(CustomId.of("cp", "resume", c.id()), "Resume").withEmoji(Emoji.fromUnicode("▶️")));
-            }
-            buttons.add(Button.secondary(CustomId.of("msg", "write", c.id()), "Message leaders")
-                    .withEmoji(Emoji.fromUnicode("✉️")));
-            rows.add(ActionRow.of(buttons));
-        } else if (com.familyx.mercbot.inbox.Messaging.canMessage(c, java.time.Instant.now())) {
-            // Finished contracts keep Message leaders for a while (scope doc 4.5).
-            rows.add(ActionRow.of(Button.secondary(CustomId.of("msg", "write", c.id()), "Message leaders")
-                    .withEmoji(Emoji.fromUnicode("✉️"))));
         }
         return new MessageEditBuilder().setReplace(true).setEmbeds(eb.build()).setComponents(rows).build();
+    }
+
+    /** "Before the war: picked · from 12 Dec 18:00 TCT: every member" for war contracts still to switch. */
+    private static String warLine(Contract c) {
+        return c.allMembersAt() == null ? ""
+                : "\n-# Picked members until " + SHOW.format(c.allMembersAt()) + " TCT, then every member";
     }
 
     private String targetCountLabel(Contract c) {

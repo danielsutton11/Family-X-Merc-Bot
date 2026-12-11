@@ -56,4 +56,19 @@ public final class Choices {
     public enum Status { ANY, ONLINE, AWAY }
 
     public enum Posture { DEFENSIVE, OFFENSIVE }
+
+    /** Who a faction contract targets. */
+    public enum TargetMode {
+        WAR_SWITCH("Picked before the war, everyone after it starts", "Recommended for wars"),
+        PICKED("Picked members only", "Only the members you tick, the whole time"),
+        ALL("All members", "Everyone, the whole time");
+
+        public final String label;
+        public final String about;
+
+        TargetMode(String label, String about) {
+            this.label = label;
+            this.about = about;
+        }
+    }
 }
