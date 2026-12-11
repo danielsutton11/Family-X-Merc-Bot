@@ -51,8 +51,17 @@ public class ChannelCards {
                 e -> log.warn("Couldn't post {} note: {}", kind, e.getMessage()));
     }
 
-    /** Every 5 minutes: deletes notes whose time is up. */
-    @Scheduled(fixedDelay = 300_000, initialDelay = 180_000)
+    /**
+     * Records a message posted elsewhere (pings) so it's deleted at {@code deleteAt} even if the bot
+     * restarts before its in-memory delete fires.
+     */
+    public void deleteLater(long channelId, long messageId, String kind, Instant deleteAt) {
+        jdbc.sql("INSERT INTO channel_card (channel_id, message_id, kind, delete_at) VALUES (?, ?, ?, ?)")
+                .params(channelId, messageId, kind, Timestamp.from(deleteAt)).update();
+    }
+
+    /** Every minute: deletes notes whose time is up (a ping already gone counts as done). */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 90_000)
     public void tidy() {
         JDA api = jda.getIfAvailable();
         if (api == null) {

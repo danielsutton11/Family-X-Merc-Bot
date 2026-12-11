@@ -53,6 +53,8 @@ public class PingService {
     }
 
     private final ObjectProvider<JDA> jda;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ObjectProvider<com.familyx.mercbot.discord.ChannelCards> cards;
     private final MercRepository mercs;
     private final RoleSync roles;
     private final TierRepository tiers;
@@ -224,7 +226,16 @@ public class PingService {
         }
         channel.sendMessage(new MessageCreateBuilder().useComponentsV2().setComponents(parts)
                         .setAllowedMentions(EnumSet.of(Message.MentionType.USER)).build())
-                .queue(m -> m.delete().queueAfter(deleteAfterSeconds, TimeUnit.SECONDS, null, ignored -> { }),
+                .queue(m -> {
+                            m.delete().queueAfter(deleteAfterSeconds, TimeUnit.SECONDS, null, ignored -> { });
+                            // Backstop: a restart loses the delete above, so the bot's tidy-up does it instead.
+                            try {
+                                cards.getObject().deleteLater(channel.getIdLong(), m.getIdLong(), "PING",
+                                        java.time.Instant.now().plusSeconds(deleteAfterSeconds + 30));
+                            } catch (Exception e) {
+                                log.info("Couldn't record ping {} for tidying: {}", m.getId(), e.getMessage());
+                            }
+                        },
                         e -> log.warn("Ping in {} failed: {}", tier.name(), e.getMessage()));
     }
 }

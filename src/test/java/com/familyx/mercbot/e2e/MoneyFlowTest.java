@@ -439,6 +439,13 @@ class MoneyFlowTest extends E2eTest {
     void mercsArePingedOnceAboutAContractStartingWithinFifteenMinutes() {
         Contract soon = gold(1, TAMSIN);
         Contract later = gold(1, GRIMLY);
+        // Accepting a contract runs the contract clock in the background; let that finish first,
+        // or it can send (and mark) the warning between the set-up below and the check.
+        try {
+            Thread.sleep(1500);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
         jdbc.sql("UPDATE contract SET status = 'ACTIVE', start_warned = FALSE, starts_at = now() + interval '10 minutes', started_announced = FALSE WHERE id = ?")
                 .param(soon.id()).update();
         jdbc.sql("UPDATE contract SET status = 'ACTIVE', start_warned = FALSE, starts_at = now() + interval '40 minutes', started_announced = FALSE WHERE id = ?")
