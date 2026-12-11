@@ -33,6 +33,12 @@ public class MessageUpdater {
     private final JDA jda;
     private final PanelHashes hashes;
     private final Map<String, Supplier<Optional<Edit>>> pending = new ConcurrentHashMap<>();
+    /**
+     * Keys whose last edit hasn't come back from Discord yet. While Discord is slowing the bot down
+     * (a busy channel during a war), new edits wait for it instead of queueing up behind each other,
+     * so the board jumps straight to the latest state rather than replaying minutes-old ones.
+     */
+    private final java.util.Set<String> inFlight = ConcurrentHashMap.newKeySet();
     private final ScheduledExecutorService scheduler =
             Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
 
@@ -52,6 +58,10 @@ public class MessageUpdater {
     }
 
     private void flush(String key) {
+        if (inFlight.contains(key)) {
+            scheduler.schedule(() -> flush(key), DEBOUNCE_MS, TimeUnit.MILLISECONDS); // try again once it's back
+            return;
+        }
         Supplier<Optional<Edit>> supplier = pending.remove(key);
         if (supplier == null) {
             return;
@@ -66,9 +76,15 @@ public class MessageUpdater {
                     log.warn("Channel {} for {} not found", edit.channelId(), key);
                     return;
                 }
+                inFlight.add(key);
                 channel.editMessageById(edit.messageId(), edit.data())
-                        .queue(done -> hashes.remember(edit.messageId(), edit.data()),
-                                e -> log.warn("Edit of {} failed: {}", key, e.getMessage()));
+                        .queue(done -> {
+                            inFlight.remove(key);
+                            hashes.remember(edit.messageId(), edit.data());
+                        }, e -> {
+                            inFlight.remove(key);
+                            log.warn("Edit of {} failed: {}", key, e.getMessage());
+                        });
             });
         } catch (Exception e) {
             log.error("Building update for {} failed", key, e);
