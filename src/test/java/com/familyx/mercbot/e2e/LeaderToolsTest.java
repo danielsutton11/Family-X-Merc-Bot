@@ -101,11 +101,11 @@ class LeaderToolsTest extends E2eTest {
     }
 
     @Test
-    void requesterWithDmsClosedCantStart() {
+    void requesterWithDmsClosedCanStillRequest() {
+        // Everything for the requester now goes in the contract's thread, so DMs don't matter.
         dms.closed.add(REQ_D);
-        RequestService.Gate g = requests.gate(REQ_D, null);
-        assertThat(g).isInstanceOf(RequestService.Gate.Blocked.class);
-        assertThat(((RequestService.Gate.Blocked) g).reason()).contains("DMs");
+        assertThat(requests.gate(REQ_D, null)).isInstanceOf(RequestService.Gate.Ok.class);
+        assertThat(dms.to(REQ_D)).as("no test DM").isEmpty();
     }
 
     @Test
@@ -264,7 +264,8 @@ class LeaderToolsTest extends E2eTest {
 
     @Test
     void dmCleanupDeletesTimedDmsAndKeepsRecords() {
-        requests.gate(REQ_D, null); // "DMs are working" test DM: gone after a minute
+        dms.send(REQ_D, com.familyx.mercbot.discord.Dms.Clean.after("DM_TEST", Duration.ofMinutes(1)),
+                new net.dv8tion.jda.api.EmbedBuilder().setTitle("timed").build()); // a timed DM: gone after a minute
         assertThat(count("SELECT count(*) FROM dm_message WHERE kind = 'DM_TEST'")).isEqualTo(1);
         jdbc.sql("UPDATE dm_message SET delete_at = now() - interval '1 second'").update();
         dmCleanup.run();

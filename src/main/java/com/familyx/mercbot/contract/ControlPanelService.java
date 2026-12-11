@@ -24,6 +24,8 @@ import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.components.selections.StringSelectMenu;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageEditBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageEditData;
@@ -46,9 +48,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The requester's DM control panel (scope doc 4.4): one DM per contract that keeps itself up to
- * date with progress, the bill so far and how many targets are on the board, with Pause/Resume
- * and the Manage menu.
+ * The contract's control panel (scope doc 4.4): kept at the bottom of the contract's thread, up to
+ * date with progress, the bill so far and how many targets are on the board, with the Manage menu.
+ * Also each contract's read-only card in #merc-contracts.
  */
 @Service
 public class ControlPanelService {
@@ -69,6 +71,10 @@ public class ControlPanelService {
 
     private final com.familyx.mercbot.hit.HitRepository hitLog;
     private final com.familyx.mercbot.payment.InvoiceRepository invoiceLog;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.discord.Layout layout;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.dm.DmRepository dmPanels;
 
     public ControlPanelService(ObjectProvider<JDA> jda, ContractRepository contracts, TargetRepository targets,
                                TierRepository tiers, RequestRepositories requesters, PanelHashes hashes,
@@ -84,20 +90,147 @@ public class ControlPanelService {
         this.hashes = hashes;
     }
 
-    /** Sends the panel for a newly placed contract. */
-    public void create(long contractId, long requesterDiscordId) {
-        Optional<Contract> c = contracts.find(contractId);
+    /**
+     * Posts the panel at the bottom of the contract's thread (silently: moving it notifies nobody),
+     * deleting the previous one. A panel that was still a DM (contracts from before threads held it)
+     * is deleted from the DM.
+     */
+    public synchronized void postInThread(long contractId) {
+        Optional<Contract> found = contracts.find(contractId);
         JDA api = jda.getIfAvailable();
-        if (c.isEmpty() || api == null) {
+        if (found.isEmpty() || api == null || found.get().threadId() == null) {
             return;
         }
-        MessageEditData data = render(c.get());
-        api.openPrivateChannelById(requesterDiscordId)
-                .flatMap(ch -> ch.sendMessage(MessageCreateBuilder.fromEditData(data).build()))
-                .queue(m -> {
-                    contracts.setDmPanel(contractId, m.getChannel().getIdLong(), m.getIdLong());
-                    hashes.remember(m.getIdLong(), data);
-                }, e -> log.info("Couldn't DM the control panel for contract {}: {}", contractId, e.getMessage()));
+        Contract c = found.get();
+        ThreadChannel thread = api.getThreadChannelById(c.threadId());
+        if (thread == null) {
+            return;
+        }
+        MessageEditData data = render(c);
+        try {
+            long id = thread.sendMessage(MessageCreateBuilder.fromEditData(data).setSuppressedNotifications(true).build())
+                    .complete().getIdLong();
+            Long old = c.panelMessageId();
+            contracts.setPanelMessage(c.id(), id);
+            hashes.remember(id, data);
+            if (old != null) {
+                thread.deleteMessageById(old).queue(null, ignored -> { });
+            }
+        } catch (Exception e) {
+            log.info("Couldn't post the control panel for {}: {}", c.ref(), e.getMessage());
+            return;
+        }
+        if (c.dmPanelMessageId() != null) {
+            long requester = requesters.requester(c.requesterId()).map(RequestRepositories.Requester::discordId).orElse(0L);
+            if (requester != 0) {
+                api.openPrivateChannelById(requester).flatMap(ch -> ch.deleteMessageById(c.dmPanelMessageId()))
+                        .queue(null, ignored -> { });
+            }
+            dmPanels.panelDeleted(c.id());
+        }
+    }
+
+    /** After the bot posts in a thread itself, the panel goes back under it straight away. */
+    public void moveToBottomSoon(long contractId) {
+        scheduler.schedule(() -> postInThread(contractId), 1, TimeUnit.SECONDS);
+    }
+
+    /** How long a thread has to be quiet before the panel moves under the newest messages. */
+    static final java.time.Duration QUIET = java.time.Duration.ofSeconds(60);
+    /** A thread archives itself after a week without messages; reposting the panel before then keeps it open. */
+    static final java.time.Duration KEEP_ALIVE = java.time.Duration.ofDays(5);
+
+    /**
+     * Every minute: open contracts' panels go back to the bottom of their thread once something has
+     * been posted under them and the thread has been quiet for a minute (Discord tells the bot each
+     * thread's latest message, so this check costs no API calls). Panels missing from a thread are
+     * posted, and the #merc-contracts cards are added or removed.
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000, initialDelay = 50_000)
+    public void keepPanelsAtBottom() {
+        JDA api = jda.getIfAvailable();
+        if (api == null) {
+            return;
+        }
+        try {
+            Instant now = Instant.now();
+            for (Contract c : contracts.threadsWithoutPanel()) {
+                postInThread(c.id());
+            }
+            for (Contract c : contracts.openThreadPanels()) {
+                ThreadChannel thread = api.getThreadChannelById(c.threadId());
+                if (thread == null) {
+                    continue;
+                }
+                long latest = thread.getLatestMessageIdLong();
+                if (latest == 0) {
+                    continue;
+                }
+                Instant latestAt = net.dv8tion.jda.api.utils.TimeUtil.getTimeCreated(latest).toInstant();
+                boolean buried = latest != c.panelMessageId() && latestAt.isBefore(now.minus(QUIET));
+                boolean quietTooLong = latestAt.isBefore(now.minus(KEEP_ALIVE));
+                if (buried || quietTooLong) {
+                    postInThread(c.id());
+                }
+            }
+            syncContractsCards(api);
+        } catch (Exception e) {
+            log.warn("Keeping control panels at the bottom failed: {}", e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ #merc-contracts
+
+    private void syncContractsCards(JDA api) {
+        TextChannel ch = contractsChannel(api);
+        if (ch == null) {
+            return;
+        }
+        for (Contract c : contracts.contractsCardsToSync()) {
+            if (c.contractsCardId() != null) {
+                ch.deleteMessageById(c.contractsCardId()).queue(null, ignored -> { });
+                contracts.setContractsCard(c.id(), null);
+            } else {
+                MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c)).build();
+                try {
+                    long id = ch.sendMessage(MessageCreateBuilder.fromEditData(data).build()).complete().getIdLong();
+                    contracts.setContractsCard(c.id(), id);
+                    hashes.remember(id, data);
+                } catch (Exception e) {
+                    log.info("Couldn't post the #merc-contracts card for {}: {}", c.ref(), e.getMessage());
+                }
+            }
+        }
+    }
+
+    private TextChannel contractsChannel(JDA api) {
+        return layout.get(com.familyx.mercbot.discord.Layout.CH_CONTRACTS).map(api::getTextChannelById).orElse(null);
+    }
+
+    /** The read-only card mercs see: no requester, price, bill or buttons. */
+    public net.dv8tion.jda.api.entities.MessageEmbed mercCard(Contract c) {
+        var panel = render(c).getEmbeds().get(0);
+        Tier tier = tiers.find(c.tierId()).orElse(null);
+        String tierName = tier == null ? "Tier" : tier.name();
+        EmbedBuilder eb = new EmbedBuilder().setColor(tier == null ? Panels.PRIVATE : new Color(tier.colour()));
+        String state = panel.getAuthor() == null ? "" : panel.getAuthor().getName().replaceFirst("^CONTRACT \\S+ · ", "");
+        eb.setAuthor(c.ref() + " · " + tierName.toUpperCase() + " · " + state);
+        eb.setTitle(panel.getTitle());
+        eb.setDescription(panel.getDescription());
+        for (var f : panel.getFields()) {
+            String name = f.getName() == null ? "" : f.getName();
+            if (name.contains("Bill") || name.contains("Invoice") || name.contains("Chat")) {
+                continue;
+            }
+            eb.addField(f);
+        }
+        if (c.priority() > 0) {
+            eb.addField(c.priority() >= 2 ? "⏫  Priority" : "🔼  Priority", c.priority() >= 2 ? "Top" : "High", true);
+        }
+        if ("PAUSED".equals(c.status())) {
+            eb.setDescription("Off the boards until it's resumed.");
+        }
+        return eb.build();
     }
 
     /** Redraws a contract's panel within a couple of seconds (several calls in a row become one edit). */
@@ -113,7 +246,7 @@ public class ControlPanelService {
     /** Redraws now even if nothing changed (resets the Manage menu after it's been used). */
     public void forceRefresh(long contractId) {
         Optional<Contract> c = contracts.find(contractId);
-        c.map(Contract::dmPanelMessageId).ifPresent(id -> hashes.remember(id,
+        c.map(x -> x.panelMessageId() != null ? x.panelMessageId() : x.dmPanelMessageId()).ifPresent(id -> hashes.remember(id,
                 new MessageEditBuilder().setContent("·").build()));
         refreshNow(contractId);
     }
@@ -122,13 +255,23 @@ public class ControlPanelService {
         try {
             Optional<Contract> found = contracts.find(contractId);
             JDA api = jda.getIfAvailable();
-            if (found.isEmpty() || api == null || found.get().dmPanelMessageId() == null) {
+            if (found.isEmpty() || api == null) {
                 return;
             }
             Contract c = found.get();
+            refreshContractsCard(api, c);
             MessageEditData data = render(c);
-            if (!hashes.changed(c.dmPanelMessageId(), data)) {
+            if (c.panelMessageId() != null) {
+                ThreadChannel thread = c.threadId() == null ? null : api.getThreadChannelById(c.threadId());
+                if (thread != null && hashes.changed(c.panelMessageId(), data)) {
+                    thread.editMessageById(c.panelMessageId(), data)
+                            .queue(m -> hashes.remember(c.panelMessageId(), data),
+                                    e -> log.info("Couldn't update the control panel for {}: {}", c.ref(), e.getMessage()));
+                }
                 return;
+            }
+            if (c.dmPanelMessageId() == null || !hashes.changed(c.dmPanelMessageId(), data)) {
+                return; // no thread panel yet: a DM panel from before threads, until it moves
             }
             long requester = requesters.requester(c.requesterId()).map(RequestRepositories.Requester::discordId).orElse(0L);
             if (requester == 0) {
@@ -143,12 +286,28 @@ public class ControlPanelService {
         }
     }
 
+    private void refreshContractsCard(JDA api, Contract c) {
+        if (c.contractsCardId() == null || !c.open()) {
+            return;
+        }
+        TextChannel ch = contractsChannel(api);
+        MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c)).build();
+        if (ch != null && hashes.changed(c.contractsCardId(), data)) {
+            ch.editMessageById(c.contractsCardId(), data).queue(m -> hashes.remember(c.contractsCardId(), data),
+                    e -> log.info("Couldn't update the #merc-contracts card for {}: {}", c.ref(), e.getMessage()));
+        }
+    }
+
     /** The same view for leaders: the panel's embed, with the priority and who the requester is. */
     public net.dv8tion.jda.api.entities.MessageEmbed leaderView(Contract c, String priorityLabel) {
         var embed = render(c).getEmbeds().get(0);
         EmbedBuilder eb = new EmbedBuilder(embed);
         eb.setAuthor(embed.getAuthor() == null ? c.ref() : embed.getAuthor().getName() + " · PRIORITY "
                 + priorityLabel.toUpperCase());
+        String chat = ContractThreads.mention(c);
+        if (chat != null) {
+            eb.addField("💬  Thread", chat, false);
+        }
         var r = requesters.requester(c.requesterId());
         eb.addField("👤  Requester", r.map(x -> (x.name() == null ? "Player" : x.name()) + " [" + x.tornId() + "]")
                 .orElse("Unknown") + "\n-# " + (c.myFaction() ? "Faction request" : "Personal request") + " · placed "
@@ -284,10 +443,6 @@ public class ControlPanelService {
         if (!c.mercMe()) {
             Conditions k = c.conditions();
             eb.addField("🎛️  Conditions", k.plainLines(c.attack() == Attack.HOSPITALIZE), false);
-        }
-        String chat = ContractThreads.mention(c);
-        if (chat != null) {
-            eb.addField("💬  Chat", chat + "\n-# Talk to the Merc Managers about this contract", false);
         }
         if (c.notes() != null && !c.notes().isBlank()) {
             eb.addField("📝  Notes", c.notes(), false);

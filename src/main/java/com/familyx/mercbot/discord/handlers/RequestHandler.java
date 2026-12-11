@@ -410,12 +410,16 @@ public class RequestHandler implements InteractionHandler {
                 drafts.remove(user);
                 quotes.remove(user);
                 Contract c = p.contract();
+                String thread = c.threadId() != null ? "<#" + c.threadId() + ">"
+                        : contracts.find(c.id()).map(x -> x.threadId() == null ? null : "<#" + x.threadId() + ">")
+                        .orElse(null);
+                String where = thread == null ? "your contract's thread in #merc-contract-threads" : thread;
                 closing(hook, p.live()
-                                ? notice(Panels.GOOD, "✅  Your contract is live", "You'll get updates on **" + c.ref()
-                                + "** by DM, and a chat thread with the Merc Managers in the server.")
-                                .setAuthor("CONTRACT " + c.ref())
-                                : notice(BLUE, "⏳  Waiting for a leader", "You'll get a DM as soon as it's approved "
-                                + "or rejected. The price is fixed at what you accepted.").setAuthor("CONTRACT " + c.ref()),
+                                ? notice(Panels.GOOD, "✅  Your contract is live", "Your control panel and updates are in "
+                                + where + ".").setAuthor("CONTRACT " + c.ref())
+                                : notice(BLUE, "⏳  Waiting for a Merc Manager", "You'll be told in " + where + " as soon as "
+                                + "it's approved or rejected. The price is fixed at what you accepted.")
+                                .setAuthor("CONTRACT " + c.ref()),
                         AutoDismiss.REPORT);
             }
         }

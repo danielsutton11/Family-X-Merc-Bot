@@ -116,9 +116,10 @@ public class Panels {
                 + "between a start and end time (48 hours by default; war contracts start an hour before the war).", false);
         eb.addField("🎛️  Conditions", "Status (online or away), revivable, early discharge and players abroad. "
                 + "Hits on players these rule out aren't billed.", false);
-        eb.addField("💬  Questions", "Each contract gets a private chat thread with the Merc Managers in the server.",
+        eb.addField("💬  Your contract thread", "Each contract gets a private thread with the Merc Managers in "
+                + "#merc-contract-threads. Your control panel, invoice and updates are there too; the bot doesn't DM you.",
                 false);
-        eb.addField("💰  Paying", "When the contract ends you get an invoice by DM. Pay the named leader in Torn.",
+        eb.addField("💰  Paying", "When the contract ends the invoice is posted in your contract's thread. Pay the named leader in Torn.",
                 false);
         return eb.build();
     }

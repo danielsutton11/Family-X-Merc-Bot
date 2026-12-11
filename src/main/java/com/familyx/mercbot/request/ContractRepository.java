@@ -57,7 +57,7 @@ public class ContractRepository {
                            Long targetFactionId, String targetFactionName, boolean allMembers, Conditions conditions,
                            String notes, String status, Long approvalMessageId, Instant createdAt,
                            Long dmChannelId, Long dmPanelMessageId, Instant endedAt, int priority,
-                           Instant allMembersAt, Long threadId) {
+                           Instant allMembersAt, Long threadId, Long panelMessageId, Long contractsCardId) {
 
         /** Running right now: live and inside its time window. */
         public boolean running(Instant now) {
@@ -272,7 +272,7 @@ public class ContractRepository {
     /** Contracts whose control panel still needs keeping up to date (open, or closed in the last 10 minutes). */
     public List<Contract> livePanels() {
         return jdbc.sql("""
-                        SELECT * FROM contract WHERE dm_panel_message_id IS NOT NULL
+                        SELECT * FROM contract WHERE (panel_message_id IS NOT NULL OR contracts_card_id IS NOT NULL)
                           AND (status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED')
                                OR updated_at > now() - interval '10 minutes')""").query(this::map).list();
     }
@@ -319,8 +319,40 @@ public class ContractRepository {
 
     /** Live contracts with no chat thread yet. */
     public List<Contract> withoutThread() {
-        return jdbc.sql("SELECT * FROM contract WHERE thread_id IS NULL AND status IN ('ACTIVE', 'PAUSED') ORDER BY id")
+        return jdbc.sql("SELECT * FROM contract WHERE thread_id IS NULL AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED') ORDER BY id")
                 .query(this::map).list();
+    }
+
+    public void setPanelMessage(long id, Long messageId) {
+        jdbc.sql("UPDATE contract SET panel_message_id = ? WHERE id = ?").params(messageId, id).update();
+    }
+
+    public void setContractsCard(long id, Long messageId) {
+        jdbc.sql("UPDATE contract SET contracts_card_id = ? WHERE id = ?").params(messageId, id).update();
+    }
+
+    /** Contracts whose thread has no panel yet (new, or moved over from a DM panel). */
+    public List<Contract> threadsWithoutPanel() {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE thread_id IS NOT NULL AND panel_message_id IS NULL
+                          AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED') ORDER BY id""")
+                .query(this::map).list();
+    }
+
+    /** Open contracts with their thread panel: kept at the bottom of the thread. */
+    public List<Contract> openThreadPanels() {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE panel_message_id IS NOT NULL
+                          AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED')""").query(this::map).list();
+    }
+
+    /** Cards for #merc-contracts: open contracts without one, and finished ones that still have one. */
+    public List<Contract> contractsCardsToSync() {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE
+                          (contracts_card_id IS NULL AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED'))
+                          OR (contracts_card_id IS NOT NULL AND status NOT IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED'))
+                        ORDER BY id""").query(this::map).list();
     }
 
     public void setThread(long id, Long threadId) {
@@ -392,6 +424,7 @@ public class ContractRepository {
                 rs.getString("notes"), rs.getString("status"), nullableLong(rs, "approval_message_id"),
                 instant(rs, "created_at"), nullableLong(rs, "dm_channel_id"), nullableLong(rs, "dm_panel_message_id"),
                 instant(rs, "ended_at"), rs.getInt("priority"), instant(rs, "all_members_at"),
-                nullableLong(rs, "thread_id"));
+                nullableLong(rs, "thread_id"), nullableLong(rs, "panel_message_id"),
+                nullableLong(rs, "contracts_card_id"));
     }
 }

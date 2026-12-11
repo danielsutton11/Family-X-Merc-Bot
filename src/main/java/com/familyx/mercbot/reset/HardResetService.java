@@ -296,7 +296,8 @@ public class HardResetService {
             Set<Long> keep = new HashSet<>();
             layout.get(Layout.MSG_LEADERS).ifPresent(keep::add);
             factions.findActive().forEach(f -> layout.get(Layout.payoutsMessage(f.tornFactionId())).ifPresent(keep::add));
-            for (String ch : List.of(Layout.CH_RESULTS, Layout.CH_INBOX, Layout.CH_LEADERS, Layout.CH_PAYOUTS)) {
+            for (String ch : List.of(Layout.CH_RESULTS, Layout.CH_INBOX, Layout.CH_LEADERS, Layout.CH_PAYOUTS,
+                    Layout.CH_CONTRACTS)) {
                 layout.get(ch).map(api::getTextChannelById).ifPresent(c -> purgeChannel(api, c, keep));
             }
             // Contract chat threads belong to the wiped contracts.

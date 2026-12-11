@@ -30,8 +30,10 @@ public class Layout {
     public static final String CH_AUDIT = "ch.audit";
     public static final String CH_MANAGERS_CHAT = "ch.managerschat";
     public static final String CH_MERCS_CHAT = "ch.mercschat";
-    /** Private threads per contract: requester + Merc Managers (replaced #merc-inbox). */
+    /** Private threads per contract: requester + Merc Managers, with the control panel (replaced #merc-inbox). */
     public static final String CH_CONTRACT_CHAT = "ch.contractchat";
+    /** Read-only cards of every open contract, for mercs. */
+    public static final String CH_CONTRACTS = "ch.contracts";
     // Roles
     public static final String ROLE_MERC = "role.merc";
     public static final String ROLE_MERITS = "role.merits";

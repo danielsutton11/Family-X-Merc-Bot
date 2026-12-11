@@ -77,6 +77,8 @@ public class ControlPanelHandler implements InteractionHandler {
             new java.util.concurrent.ConcurrentHashMap<>();
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.request.TornLookups lookups;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.discord.Access access;
 
     public ControlPanelHandler(ContractRepository contracts, RequestRepositories requesters, TargetRepository targets,
                                ControlPanelService panels, ResultsFeed feed, BoardService boards, Layout layout,
@@ -116,14 +118,16 @@ public class ControlPanelHandler implements InteractionHandler {
             case "pause" -> {
                 event.deferEdit().queue();
                 if (contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")) {
-                    feed.contract(c, "⏸️", "paused by the requester", "off the boards until resumed");
+                    feed.contract(c, "⏸️", "paused by " + by(c, event.getUser().getIdLong()), "off the boards until resumed");
+                    noteChange(c, event.getUser().getIdLong(), "paused it");
                     changed(c.id());
                 }
             }
             case "resume" -> {
                 event.deferEdit().queue();
                 if (contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE")) {
-                    feed.contract(c, "▶️", "resumed by the requester", "back on the boards");
+                    feed.contract(c, "▶️", "resumed by " + by(c, event.getUser().getIdLong()), "back on the boards");
+                    noteChange(c, event.getUser().getIdLong(), "resumed it");
                     changed(c.id());
                 }
             }
@@ -152,7 +156,8 @@ public class ControlPanelHandler implements InteractionHandler {
                     .build()).queue();
             case "endyes" -> {
                 if (contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "ENDED")) {
-                    feed.contract(c, "⏹️", "ended early by the requester", feed.hitsLanded(c));
+                    feed.contract(c, "⏹️", "ended early by " + by(c, event.getUser().getIdLong()), feed.hitsLanded(c));
+                    noteChange(c, event.getUser().getIdLong(), "ended it");
                     invoices.getObject().contractEnded(c);
                     changed(c.id());
                     closing(event, "⏹️ **" + c.ref() + "** has ended. No more hits will count.");
@@ -170,7 +175,8 @@ public class ControlPanelHandler implements InteractionHandler {
                     if (wasPending) {
                         removeApprovalCard(c);
                     } else {
-                        feed.contract(c, "✖️", "cancelled by the requester", "nothing billed");
+                        feed.contract(c, "✖️", "cancelled by " + by(c, event.getUser().getIdLong()), "nothing billed");
+                        noteChange(c, event.getUser().getIdLong(), "cancelled it");
                     }
                     changed(c.id());
                     closing(event, "✖️ **" + c.ref() + "** is cancelled. Nothing is billed.");
@@ -204,8 +210,9 @@ public class ControlPanelHandler implements InteractionHandler {
                     boolean pause = "pause".equals(v);
                     if (pause ? contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")
                             : contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE")) {
-                        feed.contract(c, pause ? "⏸️" : "▶️", pause ? "paused by the requester" : "resumed by the requester",
+                        feed.contract(c, pause ? "⏸️" : "▶️", (pause ? "paused by " : "resumed by ") + by(c, event.getUser().getIdLong()),
                                 pause ? "off the boards until resumed" : "back on the boards");
+                        noteChange(c, event.getUser().getIdLong(), pause ? "paused it" : "resumed it");
                         changed(c.id());
                     }
                     Thread.ofVirtual().start(() -> panels.forceRefresh(c.id()));
@@ -260,21 +267,25 @@ public class ControlPanelHandler implements InteractionHandler {
                             .build()).queue();
                     return;
                 }
+                noteChange(c, event.getUser().getIdLong(), "changed Status");
                 contracts.updateConditions(c.id(), c.conditions().withStatus(s, Conditions.DEFAULT_AWAY_MINUTES));
                 changed(c.id());
                 editScreen(reload(c), "✅ Saved.").show(event);
             }
             case "reviv" -> {
+                noteChange(c, event.getUser().getIdLong(), "changed Revivable");
                 contracts.updateConditions(c.id(), c.conditions().withRevivable("hit".equals(v)));
                 changed(c.id());
                 editScreen(reload(c), "✅ Saved.").show(event);
             }
             case "early" -> {
+                noteChange(c, event.getUser().getIdLong(), "changed Early discharge");
                 contracts.updateConditions(c.id(), c.conditions().withEarlyDischarge("hit".equals(v)));
                 changed(c.id());
                 editScreen(reload(c), "✅ Saved.").show(event);
             }
             case "abroad" -> {
+                noteChange(c, event.getUser().getIdLong(), "changed Players abroad");
                 contracts.updateConditions(c.id(), c.conditions().withOverseas("hit".equals(v)));
                 changed(c.id());
                 editScreen(reload(c), "✅ Saved.").show(event);
@@ -320,7 +331,7 @@ public class ControlPanelHandler implements InteractionHandler {
     @Override
     public void modal(ModalInteractionEvent event, CustomId id) {
         long contractId = id.longArg(0);
-        Optional<Contract> found = contracts.find(contractId).filter(c -> isOwner(c, event.getUser().getIdLong()));
+        Optional<Contract> found = contracts.find(contractId).filter(c -> canUse(c, event.getUser().getIdLong(), event.getMember()));
         InteractionHook hook = Screen.deferInPlace(event);
         if (found.isEmpty() || !found.get().open()) {
             hook.editOriginal("That contract can't be changed now.").queue(m -> AutoDismiss.after(hook, AutoDismiss.SHORT));
@@ -378,6 +389,9 @@ public class ControlPanelHandler implements InteractionHandler {
                 notice = "✅ Notes saved.";
             }
             default -> notice = "Unknown option.";
+        }
+        if (notice != null && notice.startsWith("✅")) {
+            noteChange(c, event.getUser().getIdLong(), "changed the conditions");
         }
         changed(c.id());
         editScreen(reload(c), notice).show(hook);
@@ -448,7 +462,7 @@ public class ControlPanelHandler implements InteractionHandler {
         String when = start.equals(now) ? "now" : SHOW.format(start) + " TCT";
         threads.note(c, "START_MOVED", new EmbedBuilder().setColor(Panels.PRIVATE)
                 .setAuthor("CONTRACT " + c.ref())
-                .setDescription("🕒 Start moved to " + when + " (was " + SHOW.format(was) + " TCT) by the requester.")
+                .setDescription("🕒 Start moved to " + when + " (was " + SHOW.format(was) + " TCT) by " + byName(c, by) + ".")
                 .build(), java.time.Duration.ofDays(1));
         audit.log(by, "CONTRACT_START_MOVED", "contract:" + c.id(), was.toString(), start.toString(),
                 "**" + c.ref() + "** start moved to " + when + " (was " + SHOW.format(was) + " TCT)");
@@ -614,7 +628,7 @@ public class ControlPanelHandler implements InteractionHandler {
     private void memberNote(Contract c, long by, String what) {
         threads.note(c, "MEMBERS_CHOSEN", new EmbedBuilder().setColor(Panels.PRIVATE)
                 .setAuthor("CONTRACT " + c.ref())
-                .setDescription("👥 " + c.ref() + " " + what + ", by the requester.").build(), java.time.Duration.ofDays(1));
+                .setDescription("👥 " + c.ref() + " " + what + ", by " + byName(c, by) + ".").build(), java.time.Duration.ofDays(1));
         audit.log(by, "CONTRACT_MEMBERS", "contract:" + c.id(), null, null, "**" + c.ref() + "** " + what);
     }
 
@@ -653,9 +667,9 @@ public class ControlPanelHandler implements InteractionHandler {
     /** The contract, if the person clicking placed it; otherwise a private refusal. */
     private Optional<Contract> own(GenericComponentInteractionCreateEvent event, CustomId id) {
         long contractId = id.longArg(0);
-        Optional<Contract> c = contracts.find(contractId).filter(x -> isOwner(x, event.getUser().getIdLong()));
+        Optional<Contract> c = contracts.find(contractId).filter(x -> canUse(x, event.getUser().getIdLong(), event.getMember()));
         if (c.isEmpty()) {
-            event.reply("That isn't your contract.").setEphemeral(true)
+            event.reply("Only the requester and Merc Managers can use this panel.").setEphemeral(true)
                     .queue(h -> AutoDismiss.after(h, AutoDismiss.SHORT));
             return Optional.empty();
         }
@@ -666,6 +680,29 @@ public class ControlPanelHandler implements InteractionHandler {
             return Optional.empty();
         }
         return c;
+    }
+
+    /** The requester and Merc Managers can use a contract's panel. */
+    private boolean canUse(Contract c, long discordId, net.dv8tion.jda.api.entities.Member member) {
+        return isOwner(c, discordId) || (member != null && access.isMercManager(member));
+    }
+
+    /** "the requester" or "a Merc Manager", for #merc-results (which never names anyone). */
+    private String by(Contract c, long discordId) {
+        return isOwner(c, discordId) ? "the requester" : "a Merc Manager";
+    }
+
+    /** For the contract's thread: "the requester", or the Merc Manager by mention (no ping inside an embed). */
+    private String byName(Contract c, long discordId) {
+        return isOwner(c, discordId) ? "the requester" : "<@" + discordId + "> (Merc Manager)";
+    }
+
+    /** A Merc Manager changed something from the panel: say so in the thread. */
+    private void noteChange(Contract c, long discordId, String what) {
+        if (!isOwner(c, discordId)) {
+            threads.note(c, "MANAGER_CHANGE", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
+                    .setDescription("🛠️ <@" + discordId + "> (Merc Manager) " + what + ".").build(), java.time.Duration.ofDays(1));
+        }
     }
 
     private boolean isOwner(Contract c, long discordId) {

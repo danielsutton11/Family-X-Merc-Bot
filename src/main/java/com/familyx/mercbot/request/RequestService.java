@@ -41,7 +41,6 @@ import java.util.stream.Collectors;
 @Service
 public class RequestService {
 
-    private static final Duration DM_RECHECK = Duration.ofDays(7);
     private static final Duration IDENTITY_CACHE = Duration.ofMinutes(10);
     public static final int MAX_PLAYERS = 25;
 
@@ -137,17 +136,7 @@ public class RequestService {
             return new Gate.Blocked("You can't request", "Requests from your account aren't accepted."
                     + (r.blacklistReason() == null ? "" : " Reason: " + r.blacklistReason()));
         }
-        if (r == null || r.dmOkAt() == null || r.dmOkAt().isBefore(Instant.now().minus(DM_RECHECK))) {
-            boolean ok = dms.sendNow(discordId, com.familyx.mercbot.discord.Dms.Clean.after("DM_TEST", java.time.Duration.ofMinutes(1)), new EmbedBuilder().setColor(Panels.GOOD)
-                    .setTitle("👋  DMs are working")
-                    .setDescription("Your contract control panel and invoices will arrive here.").build());
-            if (!ok) {
-                return new Gate.Blocked("You can't request yet", "Your DMs from this server are closed. Your control "
-                        + "panel and invoices arrive by DM.\n-# Server menu → Privacy Settings → allow "
-                        + "Direct Messages, then click Request again.");
-            }
-            repos.markDmOk(identity.requesterTornId);
-        }
+        // No DM check: the control panel, invoices and updates go in the contract's thread.
         Draft d = new Draft();
         d.requesterDiscordId = discordId;
         d.requesterTornId = identity.requesterTornId;
@@ -557,9 +546,8 @@ public class RequestService {
         if (!live) {
             approvals.post(c, d, q, score);
         }
-        controlPanels.create(c.id(), discordId);
+        threads.open(c); // the thread, its tags and the control panel
         if (live) {
-            threads.openSoon(c.id());
             Thread.ofVirtual().start(clock::run); // announce the start straight away
         }
         return new AcceptResult.Placed(c, live);

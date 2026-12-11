@@ -262,8 +262,7 @@ public class InvoiceService {
             buttons.add(Button.link(TRADE + inv.payeeTornId(), "Start trade with " + inv.payeeName() + " ↗")
                     .withEmoji(Emoji.fromUnicode("💸")));
         }
-        threads.getObject().chatButton(c.id()).ifPresent(buttons::add);
-        dms.send(requester.get().discordId(), embed, file, done,
+        threads.getObject().send(c.id(), embed, file, done,
                 buttons.isEmpty() ? new ActionRow[0] : new ActionRow[] {ActionRow.of(buttons)});
     }
 
@@ -449,14 +448,13 @@ public class InvoiceService {
                 Map.of("paid", inv.amountPaid(), "status", inv.status()),
                 "Recorded " + Money.full(amount) + " for **" + c.ref() + "** (" + inv.status().toLowerCase() + ")");
         String author = "INVOICE · " + c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())).toUpperCase();
-        requesters.requester(c.requesterId()).ifPresent(r -> dms.send(r.discordId(), "PAID".equals(inv.status())
-                ? null : com.familyx.mercbot.discord.Dms.Clean.when("PART_PAID", "invoice:" + inv.id()), "PAID".equals(inv.status())
+        threads.getObject().send(c.id(), "PAID".equals(inv.status())
                 ? new EmbedBuilder().setColor(Panels.GOOD).setAuthor(author).setTitle("✅  Paid in full · thank you")
                 .setDescription(Money.full(inv.amountPaid()) + " received. Nothing more to pay on this invoice.").build()
                 : new EmbedBuilder().setColor(Panels.WARN).setAuthor(author).setTitle("🧾  Part payment received")
                 .setDescription(Money.full(inv.amountPaid()) + " of " + Money.full(inv.total()) + " received. **"
                         + Money.full(inv.due()) + "** still to pay" + (inv.payeeName() == null ? "."
-                        : " to " + inv.payeeName() + " [" + inv.payeeTornId() + "].")).build()));
+                        : " to " + inv.payeeName() + " [" + inv.payeeTornId() + "].")).build());
         if ("PAID".equals(inv.status())) {
             if (!"PAID".equals(before.status())) {
                 reputation.getObject().paid(c, inv);
@@ -510,7 +508,7 @@ public class InvoiceService {
     public void remind(Invoice inv, boolean withCard) {
         Contract c = contracts.find(inv.contractId()).orElseThrow();
         var requester = requesters.requester(c.requesterId());
-        requester.ifPresent(r -> dms.send(r.discordId(), com.familyx.mercbot.discord.Dms.Clean.whenReplacing("OVERDUE", "invoice:" + inv.id()),
+        threads.getObject().send(c.id(),
                 new EmbedBuilder().setColor(Panels.WARN)
                 .setAuthor("REMINDER · " + c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())).toUpperCase())
                 .setTitle("⏰  " + Money.full(inv.due()) + " is overdue")
@@ -518,11 +516,11 @@ public class InvoiceService {
                         + (inv.payeeTornId() == null ? "A Capacity X leader will tell you who to pay"
                         : "[Start a trade with " + inv.payeeName() + " [" + inv.payeeTornId() + "]](" + TRADE
                         + inv.payeeTornId() + ") in Torn and put it in") + ".")
-                .build(), ok -> {
+                .build(), null, ok -> {
                     if (!ok) {
                         undelivered(c, inv, "overdue reminder");
                     }
-                }, threads.getObject().chatRows(c.id())));
+                });
         Long card = null;
         if (withCard) {
             long daysLate = Math.max(1, Duration.between(inv.dueAt(), Instant.now()).toDays());

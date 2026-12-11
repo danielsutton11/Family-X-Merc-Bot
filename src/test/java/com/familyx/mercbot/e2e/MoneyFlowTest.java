@@ -73,7 +73,8 @@ class MoneyFlowTest extends E2eTest {
         Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
         assertThat(c.status()).as("outsider waits for approval").isEqualTo("PENDING_APPROVAL");
         c = approve(c);
-        assertThat(dms.to(REQ_D, "approved and live")).hasSize(1);
+        // No contract thread in the tests (no Discord), so requester messages fall back to a DM.
+        assertThat(dms.to(REQ_D, "Approved and live")).hasSize(1);
         placedAgo(c, Duration.ofMinutes(30));
 
         hosp(VEXA, CAPX, TAMSIN, T20);
@@ -357,5 +358,19 @@ class MoneyFlowTest extends E2eTest {
         pollAttacks();
         assertThat(invoiceFor(c)).containsEntry("total", 2_400_000L);
         moneyAddsUp();
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.familyx.mercbot.contract.ControlPanelService controlPanels;
+
+    @Test
+    void mercsCardShowsTheContractButNotTheRequesterOrMoney() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        var card = controlPanels.mercCard(c);
+        assertThat(card.getAuthor().getName()).startsWith(c.ref() + " · GOLD");
+        assertThat(card.getFields()).extracting(f -> f.getName())
+                .noneMatch(n -> n.contains("Bill") || n.contains("Invoice") || n.contains("Requester") || n.contains("Thread"));
+        String all = card.toData().toString();
+        assertThat(all).doesNotContain("$").doesNotContain("Manage");
     }
 }

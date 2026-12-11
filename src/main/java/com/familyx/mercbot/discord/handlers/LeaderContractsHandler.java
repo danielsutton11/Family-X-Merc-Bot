@@ -66,6 +66,8 @@ public class LeaderContractsHandler implements InteractionHandler {
     private final ObjectProvider<JDA> jda;
 
     private final com.familyx.mercbot.inbox.InboxService inbox;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.contract.ContractThreads> threads;
 
     public LeaderContractsHandler(ContractRepository contracts, TierRepository tiers, RequestRepositories requesters,
                                   ControlPanelService panels, ResultsFeed feed, BoardService boards,
@@ -314,10 +316,9 @@ public class LeaderContractsHandler implements InteractionHandler {
                        String toRequester) {
         feed.contract(c, emoji, happened, detail);
         audit.log(leader, auditAction, "contract:" + c.id(), null, null, capitalise(happened) + ": **" + c.ref() + "**");
-        requesters.requester(c.requesterId()).ifPresent(r -> dms.send(r.discordId(), com.familyx.mercbot.discord.Dms.Clean.after("LEADER_ACTION", java.time.Duration.ofHours(24)),
-                new EmbedBuilder()
+        threads.getObject().send(c.id(), new EmbedBuilder()
                 .setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
-                .setTitle(emoji + "  " + capitalise(happened)).setDescription(toRequester).build()));
+                .setTitle(emoji + "  " + capitalise(happened)).setDescription(toRequester).build());
         panels.refresh(c.id());
         Thread.ofVirtual().start(boards::refresh);
     }

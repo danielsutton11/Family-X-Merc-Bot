@@ -328,13 +328,12 @@ public class OutsideService {
         feed.contract(now, "⏸️", "paused by a leader", "possible defensive merc service");
         audit.log(leader, "CONTRACT_PAUSED", "contract:" + c.id(), null, Map.of("reason", "defensive"),
                 "Paused **" + c.ref() + "** (possible defensive merc service)");
-        requesters.requester(c.requesterId()).ifPresent(r -> dms.send(r.discordId(),
-                com.familyx.mercbot.discord.Dms.Clean.when("DEFENSIVE_PAUSE", "contract:" + c.id()), new EmbedBuilder()
+        threads.getObject().send(c.id(), new EmbedBuilder()
                 .setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref()).setTitle("⏸️  Paused by a leader")
                 .setDescription("Another group seems to be putting your targets in hospital to protect them, so our "
-                        + "hits wouldn't land. Your contract is paused; hits so far are still billed. Use the "
-                        + "contract's chat if you'd like to talk it through.")
-                .build(), threads.getObject().chatRows(c.id())));
+                        + "hits wouldn't land. Your contract is paused; hits so far are still billed. Reply here "
+                        + "if you'd like to talk it through.")
+                .build());
         panels.refresh(c.id());
         Thread.ofVirtual().start(() -> boards.getObject().refresh());
         TextChannel ch = leaders();

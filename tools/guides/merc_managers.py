@@ -42,7 +42,7 @@ blocks = [
           "live straight away. Others post an <b>approval card</b> in #merc-management showing the contract, targets, "
           "conditions, total and the requester's reputation history:"),
     ("ul", [
-        "<b>Approve</b>: the contract goes live, the requester is told, and its contract chat opens.",
+        "<b>Approve</b>: the contract goes live and the requester is told in its thread.",
         "<b>Reject…</b>: a box asks for a reason, which is sent to the requester.",
         "<b>Priority ▾</b>: higher-priority contracts sit higher on the boards.",
     ]),
@@ -69,13 +69,18 @@ blocks = [
              "changes to <b>\"Final invoice waiting for attack logs\"</b> after 10 minutes and the invoice holds until "
              "a working key is added. The KEY PROBLEM card tells you which faction."),
 
-    ("h1", "4. Contract chat"),
-    ("p", "Every contract gets a private thread in <b>#merc-contract-chat</b> as soon as it goes live (auto-accepted "
-          "or approved). The requester and every Merc Manager are added to it. Requesters can only see their own "
-          "threads; Merc Managers can see them all. Talk to the requester there."),
-    ("p", "The bot also posts in the thread when a war contract switches to every member, and when the requester "
-          "moves the start time or chooses members. A contract without a thread gets those notes in "
-          "#merc-management instead (1 day)."),
+    ("h1", "4. Contract threads"),
+    ("p", "Every contract gets a private thread in <b>#merc-contract-threads</b> as soon as the requester accepts "
+          "the quote (so also while it waits for approval). The bot opens it with one message tagging the requester "
+          "and <b>@Merc Managers</b>, which adds you all and pings you once per new contract. Requesters can only see "
+          "their own threads; Merc Managers can see them all. Talk to the requester there."),
+    ("p", "The requester's <b>control panel</b> is always the last message: once the thread has been quiet for a "
+          "minute it's moved back under the newest message (silently, so nobody is notified). You can use its "
+          "Manage ▾ too; the thread says which Merc Manager changed what. Everything the bot used to DM the "
+          "requester is posted in the thread instead: approval, invoices, payment notes, overdue reminders and the "
+          "defensive pause notice. Requesters don't need DMs open any more."),
+    ("p", "Mercs see every open contract as a read-only card in <b>#merc-contracts</b>, updated as it changes and "
+          "removed when it ends. Cards don't show the requester, the price or the bill."),
     ("p", "Messages sent through the old inbox still show on the contract (Leader panel → Contracts). /merc-setup "
           "removes #merc-inbox once no request is waiting for approval."),
 
@@ -205,12 +210,14 @@ blocks = [
         ["Faction news read (payments, credits)", "Every 5 min"],
         ["Final invoice after a contract ends", "About 6 min, once every attack log is read"],
         ["War contracts switched to every member", "Within a minute of the war starting"],
-        ["Contract chat opened", "As the contract goes live (any missed are retried every minute)"],
+        ["Contract thread opened", "When the quote is accepted (any missed are retried every minute)"],
+        ["Control panel moved to the bottom", "Checked every minute; moves once the thread has been quiet a minute"],
+        ["#merc-contracts cards", "Updated as contracts change; added or removed within a minute"],
         ["Merits re-checked", "Daily"],
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 166 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 167 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

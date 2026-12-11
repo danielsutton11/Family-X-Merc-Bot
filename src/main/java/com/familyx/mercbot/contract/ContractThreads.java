@@ -28,9 +28,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Each live contract's private thread in #merc-contract-chat, where the requester and Merc Managers
- * talk (replaces the inbox). Opened as soon as the contract goes live; a job every minute opens any
- * that are missing (contracts live before this existed, or a Discord hiccup).
+ * Each contract's private thread in #merc-contract-threads: the requester and Merc Managers talk
+ * there, the control panel sits at the bottom, and everything the bot used to DM the requester
+ * (approval, invoices, reminders, notices) is posted there. Opened when the quote is accepted; a
+ * job every minute opens any that are missing (older contracts, or a Discord hiccup).
  */
 @Service
 public class ContractThreads {
@@ -46,6 +47,10 @@ public class ContractThreads {
     private final Layout layout;
     private final BotProperties props;
     private final ObjectProvider<JDA> jda;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ControlPanelService panels;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.discord.Dms dms;
 
     public ContractThreads(ContractRepository contracts, RequestRepositories requesters, TierRepository tiers,
                            ResultsFeed feed, ChannelCards cards, Layout layout, BotProperties props,
@@ -79,7 +84,11 @@ public class ContractThreads {
         }
     }
 
-    /** Creates the thread and adds the requester and every Merc Manager. Does nothing if it already has one. */
+    /**
+     * Creates the thread, then posts one message tagging the requester and the Merc Managers role,
+     * which adds them all (a tag in a private thread adds whoever it names) and pings them once,
+     * then the control panel. Does nothing if it already has one.
+     */
     public synchronized void open(Contract c) {
         Contract now = contracts.find(c.id()).orElse(c);
         if (now.threadId() != null) {
@@ -101,29 +110,64 @@ public class ContractThreads {
         }
         contracts.setThread(now.id(), thread.getIdLong());
         Long requester = requesters.requester(now.requesterId()).map(RequestRepositories.Requester::discordId).orElse(null);
-        if (requester != null) {
-            thread.addThreadMemberById(requester).queue(null,
-                    e -> log.info("Couldn't add the requester of {} to its thread: {}", now.ref(), e.getMessage()));
+        String tags = (requester == null ? "" : "<@" + requester + "> ")
+                + (props.mercManagerRoleId() == 0 ? "" : "<@&" + props.mercManagerRoleId() + ">");
+        try {
+            thread.sendMessage(tags.isBlank() ? "\u200b" : tags.trim()).setEmbeds(starter(now))
+                    .setAllowedMentions(java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.USER,
+                            net.dv8tion.jda.api.entities.Message.MentionType.ROLE))
+                    .complete();
+        } catch (Exception e) {
+            log.info("Couldn't post in the thread for {}: {}", now.ref(), e.getMessage());
         }
-        addManagers(thread);
-        thread.sendMessage(requester == null ? "" : "<@" + requester + ">")
-                .setEmbeds(starter(now))
-                .queue(null, e -> log.info("Couldn't post in the thread for {}: {}", now.ref(), e.getMessage()));
+        panels.postInThread(now.id());
     }
 
-    private void addManagers(ThreadChannel thread) {
-        Guild guild = thread.getGuild();
-        Role managers = guild.getRoleById(props.mercManagerRoleId());
-        if (managers == null) {
+    /**
+     * Posts a message for the requester in the contract's thread (the panel then moves back under
+     * it), or DMs it when the contract has no thread. {@code done} (may be null) says whether it got through.
+     */
+    public void send(long contractId, MessageEmbed embed, net.dv8tion.jda.api.utils.FileUpload file,
+                     java.util.function.Consumer<Boolean> done, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
+        Contract c = contracts.find(contractId).orElse(null);
+        JDA api = jda.getIfAvailable();
+        ThreadChannel thread = c == null || c.threadId() == null || api == null ? null : api.getThreadChannelById(c.threadId());
+        if (thread == null) {
+            Long requester = c == null ? null
+                    : requesters.requester(c.requesterId()).map(RequestRepositories.Requester::discordId).orElse(null);
+            if (requester == null) {
+                if (done != null) {
+                    done.accept(false);
+                }
+                return;
+            }
+            if (file != null) {
+                dms.send(requester, embed, file, done == null ? ok -> { } : done, rows);
+            } else {
+                dms.send(requester, (com.familyx.mercbot.discord.Dms.Clean) null, embed, done == null ? ok -> { } : done, rows);
+            }
             return;
         }
-        guild.findMembersWithRoles(managers).onSuccess(list -> {
-            for (Member m : list) {
-                if (!m.getUser().isBot()) {
-                    thread.addThreadMember(m).queue(null, e -> { });
-                }
+        var msg = new net.dv8tion.jda.api.utils.messages.MessageCreateBuilder().setEmbeds(embed)
+                .setComponents(java.util.List.of(rows));
+        if (file != null) {
+            msg.setFiles(file);
+        }
+        thread.sendMessage(msg.build()).queue(m -> {
+            panels.moveToBottomSoon(contractId);
+            if (done != null) {
+                done.accept(true);
+            }
+        }, e -> {
+            log.info("Couldn't post in the thread for {}: {}", c.ref(), e.getMessage());
+            if (done != null) {
+                done.accept(false);
             }
         });
+    }
+
+    public void send(long contractId, MessageEmbed embed, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
+        send(contractId, embed, null, null, rows);
     }
 
     private MessageEmbed starter(Contract c) {
@@ -134,7 +178,8 @@ public class ContractThreads {
                 + (c.endsAt() == null ? "no end" : SHOW.format(c.endsAt()) + " TCT");
         return new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
                 .setTitle("💬  Contract chat")
-                .setDescription("Chat about this contract here. Merc Managers can read and reply.\n-# " + tier + " · "
+                .setDescription("Chat about this contract here. Merc Managers can read and reply. Your control panel, "
+                        + "invoices and updates are posted here too.\n-# " + tier + " · "
                         + c.attack().label + " · " + when)
                 .build();
     }
@@ -177,7 +222,8 @@ public class ContractThreads {
         Long threadId = contracts.find(c.id()).map(Contract::threadId).orElse(null);
         ThreadChannel thread = api == null || threadId == null ? null : api.getThreadChannelById(threadId);
         if (thread != null) {
-            thread.sendMessageEmbeds(embed).queue(null, e -> cards.post(Layout.CH_LEADERS, kind, embed, keep));
+            thread.sendMessageEmbeds(embed).queue(m -> panels.moveToBottomSoon(c.id()),
+                    e -> cards.post(Layout.CH_LEADERS, kind, embed, keep));
             return;
         }
         cards.post(Layout.CH_LEADERS, kind, embed, keep);

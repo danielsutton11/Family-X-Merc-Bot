@@ -7,16 +7,13 @@ blocks = [
           "quote, and the bot does the rest: it puts your targets in front of the right mercs, checks every hit "
           "against Torn's attack log, and sends you one invoice when the contract ends. You only pay for hits "
           "that meet what you asked for."),
-    ("p", "Everything after your first click happens in private messages that only you can see, in DMs from the "
-          "bot, and in your contract's private chat. Nobody else sees what you asked for, and you're never named "
-          "in public channels."),
+    ("p", "Everything after your first click happens in private messages that only you can see, and in your "
+          "contract's private thread. Nobody else sees what you asked for, and you're never named in public "
+          "channels. The bot doesn't DM you."),
 
     ("h1", "2. Before you start"),
     ("ul", [
         "The <b>Verified</b> role in the Family X Discord, with your Torn account linked to Discord.",
-        "<b>DMs from server members turned on.</b> Your control panel and invoices arrive by DM. The bot sends a "
-        "quick test DM when you start and asks you to turn DMs on if it can't get through. That test DM deletes "
-        "itself after about a minute.",
         "Money in Torn to pay the invoice when the contract ends.",
     ]),
 
@@ -92,20 +89,21 @@ blocks = [
 
     ("h1", "5. Approval"),
     ("p", "When you accept, the contract goes live straight away if you're in a Family X faction, or if your "
-          "reputation score is 70 or more. Otherwise a Merc Manager approves it first. You get a DM either way: "
-          "\"approved and live\" (it deletes itself after an hour) or the reason it was turned down."),
+          "reputation score is 70 or more. Otherwise a Merc Manager approves it first. You're told in your "
+          "contract's thread either way: \"approved and live\", or the reason it was turned down."),
 
-    ("h1", "6. Your contract chat"),
-    ("p", "As soon as a contract goes live it gets a private thread in <b>#merc-contract-chat</b>, with you and the "
-          "Merc Managers in it. Use it for questions, priorities or anything else about the contract. Nobody else "
-          "can see it."),
-    ("p", "Your control panel links to it, and so do invoice and reminder DMs. The bot also posts there when a war "
-          "contract switches to every member, and when you change the start time or the members."),
+    ("h1", "6. Your contract thread"),
+    ("p", "As soon as you accept a quote, the contract gets a private thread in <b>#merc-contract-threads</b>. You "
+          "and the Merc Managers are tagged in it, which adds you. Only you and the Merc Managers can see it."),
+    ("p", "Use it for questions, priorities or anything else about the contract. Everything about your contract "
+          "is posted there: approval, your invoice, payment notes, reminders, and notes when a war contract switches "
+          "to every member or the start time or members change. Your control panel always sits at the bottom."),
 
     ("h1", "7. Your control panel"),
-    ("p", "Once the contract is live you get a <b>control panel DM</b> that updates itself. It shows the hits so far, "
-          "the bill so far, how many targets are on the boards, the conditions, and a link to your contract chat. "
-          "Everything you can change is under <b>Manage ▾</b>:"),
+    ("p", "Your <b>control panel</b> is the last message in your contract thread and updates itself. When people "
+          "talk in the thread, it moves back to the bottom once things go quiet for a minute. It shows the hits so "
+          "far, the bill so far, how many targets are on the boards and the conditions. Everything you can change is "
+          "under <b>Manage ▾</b>. Merc Managers can use it too, and the thread says when they change something."),
     ("table", ["Manage ▾", "What it does"], [
         ["Pause / Resume", "Takes your targets off the boards, or puts them back. Hits while paused are rejected."],
         ["Change conditions", "Status, revivable, early discharge, players abroad, hit count or end time. Applies "
@@ -128,17 +126,17 @@ blocks = [
           "invoice in a few minutes\". The bot waits until every attack that started before the end has reached "
           "Torn's attack log, usually about 6 minutes, so you get one invoice with every hit on it. There are no "
           "follow-up invoices."),
-    ("p", "The invoice DM shows:"),
+    ("p", "The invoice is posted in your contract thread and shows:"),
     ("ul", [
         "every hit: merc, target, time, the tier it was billed at (and why, if lower), and a link to the attack log;",
         "any discount, and the total;",
-        "the due time (48 hours) and who to pay, with a <b>Start trade</b> button and a <b>Contract chat</b> button;",
+        "the due time (48 hours) and who to pay, with a <b>Start trade</b> button;",
         "a spreadsheet of every hit, attached.",
     ]),
     ("note", "<b>To pay:</b> trade the total to the payee named on the invoice and put the contract number (e.g. "
-             "C-0143) in the trade description. A leader confirms the payment and you get a \"Paid in full\" DM. "
-             "You can pay in parts: you'll get a DM showing what's left each time."),
-    ("p", "If it's not paid by the due time, you get a reminder DM with a trade link. If your contract has no end "
+             "C-0143) in the trade description. A leader confirms the payment and \"Paid in full\" is posted in your "
+             "thread. You can pay in parts: the thread shows what's left each time."),
+    ("p", "If it's not paid by the due time, a reminder with a trade link is posted in your thread. If your contract has no end "
           "time, you get an interim invoice each week (Monday 00:00 TCT) for the hits so far."),
 
     ("h1", "9. What you're billed"),
@@ -167,15 +165,6 @@ blocks = [
     ("p", "Merc Managers can also adjust your score, give discounts, or blacklist a requester who doesn't pay. A "
           "blacklisted requester is told the reason when they try to request."),
 
-    ("h1", "11. Your DMs tidy themselves up"),
-    ("table", ["DM", "Deleted"], [
-        ["\"DMs are working\" test", "After about a minute"],
-        ["Approved and live", "After an hour"],
-        ["Reason your request was turned down", "After 7 days"],
-        ["Control panel", "7 days after the contract ends and is paid"],
-        ["Part-payment notes and reminders", "Once you've paid in full"],
-        ["Invoices and \"Paid in full\" receipts", "Kept"],
-    ], [0.55, 0.45]),
 ]
 
 if __name__ == "__main__":
