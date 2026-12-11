@@ -201,6 +201,12 @@ public class TargetRepository {
     }
 
     /** "Hit specific member": one hit allowed despite the conditions (scope doc 4.4). */
+    /** Takes back a target's unused one-off hit; true if there was one. */
+    public boolean removeOverride(long targetId) {
+        return jdbc.sql("DELETE FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL")
+                .param(targetId).update() > 0;
+    }
+
     public void addOverride(long targetId, String kind) {
         jdbc.sql("INSERT INTO target_override (contract_target_id, kind) VALUES (?, ?)").params(targetId, kind).update();
     }

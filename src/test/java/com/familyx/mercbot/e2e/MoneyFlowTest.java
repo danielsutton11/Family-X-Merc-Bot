@@ -451,4 +451,18 @@ class MoneyFlowTest extends E2eTest {
         jdbc.sql("UPDATE contract SET starts_at = now() - interval '1 minute' WHERE id = ?").param(later.id()).update();
         assertThat(contracts.toWarn(lead)).as("already started: no warning").isEmpty();
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.familyx.mercbot.board.TargetRepository targetRepo;
+
+    @Test
+    void unusedOverrideCanBeTakenBack() {
+        Contract c = gold(1, TAMSIN);
+        long row = targetRepo.forContract(c.id()).getFirst().id();
+        targetRepo.addOverride(row, "STATUS");
+        assertThat(targetRepo.forContract(c.id()).getFirst().hasOverride()).isTrue();
+        assertThat(targetRepo.removeOverride(row)).isTrue();
+        assertThat(targetRepo.forContract(c.id()).getFirst().hasOverride()).isFalse();
+        assertThat(targetRepo.removeOverride(row)).as("nothing left to remove").isFalse();
+    }
 }

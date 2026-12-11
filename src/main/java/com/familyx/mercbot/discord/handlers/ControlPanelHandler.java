@@ -239,6 +239,7 @@ public class ControlPanelHandler implements InteractionHandler {
                         yield memberModeScreen(c, event.getUser().getIdLong(), null);
                     }
                     case "override" -> overrideScreen(c, null);
+                    case "unoverride" -> unoverrideScreen(c, null);
                     case "end" -> Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
                                     .setTitle("⏹️  End this contract now?")
                                     .setDescription("No more hits will count. The hits made so far are invoiced.").build(),
@@ -304,6 +305,21 @@ public class ControlPanelHandler implements InteractionHandler {
                                 .setColor(Panels.GOOD).setTitle("🎯  One hit allowed on " + t.get().name())
                                 .setDescription("They show on the board, flagged \"📌 Requester Override (1 hit)\", as soon "
                                         + "as they can be hit.").build()).build())
+                        .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
+            }
+            case "unpick" -> {
+                long targetRow = Long.parseLong(v);
+                Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.id() == targetRow).findFirst();
+                String name = t.map(x -> x.name() == null ? "Player " + x.tornId() : x.name()).orElse("that member");
+                if (!targets.removeOverride(targetRow)) {
+                    unoverrideScreen(c, "❌ " + name + "'s override was already used or removed.").show(event);
+                    return;
+                }
+                noteChange(c, event.getUser().getIdLong(), "removed the override on " + name);
+                changed(c.id());
+                event.editMessage(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
+                                .setColor(Panels.GOOD).setTitle("📌  Override removed: " + name)
+                                .setDescription("They're back to the contract's normal conditions.").build()).build())
                         .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
             }
             case "mmode" -> {
@@ -658,6 +674,35 @@ public class ControlPanelHandler implements InteractionHandler {
         if (rows.isEmpty()) {
             return Screen.of(eb.setDescription("This contract has no targets right now.").build(),
                     ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
+        }
+        return new Screen(eb.build(), rows);
+    }
+
+    private Screen unoverrideScreen(Contract c, String notice) {
+        List<BoardTarget> list = targets.forContract(c.id()).stream().filter(BoardTarget::hasOverride)
+                .sorted(java.util.Comparator.comparing((BoardTarget t) -> t.name() == null ? "" : t.name(),
+                        String.CASE_INSENSITIVE_ORDER)).toList();
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref() + " · REMOVE OVERRIDE")
+                .setTitle("📌  Take back a one-off hit")
+                .setDescription((notice == null ? "" : notice + "\n\n")
+                        + "Pick a member whose override hasn't been used. They go back to the contract's normal "
+                        + "conditions." + Panels.GAP);
+        if (list.isEmpty()) {
+            return Screen.of(eb.setDescription((notice == null ? "" : notice + "\n\n")
+                            + "Nobody has an unused override right now.").build(),
+                    ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
+        }
+        List<ActionRow> rows = new ArrayList<>();
+        for (int i = 0; i < MAX_LISTS && i * LIST_SIZE < list.size(); i++) {
+            List<BoardTarget> chunk = list.subList(i * LIST_SIZE, Math.min(list.size(), (i + 1) * LIST_SIZE));
+            StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "unpick", c.id(), i))
+                    .setPlaceholder(list.size() <= LIST_SIZE ? "Remove the override on…"
+                            : initial(chunk.getFirst()) + "–" + initial(chunk.getLast()) + " (" + chunk.size() + ")");
+            for (BoardTarget t : chunk) {
+                menu.addOption(t.name() == null ? "Player " + t.tornId() : t.name(), Long.toString(t.id()),
+                        "[" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level()));
+            }
+            rows.add(ActionRow.of(menu.build()));
         }
         return new Screen(eb.build(), rows);
     }

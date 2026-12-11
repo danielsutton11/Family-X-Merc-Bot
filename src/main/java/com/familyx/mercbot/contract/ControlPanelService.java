@@ -506,6 +506,10 @@ public class ControlPanelService {
                 if (!c.mercMe()) {
                     manage.addOption("Hit specific user", "override", "Allow one hit on a user the conditions hide",
                             Emoji.fromUnicode("🎯"));
+                    if (list.stream().anyMatch(BoardTarget::hasOverride)) {
+                        manage.addOption("Remove override…", "unoverride", "Take back a one-off hit that hasn't been used",
+                                Emoji.fromUnicode("📌"));
+                    }
                 }
                 manage.addOption("End now", "end", "Close the contract and invoice the hits made so far",
                         Emoji.fromUnicode("⏹️"));
