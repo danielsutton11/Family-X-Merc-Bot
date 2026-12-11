@@ -58,6 +58,11 @@ public final class BoardRules {
         }
         switch (t.lastState()) {
             case "Hospital", "Jail" -> {
+                // In a hospital abroad they come out abroad: hidden like any abroad player when the
+                // contract skips them (and no override), so they're never "coming up".
+                if (t.hospitalAbroad() && !t.conditions().allowOverseas() && !t.hasOverride()) {
+                    return Verdict.HIDDEN_TRAVELLING;
+                }
                 return Verdict.NOT_YET;
             }
             case "Traveling" -> {

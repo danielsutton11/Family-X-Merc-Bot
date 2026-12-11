@@ -782,4 +782,33 @@ class UnitTests {
         assertEquals("no hits left on that target", com.familyx.mercbot.hit.HitRules.rejectReason(
                 java.util.Optional.of(BoardRules.Verdict.DONE), true), "an override doesn't add hits");
     }
+
+    private static BoardTarget inHospital(boolean abroad, boolean allowOverseas, boolean override) {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        var c = new com.familyx.mercbot.request.Conditions(Choices.Status.ANY, 30, false, true, allowOverseas);
+        return new BoardTarget(1, 1, "C-0001", "ACTIVE", 1, 0, now, true, "Foes", 10, Choices.Attack.HOSPITALIZE, c,
+                null, null, 42, "Andy", 50, 7L, "Hospital", now.plusSeconds(600), null, false, false,
+                now.minusSeconds(7200), "Offline", null, false, null, 0, override, false, now, abroad);
+    }
+
+    @Test
+    void hospitalAbroadIsHiddenWhenTheContractSkipsPlayersAbroad() {
+        var ts = com.familyx.mercbot.board.TargetRepository.TornState.class;
+        org.junit.jupiter.api.Assertions.assertTrue(
+                com.familyx.mercbot.board.TargetRepository.TornState.inHospitalAbroad("Hospital", "In a Swiss hospital for 2 hrs"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                com.familyx.mercbot.board.TargetRepository.TornState.inHospitalAbroad("Hospital", "In an Emirati hospital for 12 mins"));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                com.familyx.mercbot.board.TargetRepository.TornState.inHospitalAbroad("Hospital", "In hospital for 2 hrs 3 mins"));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                com.familyx.mercbot.board.TargetRepository.TornState.inHospitalAbroad("Abroad", "In a Swiss hospital"));
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        assertEquals(BoardRules.Verdict.HIDDEN_TRAVELLING, BoardRules.verdict(inHospital(true, false, false), now));
+        assertEquals(BoardRules.Verdict.NOT_YET, BoardRules.verdict(inHospital(true, true, false), now), "abroad allowed");
+        assertEquals(BoardRules.Verdict.NOT_YET, BoardRules.verdict(inHospital(true, false, true), now), "override");
+        assertEquals(BoardRules.Verdict.NOT_YET, BoardRules.verdict(inHospital(false, false, false), now), "Torn hospital");
+        org.junit.jupiter.api.Assertions.assertFalse(BoardRules.showEarly(inHospital(true, false, false), now,
+                java.time.Duration.ofHours(1)), "never 'coming up'");
+        assertNotEquals(null, ts);
+    }
 }

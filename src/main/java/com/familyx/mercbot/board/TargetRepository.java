@@ -25,7 +25,22 @@ public class TargetRepository {
                               Instant statusUntil, String statusDetails, Boolean revivable, Boolean earlyDischarge,
                               Instant lastActionAt, String lastActionStatus, Instant availableAt, boolean onBoard,
                               Integer hitsRequired, int hitsDone, boolean hasOverride, boolean inRankedWar,
-                              Instant lastCheckedAt) {
+                              Instant lastCheckedAt, boolean hospitalAbroad) {
+
+        public BoardTarget(long id, long contractId, String ref, String contractStatus, int tierId, int priority,
+                           Instant contractCreated, boolean factionTarget, String targetFactionName,
+                           int targetCount, Attack attack, Conditions conditions, Instant startsAt, Instant endsAt,
+                           long tornId, String name, Integer level, Long factionId, String lastState,
+                           Instant statusUntil, String statusDetails, Boolean revivable, Boolean earlyDischarge,
+                           Instant lastActionAt, String lastActionStatus, Instant availableAt, boolean onBoard,
+                           Integer hitsRequired, int hitsDone, boolean hasOverride, boolean inRankedWar,
+                           Instant lastCheckedAt) {
+            this(id, contractId, ref, contractStatus, tierId, priority, contractCreated, factionTarget,
+                    targetFactionName, targetCount, attack, conditions, startsAt, endsAt, tornId, name, level,
+                    factionId, lastState, statusUntil, statusDetails, revivable, earlyDischarge, lastActionAt,
+                    lastActionStatus, availableAt, onBoard, hitsRequired, hitsDone, hasOverride, inRankedWar,
+                    lastCheckedAt, false);
+        }
 
         /** Hit count contracts stop showing a target once its hits are done. */
         public boolean hitsLeft() {
@@ -35,7 +50,22 @@ public class TargetRepository {
 
     /** One target's state as read from Torn. */
     public record TornState(String state, Instant until, String details, Boolean revivable, Boolean earlyDischarge,
-                            Instant lastActionAt, String lastActionStatus, Integer level, String name) { }
+                            Instant lastActionAt, String lastActionStatus, Integer level, String name,
+                            boolean hospitalAbroad) {
+
+        public TornState(String state, Instant until, String details, Boolean revivable, Boolean earlyDischarge,
+                         Instant lastActionAt, String lastActionStatus, Integer level, String name) {
+            this(state, until, details, revivable, earlyDischarge, lastActionAt, lastActionStatus, level, name, false);
+        }
+
+        private static final java.util.regex.Pattern ABROAD_HOSPITAL =
+                java.util.regex.Pattern.compile("(?i)^\\s*in an? [a-z' -]+ hospital\\b");
+
+        /** Torn's description says where: "In hospital for 2 hrs" (Torn) vs "In a Swiss hospital for 2 hrs". */
+        public static boolean inHospitalAbroad(String state, String description) {
+            return "Hospital".equals(state) && description != null && ABROAD_HOSPITAL.matcher(description).find();
+        }
+    }
 
     private final JdbcClient jdbc;
 
@@ -131,10 +161,10 @@ public class TargetRepository {
                         UPDATE contract_target SET last_state = ?, status_until = ?, status_details = ?,
                                revivable = ?, early_discharge = ?, last_action_at = ?, last_action_status = ?,
                                level = coalesce(?, level), target_name = coalesce(?, target_name),
-                               available_at = ?, in_ranked_war = ?, last_checked_at = now()
+                               available_at = ?, in_ranked_war = ?, hospital_abroad = ?, last_checked_at = now()
                         WHERE id = ?""")
                 .params(s.state(), ts(s.until()), s.details(), s.revivable(), s.earlyDischarge(), ts(s.lastActionAt()),
-                        s.lastActionStatus(), s.level(), s.name(), ts(availableAt), inRankedWar, id)
+                        s.lastActionStatus(), s.level(), s.name(), ts(availableAt), inRankedWar, s.hospitalAbroad(), id)
                 .update();
     }
 
@@ -247,6 +277,7 @@ public class TargetRepository {
                 rs.getString("status_details"), bool(rs, "revivable"), bool(rs, "early_discharge"),
                 instant(rs, "last_action_at"), rs.getString("last_action_status"), instant(rs, "available_at"),
                 rs.getBoolean("on_board"), integer(rs, "hits_required"), rs.getInt("hits_done"),
-                rs.getBoolean("has_override"), rs.getBoolean("in_ranked_war"), instant(rs, "last_checked_at"));
+                rs.getBoolean("has_override"), rs.getBoolean("in_ranked_war"), instant(rs, "last_checked_at"),
+                rs.getBoolean("hospital_abroad"));
     }
 }

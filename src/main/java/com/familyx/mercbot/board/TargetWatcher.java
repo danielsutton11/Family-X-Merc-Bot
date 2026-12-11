@@ -149,7 +149,9 @@ public class TargetWatcher {
                     m.has("is_revivable") ? m.path("is_revivable").asBoolean() : null,
                     m.has("has_early_discharge") ? m.path("has_early_discharge").asBoolean() : null,
                     epoch(m.path("last_action").path("timestamp")), text(m.path("last_action").path("status")),
-                    m.has("level") ? m.path("level").asInt() : null, text(m.path("name")));
+                    m.has("level") ? m.path("level").asInt() : null, text(m.path("name")),
+                    TornState.inHospitalAbroad(m.path("status").path("state").asText(null),
+                            text(m.path("status").path("description"))));
             targets.updateState(t.id(), s, availableAt(t, s, inWar, now), inWar);
             wentIntoHospital(t, s, now);
         }
@@ -167,7 +169,9 @@ public class TargetWatcher {
         TornState s = new TornState(p.path("status").path("state").asText(null), epoch(p.path("status").path("until")),
                 text(p.path("status").path("details")), p.has("revivable") ? p.path("revivable").asBoolean() : null,
                 null, epoch(p.path("last_action").path("timestamp")), text(p.path("last_action").path("status")),
-                p.has("level") ? p.path("level").asInt() : null, text(p.path("name")));
+                p.has("level") ? p.path("level").asInt() : null, text(p.path("name")),
+                TornState.inHospitalAbroad(p.path("status").path("state").asText(null),
+                        text(p.path("status").path("description"))));
         targets.updateState(t.id(), s, availableAt(t, s, false, now), false);
         wentIntoHospital(t, s, now);
     }
