@@ -79,6 +79,8 @@ public class ControlPanelHandler implements InteractionHandler {
     private com.familyx.mercbot.request.TornLookups lookups;
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.discord.Access access;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.hit.RejectedHits rejectedHits;
 
     public ControlPanelHandler(ContractRepository contracts, RequestRepositories requesters, TargetRepository targets,
                                ControlPanelService panels, ResultsFeed feed, BoardService boards, Layout layout,
@@ -246,6 +248,7 @@ public class ControlPanelHandler implements InteractionHandler {
                     }
                     case "override" -> overrideScreen(c, null);
                     case "unoverride" -> unoverrideScreen(c, null);
+                    case "accepthit" -> acceptHitScreen(c, null);
                     case "end" -> Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
                                     .setTitle("⏹️  End this contract now?")
                                     .setDescription("No more hits will count. The hits made so far are invoiced.").build(),
@@ -312,6 +315,21 @@ public class ControlPanelHandler implements InteractionHandler {
                                 .setDescription("They show on the board, flagged \"📌 Requester Override (1 hit)\", as soon "
                                         + "as they can be hit.").build()).build())
                         .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
+            }
+            case "acchit" -> {
+                InteractionHook hook = Screen.deferInPlace(event);
+                var out = rejectedHits.accept(c.id(), Long.parseLong(v));
+                if (!out.ok()) {
+                    acceptHitScreen(c, "❌ " + out.message()).show(hook);
+                    return;
+                }
+                noteChange(c, event.getUser().getIdLong(), "accepted a rejected hit: " + out.message());
+                changed(c.id());
+                hook.editOriginal(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
+                                .setColor(Panels.GOOD).setTitle("✅  Hit accepted")
+                                .setDescription(out.message() + "\nIt's added to the bill and counted for the merc.")
+                                .build()).build())
+                        .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
             }
             case "unpick" -> {
                 long targetRow = Long.parseLong(v);
@@ -746,6 +764,37 @@ public class ControlPanelHandler implements InteractionHandler {
         return "\"" + q + "\" matches " + partial.size() + " targets ("
                 + partial.stream().limit(5).map(ControlPanelHandler::nameOf).collect(java.util.stream.Collectors.joining(", "))
                 + (partial.size() > 5 ? ", …" : "") + "). Use their ID or full name.";
+    }
+
+    private static final java.time.format.DateTimeFormatter HIT_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(java.time.ZoneOffset.UTC);
+
+    private Screen acceptHitScreen(Contract c, String notice) {
+        var list = rejectedHits.list(c.id());
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref() + " · ACCEPT A HIT")
+                .setTitle("✅  Count a rejected hit")
+                .setDescription((notice == null ? "" : notice + "\n\n")
+                        + "Pick a hit the bot turned down. It's billed as it would have been (tier, price, faction "
+                        + "cut) and paid to the merc who made it. The " + com.familyx.mercbot.hit.RejectedHits.LIMIT + " most recent are listed."
+                        + Panels.GAP);
+        if (list.isEmpty()) {
+            return Screen.of(eb.setDescription((notice == null ? "" : notice + "\n\n")
+                            + "There are no rejected hits to accept.").build(),
+                    ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
+        }
+        StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "acchit", c.id()))
+                .setPlaceholder("Accept the hit on…");
+        for (var h : list) {
+            String target = h.targetName() == null ? "Player " + h.targetTornId() : h.targetName();
+            String merc = h.mercName() == null ? (h.mercId() == null ? "unknown" : "[" + h.mercId() + "]") : h.mercName();
+            menu.addOption(cut(target + " by " + merc, 100), Long.toString(h.hitId()),
+                    cut(HIT_TIME.format(h.started()) + " TCT" + (h.reason() == null ? "" : " · " + h.reason()), 100));
+        }
+        return new Screen(eb.build(), List.of(ActionRow.of(menu.build())));
+    }
+
+    private static String cut(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     private Screen unoverrideScreen(Contract c, String notice) {

@@ -121,6 +121,9 @@ blocks = [
         ["Hit specific member", "Allows one hit on a member your conditions hide: pick them from the lists, or press "
                                 "Enter ID, name or link. They show on the board marked Override."],
         ["Remove override…", "Takes back a one-off hit that hasn't been used yet. Only shows when there is one."],
+        ["Accept a rejected hit…", "Counts a hit the bot turned down (for example, it started just before your "
+                                   "window). It's added to your bill like any other hit. Only shows while there is one "
+                                   "and before the final invoice."],
         ["End now", "Ends the contract. The invoice follows a few minutes later."],
         ["Cancel", "Only before the first accepted hit. Nothing is billed."],
     ], [0.3, 0.7]),

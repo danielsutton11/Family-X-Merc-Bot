@@ -472,4 +472,30 @@ class MoneyFlowTest extends E2eTest {
         assertThat(targetRepo.forContract(c.id()).getFirst().hasOverride()).isFalse();
         assertThat(targetRepo.removeOverride(row)).as("nothing left to remove").isFalse();
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.familyx.mercbot.hit.RejectedHits rejectedHits;
+
+    @Test
+    void rejectedHitCanBeAcceptedFromThePanelAndIsBilledNormally() {
+        Contract c = gold(1, TAMSIN);
+        jdbc.sql("UPDATE contract SET status = 'PAUSED' WHERE id = ?").param(c.id()).update();
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        assertThat(rows("SELECT accepted, reject_reason FROM hit")).singleElement().satisfies(h -> assertThat(h)
+                .containsEntry("accepted", false).containsEntry("reject_reason", "contract paused or ended"));
+        jdbc.sql("UPDATE contract SET status = 'ACTIVE' WHERE id = ?").param(c.id()).update();
+
+        var list = rejectedHits.list(c.id());
+        assertThat(list).hasSize(1);
+        var out = rejectedHits.accept(c.id(), list.getFirst().hitId());
+        assertThat(out.ok()).as(out.message()).isTrue();
+        assertThat(rows("SELECT accepted, reject_reason, billed_amount FROM hit")).singleElement().satisfies(h -> assertThat(h)
+                .containsEntry("accepted", true).containsEntry("billed_amount", 2_900_000L));
+        assertThat(count("SELECT count(*) FROM hit_share WHERE role = 'STARTER' AND merc_id = ?", VEXA)).isEqualTo(1);
+        assertThat(count("SELECT hits_done FROM contract_target WHERE contract_id = ?", c.id())).isEqualTo(1);
+        assertThat(rejectedHits.list(c.id())).isEmpty();
+        assertThat(rejectedHits.accept(c.id(), list.getFirst().hitId()).ok()).as("only once").isFalse();
+        moneyAddsUp();
+    }
 }

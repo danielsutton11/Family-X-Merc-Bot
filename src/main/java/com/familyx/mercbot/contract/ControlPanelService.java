@@ -77,6 +77,9 @@ public class ControlPanelService {
     private com.familyx.mercbot.dm.DmRepository dmPanels;
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.discord.ThreadActivity activity;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.familyx.mercbot.hit.RejectedHits rejectedHits;
 
     public ControlPanelService(ObjectProvider<JDA> jda, ContractRepository contracts, TargetRepository targets,
                                TierRepository tiers, RequestRepositories requesters, PanelHashes hashes,
@@ -506,6 +509,10 @@ public class ControlPanelService {
                 if (!c.mercMe()) {
                     manage.addOption("Hit specific user", "override", "Allow one hit on a user the conditions hide",
                             Emoji.fromUnicode("🎯"));
+                    if (rejectedHits != null && !rejectedHits.list(c.id()).isEmpty()) {
+                        manage.addOption("Accept a rejected hit…", "accepthit", "Count a hit the bot turned down",
+                                Emoji.fromUnicode("✅"));
+                    }
                     if (list.stream().anyMatch(BoardTarget::hasOverride)) {
                         manage.addOption("Remove override…", "unoverride", "Take back a one-off hit that hasn't been used",
                                 Emoji.fromUnicode("📌"));
