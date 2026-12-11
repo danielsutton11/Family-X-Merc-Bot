@@ -702,4 +702,22 @@ class UnitTests {
         org.junit.jupiter.api.Assertions.assertTrue(capped.length() <= 1024, "fits in an embed field");
         org.junit.jupiter.api.Assertions.assertTrue(capped.contains(" more\n-#"), "says how many weren't listed");
     }
+
+    @Test
+    void rejectedFeedLineIsRewrittenOnceTheHitIsAccepted() {
+        var feed = com.familyx.mercbot.contract.FeedRepair.class;
+        var m = com.familyx.mercbot.contract.FeedRepair.REJECTED.matcher(
+                "✖️ **C-0006 · Helvete X** · 3rd_Eye [1262874] by **Hoezey** · rejected\n-# outside the contract window");
+        org.junit.jupiter.api.Assertions.assertTrue(m.matches());
+        assertEquals("✅ **C-0006 · Helvete X** · 3rd_Eye [1262874] hospitalized by **Hoezey**\n-# Gold · accepted after review",
+                com.familyx.mercbot.contract.FeedRepair.acceptedLine(m,
+                        new com.familyx.mercbot.contract.FeedRepair.Accepted("Gold", null, null, 0, false)));
+        assertEquals("✅ **C-0006 · Helvete X** · 3rd_Eye [1262874] hospitalized by **Hoezey** + 1 joiner\n-# Silver "
+                        + "(no Stricken on the finishing hit) · 1h 5m in hospital · accepted after review",
+                com.familyx.mercbot.contract.FeedRepair.acceptedLine(m, new com.familyx.mercbot.contract.FeedRepair.Accepted(
+                        "Silver", "no Stricken on the finishing hit", 3900, 1, false)));
+        org.junit.jupiter.api.Assertions.assertFalse(com.familyx.mercbot.contract.FeedRepair.REJECTED.matcher(
+                "✅ **C-0006 · Helvete X** · 3rd_Eye [1262874] hospitalized by **Hoezey**\n-# Gold").matches());
+        assertNotEquals(null, feed);
+    }
 }
