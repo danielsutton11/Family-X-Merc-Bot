@@ -226,7 +226,7 @@ blocks = [
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 176 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 177 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

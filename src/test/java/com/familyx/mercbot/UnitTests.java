@@ -739,4 +739,21 @@ class UnitTests {
         org.junit.jupiter.api.Assertions.assertTrue(com.familyx.mercbot.payment.PayeeChooser.mostRecent(List.of(
                 new com.familyx.mercbot.payment.PayeeChooser.Seen(a, null, false))).isEmpty(), "nobody read: take turns");
     }
+
+    @Test
+    void overrideTargetCanBeTypedAsIdNameOrLink() {
+        var h = com.familyx.mercbot.discord.handlers.ControlPanelHandler.class;
+        List<BoardTarget> list = List.of(named("Self-Sabotage", false), named("Tinch", false), named("Tinchy", false));
+        java.util.function.Function<String, Object> find =
+                q -> com.familyx.mercbot.discord.handlers.ControlPanelHandler.findTarget(q, list);
+        assertEquals("Self-Sabotage", ((BoardTarget) find.apply("42")).name());
+        assertEquals("Self-Sabotage", ((BoardTarget) find.apply("https://www.torn.com/profiles.php?XID=42")).name());
+        assertEquals("Self-Sabotage", ((BoardTarget) find.apply("self-sabotage")).name());
+        assertEquals("Self-Sabotage", ((BoardTarget) find.apply("sabot")).name(), "one partial match");
+        assertEquals("Tinch", ((BoardTarget) find.apply("tinch")).name(), "exact beats partial");
+        assertEquals("Player [999] isn't a target on this contract.", find.apply("999"));
+        org.junit.jupiter.api.Assertions.assertTrue(((String) find.apply("in")).startsWith("\"in\" matches 2 targets"));
+        assertEquals("Nobody called \"zed\" is a target on this contract.", find.apply("zed"));
+        assertNotEquals(null, h);
+    }
 }

@@ -118,8 +118,8 @@ blocks = [
                             "Only and, on Protect Faction with a war coming, Selected Members Pre-War, All Members "
                             "After Start), then the member lists for the Selected options, then <b>Save</b>. Price "
                             "and discount don't change."],
-        ["Hit specific member", "Allows one hit on a member your conditions hide. They show on the board marked "
-                                "Override."],
+        ["Hit specific member", "Allows one hit on a member your conditions hide: pick them from the lists, or press "
+                                "Enter ID, name or link. They show on the board marked Override."],
         ["Remove override…", "Takes back a one-off hit that hasn't been used yet. Only shows when there is one."],
         ["End now", "Ends the contract. The invoice follows a few minutes later."],
         ["Cancel", "Only before the first accepted hit. Nothing is billed."],

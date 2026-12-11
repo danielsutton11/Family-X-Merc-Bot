@@ -185,6 +185,12 @@ public class ControlPanelHandler implements InteractionHandler {
                 }
             }
             case "start" -> event.replyModal(startModal(c)).queue();
+            case "overtype" -> event.replyModal(Modal.create(CustomId.of("cp", "oversave", c.id()), "Allow one hit on…")
+                    .addComponents(Label.of("Player ID, name or profile link", TextInput.create("who", TextInputStyle.SHORT)
+                            .setRequired(true).setMaxLength(120)
+                            .setPlaceholder("e.g. 1945895, Self-Sabotage or https://www.torn.com/profiles.php?XID=1945895")
+                            .build()))
+                    .build()).queue();
             case "mnext" -> membersScreen(c, event.getUser().getIdLong(), null).show(event);
             case "mback" -> memberModeScreen(c, event.getUser().getIdLong(), null).show(event);
             case "msave" -> saveMembers(event, c);
@@ -355,6 +361,28 @@ public class ControlPanelHandler implements InteractionHandler {
         }
         Contract c = found.get();
         String text = event.getValue(fieldOf(id.sub())) == null ? "" : event.getValue(fieldOf(id.sub())).getAsString().trim();
+        if ("oversave".equals(id.sub())) {
+            List<BoardTarget> list = targets.forContract(c.id());
+            Object found2 = findTarget(text, list);
+            String result;
+            if (found2 instanceof BoardTarget t) {
+                if (t.hasOverride()) {
+                    result = "📌 " + nameOf(t) + " already has a one-off hit waiting.";
+                } else {
+                    boolean revivableBlock = !c.conditions().allowRevivable() && Boolean.TRUE.equals(t.revivable());
+                    targets.addOverride(t.id(), revivableBlock ? "REVIVABLE" : "STATUS");
+                    changed(c.id());
+                    result = "🎯 One hit allowed on **" + nameOf(t) + "** [" + t.tornId() + "]. They show on the board, "
+                            + "flagged \"📌 Requester Override (1 hit)\", as soon as they can be hit.";
+                }
+            } else {
+                result = "❌ " + found2;
+            }
+            hook.editOriginal(new net.dv8tion.jda.api.utils.messages.MessageEditBuilder().setReplace(true)
+                            .setContent(result).build())
+                    .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
+            return;
+        }
         if ("startsave".equals(id.sub())) {
             String result = changeStart(c, text, event.getUser().getIdLong());
             hook.editOriginal(new net.dv8tion.jda.api.utils.messages.MessageEditBuilder().setReplace(true)
@@ -675,7 +703,49 @@ public class ControlPanelHandler implements InteractionHandler {
             return Screen.of(eb.setDescription("This contract has no targets right now.").build(),
                     ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
         }
+        rows.add(ActionRow.of(Button.secondary(CustomId.of("cp", "overtype", c.id()), "Enter ID, name or link…")
+                .withEmoji(Emoji.fromUnicode("⌨️"))));
         return new Screen(eb.build(), rows);
+    }
+
+    private static final java.util.regex.Pattern XID = java.util.regex.Pattern.compile("(?i)XID=(\\d{1,10})");
+
+    private static String nameOf(BoardTarget t) {
+        return t.name() == null ? "Player " + t.tornId() : t.name();
+    }
+
+    /**
+     * The contract target typed in as a player ID, a profile link or a name (exact, then a single
+     * partial match); otherwise a message saying why not.
+     */
+    public static Object findTarget(String text, List<BoardTarget> list) {
+        String q = text == null ? "" : text.strip();
+        if (q.isEmpty()) {
+            return "Enter a player ID, name or profile link.";
+        }
+        java.util.regex.Matcher link = XID.matcher(q);
+        Long id = link.find() ? Long.valueOf(link.group(1)) : q.matches("\\[?\\d{1,10}]?") ? Long.valueOf(q.replaceAll("\\D", "")) : null;
+        if (id != null) {
+            long want = id;
+            return list.stream().filter(t -> t.tornId() == want).<Object>map(t -> t)
+                    .findFirst().orElse("Player [" + want + "] isn't a target on this contract.");
+        }
+        List<BoardTarget> exact = list.stream().filter(t -> t.name() != null && t.name().equalsIgnoreCase(q)).toList();
+        if (exact.size() == 1) {
+            return exact.getFirst();
+        }
+        String lower = q.toLowerCase(java.util.Locale.ROOT);
+        List<BoardTarget> partial = list.stream()
+                .filter(t -> t.name() != null && t.name().toLowerCase(java.util.Locale.ROOT).contains(lower)).toList();
+        if (partial.size() == 1) {
+            return partial.getFirst();
+        }
+        if (partial.isEmpty()) {
+            return "Nobody called \"" + q + "\" is a target on this contract.";
+        }
+        return "\"" + q + "\" matches " + partial.size() + " targets ("
+                + partial.stream().limit(5).map(ControlPanelHandler::nameOf).collect(java.util.stream.Collectors.joining(", "))
+                + (partial.size() > 5 ? ", …" : "") + "). Use their ID or full name.";
     }
 
     private Screen unoverrideScreen(Contract c, String notice) {
@@ -790,6 +860,7 @@ public class ControlPanelHandler implements InteractionHandler {
             case "endsave" -> "end";
             case "hitsave" -> "hits";
             case "startsave" -> "start";
+            case "oversave" -> "who";
             default -> "notes";
         };
     }
