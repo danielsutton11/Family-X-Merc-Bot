@@ -80,6 +80,10 @@ public class ContractClock {
             panels.refresh(c.id());
             changed = true;
         }
+        for (Contract c : contracts.toWarn(START_WARNING)) {
+            contracts.markWarned(c.id());
+            warnStart(c);
+        }
         for (Contract c : contracts.toAnnounce()) {
             contracts.markAnnounced(c.id());
             announceStart(c);
@@ -106,6 +110,22 @@ public class ContractClock {
         if (changed) {
             boards.refresh();
         }
+    }
+
+    /** How long before a contract starts its mercs are pinged. */
+    static final java.time.Duration START_WARNING = java.time.Duration.ofMinutes(15);
+
+    private void warnStart(Contract c) {
+        Tier tier = tiers.find(c.tierId()).orElse(null);
+        if (tier == null) {
+            return;
+        }
+        int n = contracts.targetCount(c.id());
+        long epoch = c.startsAt().getEpochSecond();
+        pings.startsSoon(tier, c.ref(), feed.targetName(c, n), "Starts <t:" + epoch + ":R> · " + SHOW.format(c.startsAt())
+                + " TCT · " + n + (n == 1 ? " target" : " targets") + " · " + c.attack().label
+                + (c.mercMe() ? "" : " · " + c.conditions().statusLabel()),
+                java.time.Duration.between(java.time.Instant.now(), c.startsAt()).toSeconds());
     }
 
     private void announceStart(Contract c) {

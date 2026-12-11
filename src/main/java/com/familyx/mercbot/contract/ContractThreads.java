@@ -110,8 +110,10 @@ public class ContractThreads {
         }
         contracts.setThread(now.id(), thread.getIdLong());
         Long requester = requesters.requester(now.requesterId()).map(RequestRepositories.Requester::discordId).orElse(null);
+        Long tierRole = tiers.find(now.tierId()).map(TierRepository.Tier::roleId).orElse(null);
         String tags = (requester == null ? "" : "<@" + requester + "> ")
-                + (props.mercManagerRoleId() == 0 ? "" : "<@&" + props.mercManagerRoleId() + ">");
+                + (props.mercManagerRoleId() == 0 ? "" : "<@&" + props.mercManagerRoleId() + "> ")
+                + (tierRole == null ? "" : "<@&" + tierRole + ">"); // the mercs who'll work it
         try {
             thread.sendMessage(tags.isBlank() ? "\u200b" : tags.trim()).setEmbeds(starter(now))
                     .setAllowedMentions(java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.USER,

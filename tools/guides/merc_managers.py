@@ -73,8 +73,12 @@ blocks = [
     ("h1", "4. Contract threads"),
     ("p", "Every contract gets a private thread in <b>#merc-contract-threads</b> as soon as the requester accepts "
           "the quote (so also while it waits for approval). The bot opens it with one message tagging the requester "
-          "and <b>@Merc Managers</b>, which adds you all and pings you once per new contract. Requesters can only see "
-          "their own threads; Merc Managers can see them all. Talk to the requester there."),
+          "and <b>@Merc Managers</b>, plus the contract tier's merc role (for example @Gold Mercs), which adds you all and "
+          "pings you once per new contract. Requesters can only see their own threads; Merc Managers can see them all. "
+          "Talk to the requester there."),
+    ("p", "15 minutes before a contract with a set start time begins, the tier's mercs get a \"⏰ Starting soon\" ping "
+          "in their tier channel (the same people a new-contract ping reaches, so it follows each merc's Pings "
+          "setting). It stays up until the contract starts, then it goes."),
     ("p", "The requester's <b>control panel</b> is always the last message: once the thread has been quiet for a "
           "minute it's moved back under the newest message (silently, so nobody is notified). You can use its "
           "Manage ▾ too; the thread says which Merc Manager changed what. Everything the bot used to DM the "
@@ -222,7 +226,7 @@ blocks = [
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 174 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 175 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

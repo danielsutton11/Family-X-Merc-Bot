@@ -209,6 +209,19 @@ public class ContractRepository {
                           AND (starts_at IS NULL OR starts_at <= now())""").query(this::map).list();
     }
 
+    /** Approved contracts starting within {@code lead} that haven't had their "starts soon" ping. */
+    public List<Contract> toWarn(java.time.Duration lead) {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE status = 'ACTIVE' AND NOT start_warned AND NOT started_announced
+                          AND starts_at IS NOT NULL AND starts_at > now() AND starts_at <= now() + make_interval(secs => ?)""")
+                .param((double) lead.toSeconds())
+                .query(this::map).list();
+    }
+
+    public void markWarned(long id) {
+        jdbc.sql("UPDATE contract SET start_warned = TRUE WHERE id = ?").param(id).update();
+    }
+
     public void markAnnounced(long id) {
         jdbc.sql("UPDATE contract SET started_announced = TRUE WHERE id = ?").param(id).update();
     }

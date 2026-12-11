@@ -434,4 +434,21 @@ class MoneyFlowTest extends E2eTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> invoices.reissue(id, LEADER_DISCORD), "paid invoices stay as they are");
     }
+
+    @Test
+    void mercsArePingedOnceAboutAContractStartingWithinFifteenMinutes() {
+        Contract soon = gold(1, TAMSIN);
+        Contract later = gold(1, GRIMLY);
+        jdbc.sql("UPDATE contract SET starts_at = now() + interval '10 minutes', started_announced = FALSE WHERE id = ?")
+                .param(soon.id()).update();
+        jdbc.sql("UPDATE contract SET starts_at = now() + interval '40 minutes', started_announced = FALSE WHERE id = ?")
+                .param(later.id()).update();
+        var lead = java.time.Duration.ofMinutes(15);
+        assertThat(contracts.toWarn(lead)).extracting(com.familyx.mercbot.request.ContractRepository.Contract::id)
+                .containsExactly(soon.id());
+        contracts.markWarned(soon.id());
+        assertThat(contracts.toWarn(lead)).as("pinged once").isEmpty();
+        jdbc.sql("UPDATE contract SET starts_at = now() - interval '1 minute' WHERE id = ?").param(later.id()).update();
+        assertThat(contracts.toWarn(lead)).as("already started: no warning").isEmpty();
+    }
 }

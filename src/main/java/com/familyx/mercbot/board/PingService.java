@@ -162,6 +162,19 @@ public class PingService {
         send(tier, parts);
     }
 
+    /** A contract starts soon: pings the tier's mercs (same people as a new-contract ping). */
+    public void startsSoon(Tier tier, String ref, String title, String details, long secondsToStart) {
+        List<MessageTopLevelComponent> parts = new ArrayList<>();
+        String mentions = mentions(tier, true);
+        if (!mentions.isEmpty()) {
+            parts.add(TextDisplay.of(mentions));
+        }
+        parts.add(Container.of(TextDisplay.of("-# **STARTING SOON · @" + tier.name().toUpperCase() + "**\n### ⏰  "
+                        + ref + " · " + title + "\n-# " + details))
+                .withAccentColor(tier.colour()));
+        send(tier, parts, Math.max(60, secondsToStart)); // stays up until the contract starts
+    }
+
     // ------------------------------------------------------------------ urgent (scope doc 7.8)
 
     /** Another merc service is hitting a contract's targets: pings the tier, deleted after 10 minutes. */

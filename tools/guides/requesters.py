@@ -94,7 +94,8 @@ blocks = [
 
     ("h1", "6. Your contract thread"),
     ("p", "As soon as you accept a quote, the contract gets a private thread in <b>#merc-contract-threads</b>. You "
-          "and the Merc Managers are tagged in it, which adds you. Only you and the Merc Managers can see it."),
+          "and the Merc Managers are tagged in it, which adds you, along with the mercs of your contract's tier. Only the "
+          "people in the thread can see it."),
     ("p", "Use it for questions, priorities or anything else about the contract. Everything about your contract "
           "is posted there: approval, your invoice, payment notes, reminders, and notes when a war contract switches "
           "to every member or the start time or members change. Your control panel always sits at the bottom."),
