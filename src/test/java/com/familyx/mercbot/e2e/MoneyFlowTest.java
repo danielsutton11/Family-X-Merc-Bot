@@ -373,4 +373,43 @@ class MoneyFlowTest extends E2eTest {
         String all = card.toData().toString();
         assertThat(all).doesNotContain("$").doesNotContain("Manage");
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.familyx.mercbot.contract.ThreadCleanup threadCleanup;
+
+    @Test
+    void threadIsClearedUpOnlyOnceEverythingIsPaid() {
+        Contract c = gold(1, TAMSIN);
+        jdbc.sql("UPDATE contract SET thread_id = 9990001 WHERE id = ?").param(c.id()).update();
+        assertThat(threadCleanup.readyToClose()).as("still running").isEmpty();
+
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        clock.run();
+        assertThat(reload(c).status()).isEqualTo("COMPLETED");
+        assertThat(threadCleanup.readyToClose()).as("final invoice still held").isEmpty();
+        endedAgo(c, Duration.ofMinutes(7));
+        pollAttacks();
+        Map<String, Object> inv = invoiceFor(c);
+        assertThat(threadCleanup.readyToClose()).as("invoice open").isEmpty();
+
+        payInFull(inv);
+        assertThat(threadCleanup.readyToClose()).extracting(com.familyx.mercbot.contract.ThreadCleanup.Closing::ref)
+                .containsExactly(c.ref());
+        threadCleanup.closingAt(c.id(), Instant.now().plus(Duration.ofHours(24)));
+        assertThat(threadCleanup.readyToClose()).as("told once").isEmpty();
+        assertThat(threadCleanup.dueToDelete()).as("24 hours not up").isEmpty();
+        threadCleanup.closingAt(c.id(), Instant.now().minusSeconds(1));
+        assertThat(threadCleanup.dueToDelete()).extracting(com.familyx.mercbot.contract.ThreadCleanup.Closing::ref)
+                .containsExactly(c.ref());
+    }
+
+    @Test
+    void threadOfAContractWithNothingToPayIsClearedUpToo() {
+        Contract c = gold(1, TAMSIN);
+        jdbc.sql("UPDATE contract SET thread_id = 9990002, status = 'CANCELLED', ended_at = now() WHERE id = ?")
+                .param(c.id()).update();
+        assertThat(threadCleanup.readyToClose()).extracting(com.familyx.mercbot.contract.ThreadCleanup.Closing::ref)
+                .containsExactly(c.ref());
+    }
 }

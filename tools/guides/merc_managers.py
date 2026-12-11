@@ -79,6 +79,9 @@ blocks = [
           "Manage ▾ too; the thread says which Merc Manager changed what. Everything the bot used to DM the "
           "requester is posted in the thread instead: approval, invoices, payment notes, overdue reminders and the "
           "defensive pause notice. Requesters don't need DMs open any more."),
+    ("p", "Threads clear themselves up: once a contract is over and every invoice is paid (or there was nothing to "
+          "pay: cancelled, rejected or no hits), the bot posts \"🧹 All settled\" in the thread and deletes it 24 hours "
+          "later."),
     ("p", "Mercs see every open contract as a read-only card in <b>#merc-contracts</b>, updated as it changes and "
           "removed when it ends. Cards don't show the requester, the price or the bill."),
     ("p", "Messages sent through the old inbox still show on the contract (Leader panel → Contracts). /merc-setup "
@@ -212,12 +215,13 @@ blocks = [
         ["War contracts switched to every member", "Within a minute of the war starting"],
         ["Contract thread opened", "When the quote is accepted (any missed are retried every minute)"],
         ["Control panel moved to the bottom", "Checked every minute; moves once the thread has been quiet a minute"],
+        ["Finished, paid-up threads", "Checked every 5 minutes; \"All settled\" note, then deleted 24 hours later"],
         ["#merc-contracts cards", "Updated as contracts change; added or removed within a minute"],
         ["Merits re-checked", "Daily"],
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 168 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 172 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 
