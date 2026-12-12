@@ -365,4 +365,13 @@ class BoardsAndClaimsTest extends E2eTest {
         assertThat(pings.whoToPing(gold, com.familyx.mercbot.merc.PingSettings.Kind.NEW_CONTRACT, List.of()))
                 .extracting(com.familyx.mercbot.merc.MercRepository.Merc::tornId).contains(VEXA);
     }
+
+    @Test
+    void contractStartingSoonCountsInComingOutButIsntOnTheBoard() {
+        Contract c = gold(TAMSIN);
+        jdbc.sql("UPDATE contract SET starts_at = now() + interval '5 minutes' WHERE id = ?").param(c.id()).update();
+        boards.refresh();
+        assertThat(board("Gold").all()).as("not on the board yet").isEmpty();
+        assertThat(board("Gold").comingOut()).isEqualTo(1);
+    }
 }

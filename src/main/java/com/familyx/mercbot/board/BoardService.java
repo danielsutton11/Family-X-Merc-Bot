@@ -250,6 +250,12 @@ public class BoardService {
         java.util.Set<Long> early = new java.util.HashSet<>();
         Map<Verdict, Integer> hidden = new EnumMap<>(Verdict.class);
         java.util.Set<Long> comingOut = new java.util.HashSet<>(); // target players, once each
+        // Contracts starting soon count too (their targets aren't on the board yet).
+        for (BoardTarget t : startingSoon(tier)) {
+            if (BoardRules.comingOut(t, now, COMING_OUT)) {
+                comingOut.add(t.tornId());
+            }
+        }
         for (BoardTarget t : list) {
             Verdict v = BoardRules.verdict(t, now);
             if (BoardRules.comingOut(t, now, COMING_OUT)) {
@@ -453,6 +459,14 @@ public class BoardService {
             return t.targetFactionName() == null ? "Faction" : t.targetFactionName();
         }
         return t.targetCount() <= 1 ? "Single-target contract" : t.targetCount() + "-player contract";
+    }
+
+    private List<BoardTarget> startingSoon(Tier tier) {
+        try {
+            return targets.startingWithin(COMING_OUT).stream().filter(t -> t.tierId() == tier.id()).toList();
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     /** How far ahead the board's "coming out" line looks. */

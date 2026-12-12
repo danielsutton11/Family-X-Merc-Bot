@@ -96,6 +96,22 @@ public class TargetRepository {
                 .query(this::map).list();
     }
 
+    /** Targets of approved contracts starting within {@code window}, for the boards' "coming out" count. */
+    public List<BoardTarget> startingWithin(java.time.Duration window) {
+        return jdbc.sql("""
+                        SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
+                               c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
+                               (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
+                                    AND x.roster_status = 'ACTIVE') AS target_count,
+                               EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
+                                    AND o.used_hit_id IS NULL) AS has_override
+                        FROM contract_target ct JOIN contract c ON c.id = ct.contract_id
+                        WHERE c.status = 'ACTIVE' AND ct.roster_status = 'ACTIVE'
+                          AND c.starts_at > now() AND c.starts_at <= now() + make_interval(secs => ?)""")
+                .param((double) window.toSeconds()).query(this::map).list();
+    }
+
     /** Targets of one contract (any status), for the control panel. */
     public List<BoardTarget> forContract(long contractId) {
         return jdbc.sql("""

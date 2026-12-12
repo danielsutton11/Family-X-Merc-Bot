@@ -154,8 +154,59 @@ public final class BoardRules {
      * would meet the contract's conditions (or has an override waiting).
      */
     public static boolean comingOut(BoardTarget t, Instant now, Duration window) {
-        return verdict(t, now) == Verdict.NOT_YET && (t.hasOverride() || conditions(t, now) == Verdict.SHOW)
-                && !hittableAt(t, now).isAfter(now.plus(window));
+        Instant ready = readyAt(t, now);
+        return ready != null && ready.isAfter(now) && !ready.isAfter(now.plus(window));
+    }
+
+    /**
+     * When this target should next be hittable on its contract, or null if that can't be known
+     * (online, revivable, gone, done, paused...). Takes the latest of: out of hospital, jail or the
+     * war lock (or landed, when abroad is allowed); away long enough for an "away" condition; and
+     * the contract's start. Now (or earlier) means already hittable. A target not checked yet (a
+     * contract that hasn't started) is assumed hittable at the start.
+     */
+    public static Instant readyAt(BoardTarget t, Instant now) {
+        Instant ready = now;
+        if (t.startsAt() != null && t.startsAt().isAfter(ready)) {
+            ready = t.startsAt();
+        }
+        if (t.lastState() != null) {
+            Verdict v = verdict(t, now);
+            if (v == Verdict.GONE || v == Verdict.DONE || v == Verdict.PAUSED || v == Verdict.UNKNOWN
+                    || v == Verdict.HIDDEN_TRAVELLING) {
+                return null;
+            }
+            Instant out = hittableAt(t, now);
+            if (out.isAfter(ready)) {
+                ready = out;
+            }
+        } else if ("PAUSED".equals(t.contractStatus()) || !t.hitsLeft()) {
+            return null;
+        }
+        if (!t.hasOverride()) {
+            if (!t.conditions().allowRevivable() && Boolean.TRUE.equals(t.revivable())) {
+                return null;
+            }
+            if (!t.conditions().allowEarlyDischarge() && Boolean.TRUE.equals(t.earlyDischarge())) {
+                return null;
+            }
+            Status s = t.conditions().status();
+            if (s == Status.ONLINE && t.lastActionStatus() != null && !"Online".equalsIgnoreCase(t.lastActionStatus())) {
+                return null; // can't know when they'll come online
+            }
+            if (s == Status.AWAY) {
+                if ("Online".equalsIgnoreCase(t.lastActionStatus())) {
+                    return null; // can't know when they'll go
+                }
+                if (t.lastActionAt() != null) {
+                    Instant awayEnough = t.lastActionAt().plus(Duration.ofMinutes(t.conditions().awayMinutes()));
+                    if (awayEnough.isAfter(ready)) {
+                        ready = awayEnough;
+                    }
+                }
+            }
+        }
+        return ready;
     }
 
     /** "Online now", or "Away 42m" / "Away 3h 5m" since the last action. */

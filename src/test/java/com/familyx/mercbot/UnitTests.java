@@ -872,4 +872,34 @@ class UnitTests {
         org.junit.jupiter.api.Assertions.assertFalse(newOnly.shouldPing(k, noon, List.of()));
         assertNotEquals(null, P);
     }
+
+    private static BoardTarget awayFor(long awayMinutes, int conditionMinutes, String state, Instant startsAt) {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        var c = new com.familyx.mercbot.request.Conditions(Choices.Status.AWAY, conditionMinutes, false, true);
+        return new BoardTarget(1, 1, "C-0001", "ACTIVE", 1, 0, now, true, "Foes", 10, Choices.Attack.HOSPITALIZE, c,
+                startsAt, null, 42, "Andy", 50, 7L, state, "Hospital".equals(state) ? now.plusSeconds(1200) : null,
+                null, false, false, now.minusSeconds(awayMinutes * 60), "Offline", null, false, null, 0, false, false, now);
+    }
+
+    @Test
+    void comingOutAlsoCountsAwayTimeAndContractsAboutToStart() {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        var window = java.time.Duration.ofMinutes(15);
+        // Away 50 min on an "away 60+" contract: ready in 10 minutes
+        org.junit.jupiter.api.Assertions.assertTrue(BoardRules.comingOut(awayFor(50, 60, "Okay", null), now, window));
+        // Away 30 min: ready in 30 minutes, too far
+        org.junit.jupiter.api.Assertions.assertFalse(BoardRules.comingOut(awayFor(30, 60, "Okay", null), now, window));
+        // Away long enough but in hospital for 20 more minutes: too far
+        org.junit.jupiter.api.Assertions.assertFalse(BoardRules.comingOut(awayFor(90, 60, "Hospital", null), now, window));
+        // Already hittable: not "coming out"
+        org.junit.jupiter.api.Assertions.assertFalse(BoardRules.comingOut(awayFor(90, 60, "Okay", null), now, window));
+        // Contract starts in 5 minutes and they're ready: counted
+        org.junit.jupiter.api.Assertions.assertTrue(BoardRules.comingOut(awayFor(90, 60, "Okay", now.plusSeconds(300)),
+                now, window));
+        // Not checked yet (contract hasn't started): assumed ready at the start
+        var unchecked = new BoardTarget(1, 1, "C-0001", "ACTIVE", 1, 0, now, true, "Foes", 10, Choices.Attack.HOSPITALIZE,
+                new com.familyx.mercbot.request.Conditions(Choices.Status.ANY, 30, false, true), now.plusSeconds(600), null,
+                42, "Andy", null, 7L, null, null, null, null, null, null, null, null, false, null, 0, false, false, null);
+        org.junit.jupiter.api.Assertions.assertTrue(BoardRules.comingOut(unchecked, now, window));
+    }
 }
