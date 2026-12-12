@@ -530,4 +530,14 @@ class MoneyFlowTest extends E2eTest {
         assertThat(one("SELECT final_pending FROM contract WHERE id = ?", Boolean.class, c.id())).isFalse();
         assertThat(count("SELECT count(*) FROM contract WHERE id = ? AND thread_id IS NOT NULL", c.id())).isZero();
     }
+
+    @Test
+    void panelTitleLinksToTheTargetsTornPage() {
+        Contract one = gold(1, TAMSIN);
+        assertThat(controlPanels.mercCard(one).getUrl()).isEqualTo("https://www.torn.com/profiles.php?XID=" + TAMSIN);
+        jdbc.sql("UPDATE contract SET target_kind = 'FACTION', target_faction_id = 44092, target_faction_name = 'Chaos Theory' "
+                + "WHERE id = ?").param(one.id()).update();
+        assertThat(controlPanels.mercCard(reload(one)).getUrl())
+                .isEqualTo("https://www.torn.com/factions.php?step=profile&ID=44092");
+    }
 }

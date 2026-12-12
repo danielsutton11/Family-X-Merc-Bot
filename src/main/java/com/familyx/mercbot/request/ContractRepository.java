@@ -170,6 +170,14 @@ public class ContractRepository {
                 .params(requesterId, limit).query(this::map).list();
     }
 
+    /** The Torn ID of the contract's first active target (for a link on single-player contracts). */
+    public Optional<Long> firstTargetTornId(long contractId) {
+        return jdbc.sql("""
+                        SELECT target_torn_id FROM contract_target WHERE contract_id = ? AND roster_status = 'ACTIVE'
+                        ORDER BY id LIMIT 1""")
+                .param(contractId).query(Long.class).optional();
+    }
+
     public Optional<String> firstTargetName(long contractId) {
         return jdbc.sql("SELECT target_name FROM contract_target WHERE contract_id = ? ORDER BY id LIMIT 1")
                 .param(contractId).query(String.class).optional();

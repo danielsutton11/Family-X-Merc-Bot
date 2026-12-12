@@ -241,6 +241,25 @@ public class ControlPanelService {
         return sb + foot;
     }
 
+    /**
+     * Where the panel's title links: the target faction's page, the player's profile (one target,
+     * or the requester for Hit Me), or nowhere for several players.
+     */
+    String targetUrl(Contract c) {
+        if (c.mercMe()) {
+            return "https://www.torn.com/profiles.php?XID=" + c.requesterId();
+        }
+        if (c.factionTarget()) {
+            return c.targetFactionId() == null ? null
+                    : "https://www.torn.com/factions.php?step=profile&ID=" + c.targetFactionId();
+        }
+        if (contracts.targetCount(c.id()) == 1) {
+            return contracts.firstTargetTornId(c.id()).map(id -> "https://www.torn.com/profiles.php?XID=" + id)
+                    .orElse(null);
+        }
+        return null;
+    }
+
     /** The read-only card mercs see: no requester, price, bill or buttons. */
     public net.dv8tion.jda.api.entities.MessageEmbed mercCard(Contract c) {
         var panel = render(c).getEmbeds().get(0);
@@ -249,7 +268,7 @@ public class ControlPanelService {
         EmbedBuilder eb = new EmbedBuilder().setColor(tier == null ? Panels.PRIVATE : new Color(tier.colour()));
         String state = panel.getAuthor() == null ? "" : panel.getAuthor().getName().replaceFirst("^CONTRACT \\S+ · ", "");
         eb.setAuthor(c.ref() + " · " + tierName.toUpperCase() + " · " + state);
-        eb.setTitle(panel.getTitle());
+        eb.setTitle(panel.getTitle(), panel.getUrl());
         eb.setDescription(panel.getDescription());
         for (var f : panel.getFields()) {
             String name = f.getName() == null ? "" : f.getName();
@@ -412,7 +431,7 @@ public class ControlPanelService {
         }
 
         EmbedBuilder eb = new EmbedBuilder().setColor(colour).setAuthor("CONTRACT " + c.ref() + " · " + state)
-                .setTitle(icon + "  " + target + " · " + tierName).setDescription(desc + Panels.GAP);
+                .setTitle(icon + "  " + target + " · " + tierName, targetUrl(c)).setDescription(desc + Panels.GAP);
 
         // targets
         List<BoardTarget> list = targets.forContract(c.id());
