@@ -74,6 +74,12 @@ public class ClaimRepository {
         jdbc.sql("UPDATE claim SET outcome = ? WHERE id = ? AND outcome IS NULL").params(outcome, id).update();
     }
 
+    /** The claimer gave it up: closed and settled (nothing to judge). */
+    public void unclaim(long id) {
+        jdbc.sql("UPDATE claim SET outcome = 'UNCLAIMED', judged = TRUE WHERE id = ? AND outcome IS NULL")
+                .param(id).update();
+    }
+
     /** Releases every open claim, for when claims are switched off. */
     public int closeAll() {
         return jdbc.sql("UPDATE claim SET outcome = 'RELEASED' WHERE outcome IS NULL").update();

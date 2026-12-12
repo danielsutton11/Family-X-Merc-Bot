@@ -95,15 +95,26 @@ public class HitRepository {
 
     // ------------------------------------------------------------------ claims
 
-    /** The claim on this row whose lock covered the attack start (open, or already closed by the board). */
-    public Optional<ClaimAt> claimCovering(long targetRowId, Instant started) {
+    /**
+     * After the lock ends, the claimer still has this long to start their attack and count as
+     * having shown up (they see the board a little after the timer ends).
+     */
+    public static final java.time.Duration CLAIM_GRACE = java.time.Duration.ofSeconds(60);
+
+    /**
+     * The claim on this row whose lock covered the attack start (open, or already closed by the
+     * board); for the claimer's own attack, the grace after the lock counts too.
+     */
+    public Optional<ClaimAt> claimCovering(long targetRowId, Instant started, Long attackerId) {
         return jdbc.sql("""
                         SELECT id, merc_id, outcome, coalesce(claimer_joined, FALSE) FROM claim
                         WHERE contract_target_id = ? AND NOT judged
-                          AND claimed_at <= ? AND (expires_at IS NULL OR expires_at >= ?)
+                          AND claimed_at <= ? AND (expires_at IS NULL OR expires_at >= ?
+                               OR (merc_id = ? AND expires_at + make_interval(secs => ?) >= ?))
                           AND (outcome IS NULL OR outcome IN ('EXPIRED', 'RELEASED'))
                         ORDER BY claimed_at DESC LIMIT 1""")
-                .params(targetRowId, ts(started), ts(started))
+                .params(targetRowId, ts(started), ts(started), attackerId == null ? -1L : attackerId,
+                        (double) CLAIM_GRACE.toSeconds(), ts(started))
                 .query((rs, n) -> new ClaimAt(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4))).optional();
     }
 
@@ -118,8 +129,8 @@ public class HitRepository {
         return jdbc.sql("""
                         SELECT id, merc_id, outcome, coalesce(claimer_joined, FALSE) FROM claim
                         WHERE outcome = 'EXPIRED' AND NOT judged AND NOT coalesce(claimer_joined, FALSE)
-                          AND expires_at < ?""")
-                .param(ts(before)).query((rs, n) -> new ClaimAt(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4))).list();
+                          AND expires_at + make_interval(secs => ?) < ?""")
+                .params((double) CLAIM_GRACE.toSeconds(), ts(before)).query((rs, n) -> new ClaimAt(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4))).list();
     }
 
     /**
@@ -144,8 +155,9 @@ public class HitRepository {
         jdbc.sql("""
                         UPDATE claim c SET claimer_joined = TRUE FROM contract_target ct
                         WHERE ct.id = c.contract_target_id AND ct.target_torn_id = ? AND c.merc_id = ? AND NOT c.judged
-                          AND c.claimed_at <= ? AND (c.expires_at IS NULL OR c.expires_at >= ?)""")
-                .params(targetTornId, mercId, ts(started), ts(started)).update();
+                          AND c.claimed_at <= ?
+                          AND (c.expires_at IS NULL OR c.expires_at + make_interval(secs => ?) >= ?)""")
+                .params(targetTornId, mercId, ts(started), (double) CLAIM_GRACE.toSeconds(), ts(started)).update();
     }
 
     public void addNoShow(long mercId, long claimId) {

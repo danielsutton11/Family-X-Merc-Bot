@@ -75,7 +75,7 @@ public class ClaimService {
         if (m == null || open == null || open.mercId() != m.tornId()) {
             return Result.refused("You don't hold this claim", "It may have ended already, or someone else holds it.");
         }
-        claims.close(open.id(), "UNCLAIMED");
+        claims.unclaim(open.id());
         return new Result(Kind.CLAIMED, "↩️  Unclaimed", "The target is free for anyone to claim or hit.", List.of());
     }
 

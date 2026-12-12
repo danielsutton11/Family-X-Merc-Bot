@@ -180,7 +180,7 @@ class BoardsAndClaimsTest extends E2eTest {
         assertThat(claims.holds(SHADE_D, row)).isFalse();
         assertThat(claims.unclaim(SHADE_D, row).kind()).as("not theirs").isEqualTo(ClaimService.Kind.REFUSED);
         assertThat(claims.unclaim(VEXA_D, row).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
-        assertThat(count("SELECT count(*) FROM claim WHERE outcome = 'UNCLAIMED'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM claim WHERE outcome = 'UNCLAIMED' AND judged")).isEqualTo(1);
         assertThat(claims.claim(SHADE_D, row).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
     }
 
@@ -279,6 +279,43 @@ class BoardsAndClaimsTest extends E2eTest {
         assertThat(one("SELECT outcome FROM claim", String.class)).isEqualTo("NOSHOW");
         assertThat(one("SELECT consecutive_noshows FROM merc WHERE torn_id = ?", Integer.class, VEXA)).isEqualTo(1);
         moneyAddsUp();
+    }
+
+    @Test
+    void claimerWhoHitsJustAfterTheLockStillCountsAsShowingUp() {
+        Contract c = comingUp(TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        Instant start = Instant.now().minus(Duration.ofSeconds(60));
+        // The lock ended 20 s before Vexa started the attack: inside the grace.
+        jdbc.sql("UPDATE claim SET claimed_at = ?, lock_starts_at = ?, expires_at = ?, outcome = 'EXPIRED'")
+                .params(java.sql.Timestamp.from(start.minusSeconds(120)), java.sql.Timestamp.from(start.minusSeconds(80)),
+                        java.sql.Timestamp.from(start.minusSeconds(20))).update();
+        hosp(VEXA, CAPX, TAMSIN, start);
+        pollAttacks();
+        hitService.judgeClaims(Instant.now().plusSeconds(120));
+        assertThat(one("SELECT outcome FROM claim", String.class)).isEqualTo("HIT");
+        assertThat(count("SELECT count(*) FROM claim_noshow")).isZero();
+        assertThat(rows("SELECT merc_id, role FROM hit_share")).singleElement()
+                .satisfies(s -> assertThat(s).containsEntry("merc_id", VEXA).containsEntry("role", "CLAIMER"));
+        moneyAddsUp();
+    }
+
+    @Test
+    void anotherMercHittingAfterTheLockIsntCoveredByTheGrace() {
+        Contract c = comingUp(TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        Instant start = Instant.now().minus(Duration.ofSeconds(60));
+        jdbc.sql("UPDATE claim SET claimed_at = ?, lock_starts_at = ?, expires_at = ?, outcome = 'EXPIRED'")
+                .params(java.sql.Timestamp.from(start.minusSeconds(120)), java.sql.Timestamp.from(start.minusSeconds(80)),
+                        java.sql.Timestamp.from(start.minusSeconds(20))).update();
+        hosp(SHADE, MEDX, TAMSIN, start); // Shade, after Vexa's lock ended
+        pollAttacks();
+        assertThat(rows("SELECT merc_id, role FROM hit_share")).singleElement()
+                .satisfies(s -> assertThat(s).containsEntry("merc_id", SHADE).containsEntry("role", "STARTER"));
+        hitService.judgeClaims(Instant.now().plusSeconds(120));
+        assertThat(one("SELECT outcome FROM claim", String.class)).isEqualTo("NOSHOW");
     }
 
     @Test

@@ -156,7 +156,7 @@ public class HitService {
         String reason = null;
         Optional<ClaimAt> claim = Optional.empty();
         for (BoardTarget r : ordered) {
-            Optional<ClaimAt> c = hits.claimCovering(r.id(), f.started());
+            Optional<ClaimAt> c = hits.claimCovering(r.id(), f.started(), f.attackerId());
             if (c.isPresent() && check(r, byId.get(r.contractId()), f) == null) {
                 row = r;
                 claim = c;
@@ -167,7 +167,7 @@ public class HitService {
             for (BoardTarget r : ordered) {
                 if (check(r, byId.get(r.contractId()), f) == null) {
                     row = r;
-                    claim = hits.claimCovering(r.id(), f.started());
+                    claim = hits.claimCovering(r.id(), f.started(), f.attackerId());
                     break;
                 }
             }
@@ -279,6 +279,8 @@ public class HitService {
             } else if (cl.attempted()) {
                 hits.judge(cl.id(), "RELEASED", true); // the claimer attacked and failed: not a no-show
             } else {
+                // Another merc hit the target during the claimer's lock: the claimer is still paid
+                // (their share above), but they weren't in the fight, so it's a no-show.
                 hits.judge(cl.id(), "NOSHOW", false);
                 noShow(cl.mercId(), cl.id());
             }

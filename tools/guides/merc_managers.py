@@ -137,6 +137,10 @@ blocks = [
         "you're involved.",
         "A merc who can't make a hit can unclaim by pressing their name on the board row (or Unclaim on the "
         "message they get when they claim). It's free (not a no-show) and shows as \"unclaimed\" in their claim history.",
+        "A <b>no-show</b> is a claim whose lock ran out without the claimer attacking. The claimer gets 60 seconds' "
+        "grace after the lock to start their attack, because the board shows the target a little late. If another "
+        "merc hits the target during the lock, the claimer is still paid, but it's a no-show if they weren't in the "
+        "fight.",
     ]),
 
     ("h1", "7. Requesters, reputation and discounts"),
@@ -164,7 +168,8 @@ blocks = [
     ("table", ["Thing", "How it works"], [
         ["Faction cut", "1% of each billed hit (Settings → Billing)"],
         ["Split", "Unclaimed: 75% to the merc who started the fight, 25% shared by joiners. Claimed: 100% to the "
-                  "claimer"],
+                  "claimer, even if another merc hit the target during the lock (still a no-show if the claimer "
+                  "wasn't in the fight)"],
         ["Due time", "48 hours, then a reminder DM and an overdue card"],
         ["Interim invoices", "Contracts with no end time are invoiced each settlement period for the hits so far"],
         ["Settlement period", "Per contract, weekly (Monday 00:00 TCT) or monthly"],
@@ -229,7 +234,7 @@ blocks = [
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 187 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 189 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 
