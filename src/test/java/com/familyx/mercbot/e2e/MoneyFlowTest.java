@@ -513,4 +513,21 @@ class MoneyFlowTest extends E2eTest {
         assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
         moneyAddsUp();
     }
+
+    @Test
+    void hitMeIsPaidDirectlySoNothingIsInvoicedOrPaidOut() {
+        Contract c = gold(1, TAMSIN);
+        jdbc.sql("UPDATE contract SET merc_me = TRUE, faction_cut_pct = 0 WHERE id = ?").param(c.id()).update();
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        assertThat(rows("SELECT merc_id, state, amount FROM hit_share")).singleElement().satisfies(s -> assertThat(s)
+                .containsEntry("merc_id", VEXA).containsEntry("state", "DIRECT").containsEntry("amount", 2_900_000L));
+        assertThat(dms.to(VEXA_D, "Collect")).hasSize(1);
+        clock.run();
+        endedAgo(c, Duration.ofMinutes(7));
+        pollAttacks();
+        assertThat(count("SELECT count(*) FROM invoice")).as("Hit Me isn't invoiced").isZero();
+        assertThat(one("SELECT final_pending FROM contract WHERE id = ?", Boolean.class, c.id())).isFalse();
+        assertThat(count("SELECT count(*) FROM contract WHERE id = ? AND thread_id IS NOT NULL", c.id())).isZero();
+    }
 }

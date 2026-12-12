@@ -332,7 +332,9 @@ public class ContractRepository {
 
     /** Live contracts with no chat thread yet. */
     public List<Contract> withoutThread() {
-        return jdbc.sql("SELECT * FROM contract WHERE thread_id IS NULL AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED') ORDER BY id")
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE thread_id IS NULL AND NOT merc_me
+                          AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED') ORDER BY id""")
                 .query(this::map).list();
     }
 

@@ -22,7 +22,9 @@ blocks = [
     ("table", ["Button", "What it does"], [
         ["New Contract", "The normal way to ask for hits (next section)."],
         ["Hit Me", "You become the target, for example to get yourself hospitalised. Always Gold, one hit (you can "
-                   "change the hits on the quote). Goes straight to the quote. Says so if no Gold mercs are around."],
+                   "change the hits on the quote). Goes straight to the quote and is live as soon as you accept. There's no "
+                   "thread or invoice: pay the merc who hits you directly in Torn (they'll message you). Says so if "
+                   "no Gold mercs are around."],
         ["Repeat Previous", "Pick one of your last 5 contracts. You get a fresh quote with the same choices at today's "
                         "prices, and it points out anything that changed."],
         ["Help", "A private guide to the options and tiers."],

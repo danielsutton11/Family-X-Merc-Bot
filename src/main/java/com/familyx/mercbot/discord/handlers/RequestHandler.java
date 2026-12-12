@@ -424,6 +424,16 @@ public class RequestHandler implements InteractionHandler {
                         : contracts.find(c.id()).map(x -> x.threadId() == null ? null : "<#" + x.threadId() + ">")
                         .orElse(null);
                 String where = thread == null ? "your contract's thread in #merc-contract-threads" : thread;
+                if (c.mercMe()) {
+                    closing(hook, notice(Panels.GOOD, "🙋  Hit Me is live", "A Gold merc will hit you soon. When "
+                                    + "they do, **pay that merc " + Money.full(
+                                    com.familyx.mercbot.request.Pricing.discounted(c.unitPrice(), c.discountPct()))
+                                    + " per hit, directly in Torn**. "
+                                    + "They'll message you.\n-# Hit Me isn't invoiced by the bot and has no thread.")
+                                    .setAuthor("CONTRACT " + c.ref()),
+                            AutoDismiss.REPORT);
+                    return;
+                }
                 closing(hook, p.live()
                                 ? notice(Panels.GOOD, "✅  Your contract is live", "Your control panel and updates are in "
                                 + where + ".").setAuthor("CONTRACT " + c.ref())

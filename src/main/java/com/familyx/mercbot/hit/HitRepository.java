@@ -81,6 +81,12 @@ public class HitRepository {
                 .params(hitId, mercId, factionId, role, attackId, pct, amount).update();
     }
 
+    /** Hit Me: paid to the merc directly, so its shares never go on an invoice or payout. */
+    public void markDirect(long hitId) {
+        jdbc.sql("UPDATE hit_share SET state = 'DIRECT' WHERE hit_id = ?").param(hitId).update();
+        jdbc.sql("UPDATE hit SET invoice_id = NULL WHERE id = ?").param(hitId).update();
+    }
+
     public void countHit(long targetRowId) {
         jdbc.sql("UPDATE contract_target SET hits_done = hits_done + 1 WHERE id = ?").param(targetRowId).update();
     }

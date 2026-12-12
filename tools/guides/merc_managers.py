@@ -55,6 +55,10 @@ blocks = [
           "enemy before the war (Mug) and a faction at war with someone else (protect = Hospitalize, hit = Mug); "
           "otherwise the requester chooses. Whether it's a personal or a faction request (which discount applies) "
           "is decided by the bot: faction for their own faction, their war enemy or Family X players."),
+    ("p", "<b>Hit Me sits outside the usual process.</b> It goes live as soon as the requester accepts (no "
+          "approval), gets no thread, control panel, invoice or payout, and has no faction cut. The merc who makes "
+          "the hit gets a DM to collect the money from the requester directly in Torn. The hit still counts on the "
+          "board, leaderboard and the merc's stats."),
     ("h2", "War contracts"),
     ("p", "Protect Faction with a war still to come defaults to <b>Selected Members Pre-War, All Members After "
           "Start</b>. At the war's start the bot switches the contract to every member and notes it in "
@@ -234,7 +238,7 @@ blocks = [
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 193 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 194 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

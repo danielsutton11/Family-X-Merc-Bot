@@ -148,6 +148,12 @@ public class ContractThreads {
                       net.dv8tion.jda.api.utils.FileUpload file, java.util.function.Consumer<Boolean> done,
                       net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
         Contract c = contracts.find(contractId).orElse(null);
+        if (c != null && c.mercMe()) {
+            if (done != null) {
+                done.accept(true); // Hit Me has no thread and sends the requester nothing
+            }
+            return;
+        }
         JDA api = jda.getIfAvailable();
         ThreadChannel thread = c == null || c.threadId() == null || api == null ? null : api.getThreadChannelById(c.threadId());
         if (thread == null) {

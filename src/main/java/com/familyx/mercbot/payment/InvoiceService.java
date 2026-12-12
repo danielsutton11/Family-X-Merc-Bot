@@ -111,6 +111,9 @@ public class InvoiceService {
      * the end could finish, so it never goes out short.
      */
     public void contractEnded(Contract c) {
+        if (c.mercMe()) {
+            return; // Hit Me: the requester pays the merc directly, nothing to invoice
+        }
         contracts.setFinalPending(c.id());
         panels.refresh(c.id());
     }
@@ -156,6 +159,9 @@ public class InvoiceService {
     }
 
     private synchronized void issue(Contract c, String kind, Instant periodStart, Instant periodEnd) {
+        if (c.mercMe()) {
+            return;
+        }
         List<Long> hitIds = invoices.uninvoicedHits(c.id());
         if (hitIds.isEmpty()) {
             panels.refresh(c.id());

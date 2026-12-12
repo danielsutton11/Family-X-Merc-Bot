@@ -522,7 +522,8 @@ public class RequestService {
         }
         boolean family = d.requesterFactionId != null && factions.isFamily(d.requesterFactionId);
         int score = r == null ? 50 : r.score();
-        boolean live = (family && settings.autoAcceptFamily()) || score >= settings.autoAcceptScore();
+        // Hit Me goes live at once; it's paid to the merc directly, so no approval is needed.
+        boolean live = d.mercMe || (family && settings.autoAcceptFamily()) || score >= settings.autoAcceptScore();
 
         boolean factionTarget = !d.mercMe && d.forTarget.kind != Kind.PLAYERS;
         boolean warSwitch = factionTarget && d.targetMode == Choices.TargetMode.WAR_SWITCH && d.warSwitchAt != null;
@@ -532,7 +533,8 @@ public class RequestService {
         int targetCount = d.targets().size();
         Contract c = contracts.create(new NewContract(d.requesterTornId, !d.mercMe && d.forTarget.myFaction, d.mercMe,
                 d.scenario == null ? null : d.scenario.name(), d.posture, q.tier().id(),
-                tiers.currentPriceVersionId(q.tier().id()), q.unitPrice(), q.discountPct(), settings.factionCutPct(),
+                tiers.currentPriceVersionId(q.tier().id()), q.unitPrice(), q.discountPct(),
+                d.mercMe ? java.math.BigDecimal.ZERO : settings.factionCutPct(), // Hit Me: no faction cut
                 settings.starterPct(), settings.claimerNoShowPct(), d.attack, d.mode, d.start, d.end,
                 d.mode == Mode.HITS ? d.hits : null, factionTarget, factionTarget ? d.factionId : null,
                 factionTarget ? d.factionName : null, factionTarget && d.targetMode == Choices.TargetMode.ALL,
@@ -546,7 +548,9 @@ public class RequestService {
         if (!live) {
             approvals.post(c, d, q, score);
         }
-        threads.open(c); // the thread, its tags and the control panel
+        if (!d.mercMe) {
+            threads.open(c); // the thread, its tags and the control panel (Hit Me has none)
+        }
         if (live) {
             Thread.ofVirtual().start(clock::run); // announce the start straight away
         }

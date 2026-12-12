@@ -272,6 +272,22 @@ public class HitService {
         if (row.hasOverride()) {
             hits.useOverride(row.id(), hitId.get());
         }
+        if (c.mercMe()) {
+            // Hit Me: the requester pays the merc in Torn. Counted for stats, never invoiced or paid out.
+            hits.markDirect(hitId.get());
+            for (Share s : shares) {
+                Merc m = s.mercId() == starter.tornId() ? starter : mercs.findByTorn(s.mercId()).orElse(null);
+                if (m != null) {
+                    dms.send(m.discordId(), new EmbedBuilder().setColor(Panels.GOOD).setAuthor("HIT ME · " + c.ref())
+                            .setTitle("🙋  Collect " + com.familyx.mercbot.discord.Money.full(s.amount()) + " from "
+                                    + name(f.defenderName(), f.defenderId()))
+                            .setDescription("Hit Me isn't invoiced by the bot. Ask **" + name(f.defenderName(), f.defenderId())
+                                    + "** [" + f.defenderId() + "] to pay you directly in Torn.\n-# [Their profile ↗]"
+                                    + "(https://www.torn.com/profiles.php?XID=" + f.defenderId() + ")")
+                            .build());
+                }
+            }
+        }
         claim.ifPresent(cl -> {
             if (claimerTookPart) {
                 hits.judge(cl.id(), "HIT", true);
