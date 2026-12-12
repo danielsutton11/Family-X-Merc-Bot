@@ -1,7 +1,6 @@
 package com.familyx.mercbot.hit;
 
 import com.familyx.mercbot.board.TargetRepository;
-import com.familyx.mercbot.board.TargetRepository.BoardTarget;
 import com.familyx.mercbot.merc.MercRepository;
 import com.familyx.mercbot.merc.MercRepository.Merc;
 import com.familyx.mercbot.request.ContractRepository;
@@ -103,13 +102,23 @@ public class RejectedHits {
             return new Outcome(false, "That hit has already been accepted, or isn't on this contract.");
         }
         Row h = hit.get();
-        BoardTarget row = targets.forContract(c.id()).stream().filter(t -> t.id() == h.targetRowId()).findFirst()
-                .orElse(null);
-        if (row == null) {
-            return new Outcome(false, "That target isn't on the contract any more.");
-        }
-        if (!row.hitsLeft()) {
-            return new Outcome(false, name(row) + " has no hits left on this contract.");
+        // The target as stored, whether or not they're still on the contract: members leave and
+        // conditions change, but the hit was made on them while they were.
+        record Target(String name, long tornId, Boolean revivable, Integer hitsRequired, int hitsDone,
+                      boolean hasOverride) { }
+        Target row = jdbc.sql("""
+                        SELECT ct.target_name, ct.target_torn_id, ct.revivable, ct.hits_required, ct.hits_done,
+                               EXISTS (SELECT 1 FROM target_override o
+                                       WHERE o.contract_target_id = ct.id AND o.used_hit_id IS NULL) AS has_override
+                        FROM contract_target ct WHERE ct.id = ?""")
+                .param(h.targetRowId())
+                .query((rs, n) -> new Target(rs.getString(1), rs.getLong(2), (Boolean) rs.getObject(3),
+                        (Integer) rs.getObject(4), rs.getInt(5), rs.getBoolean(6)))
+                .single();
+        String targetName = row.name() == null ? "Player " + row.tornId() : row.name();
+        if (row.hitsRequired() != null && row.hitsDone() >= row.hitsRequired()) {
+            return new Outcome(false, targetName + " already has all " + row.hitsRequired()
+                    + (row.hitsRequired() == 1 ? " hit" : " hits") + " this contract asked for.");
         }
         Merc starter = h.attackerId() == null ? null : mercs.findByTorn(h.attackerId()).orElse(null);
         if (starter == null) {
@@ -120,7 +129,7 @@ public class RejectedHits {
         boolean merits = starter.meritsOk();
         boolean perk = perks.has(starter.factionId());
         boolean cap = !c.mercMe() && !row.hasOverride() && Boolean.TRUE.equals(row.revivable());
-        boolean drain = !row.hasOverride() && Boolean.TRUE.equals(row.revivable()) && row.conditions().allowRevivable();
+        boolean drain = !row.hasOverride() && Boolean.TRUE.equals(row.revivable()) && c.conditions().allowRevivable();
         Tier billed = HitRules.billedTier(tiers.findActive(), contractTier, h.stricken(), merits, perk, cap, drain);
         String downgrade = HitRules.downgradeReason(contractTier, billed, h.stricken(), merits, perk, cap);
         long amount = billed.id() == contractTier.id() ? Pricing.discounted(c.unitPrice(), c.discountPct())
@@ -138,17 +147,14 @@ public class RejectedHits {
         }
         hits.addShare(hitId, starter.tornId(), starter.factionId(), HitRules.Role.STARTER.name(), h.attackId(),
                 java.math.BigDecimal.valueOf(100), amount - cut);
-        hits.countHit(row.id());
+        hits.countHit(h.targetRowId());
         if (row.hasOverride()) {
-            hits.useOverride(row.id(), hitId);
+            hits.useOverride(h.targetRowId(), hitId);
         }
         feedRepair.ifAvailable(f -> Thread.ofVirtual().start(f::repair)); // turn its ✖️ feed line into ✅
-        return new Outcome(true, name(row) + " by " + (starter.name() == null ? "[" + starter.tornId() + "]" : starter.name())
+        return new Outcome(true, targetName + " by " + (starter.name() == null ? "[" + starter.tornId() + "]" : starter.name())
                 + " · " + billed.name() + (downgrade == null ? "" : " (" + downgrade + ")")
                 + " · $" + String.format("%,d", amount) + (h.reason() == null ? "" : " · was: " + h.reason()));
     }
 
-    private static String name(BoardTarget t) {
-        return t.name() == null ? "Player " + t.tornId() : t.name();
-    }
 }

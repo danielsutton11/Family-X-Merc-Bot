@@ -172,6 +172,19 @@ class BoardsAndClaimsTest extends E2eTest {
     }
 
     @Test
+    void claimerCanUnclaimAndSomeoneElseCanThenClaim() {
+        Contract c = comingUp(TAMSIN);
+        long row = rowId(c, TAMSIN);
+        assertThat(claims.claim(VEXA_D, row).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+        assertThat(claims.holds(VEXA_D, row)).isTrue();
+        assertThat(claims.holds(SHADE_D, row)).isFalse();
+        assertThat(claims.unclaim(SHADE_D, row).kind()).as("not theirs").isEqualTo(ClaimService.Kind.REFUSED);
+        assertThat(claims.unclaim(VEXA_D, row).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+        assertThat(count("SELECT count(*) FROM claim WHERE outcome = 'UNCLAIMED'")).isEqualTo(1);
+        assertThat(claims.claim(SHADE_D, row).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+    }
+
+    @Test
     void twoMercsClaimingAtOnceOnlyOneGetsIt() throws Exception {
         Contract c = comingUp(TAMSIN);
         long row = rowId(c, TAMSIN);

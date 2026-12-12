@@ -64,7 +64,7 @@ public class BoardService {
      */
     /** {@code borrowed}: rows from a higher tier's contract shown here, by target id → that tier's name. */
     public record Board(Tier tier, List<Row> rows, List<Row> all, int more, Map<Verdict, Integer> hidden,
-                        boolean claims, Map<Long, String> borrowed) {
+                        boolean claims, Map<Long, String> borrowed, int comingOut) {
         public int perPage() {
             return claims ? MAX_ROWS_CLAIMS : MAX_ROWS;
         }
@@ -249,8 +249,12 @@ public class BoardService {
         List<BoardTarget> shown = new ArrayList<>();
         java.util.Set<Long> early = new java.util.HashSet<>();
         Map<Verdict, Integer> hidden = new EnumMap<>(Verdict.class);
+        java.util.Set<Long> comingOut = new java.util.HashSet<>(); // target players, once each
         for (BoardTarget t : list) {
             Verdict v = BoardRules.verdict(t, now);
+            if (BoardRules.comingOut(t, now, COMING_OUT)) {
+                comingOut.add(t.tornId());
+            }
             if (v == Verdict.SHOW) {
                 shown.add(t);
             } else if (claimsOn && BoardRules.showEarly(t, now, window)) {
@@ -278,7 +282,7 @@ public class BoardService {
             }
         }
         return new Board(tier, List.copyOf(rows), List.copyOf(all), all.size() - rows.size(), hidden, claimsOn,
-                Map.copyOf(borrowed));
+                Map.copyOf(borrowed), comingOut.size());
     }
 
     // ------------------------------------------------------------------ drawing
@@ -295,8 +299,8 @@ public class BoardService {
                 + (n == 0 ? "## " + Panels.tierIcon(tier) + "  No targets right now\n-# Targets appear here as soon as a "
                 + tier.name() + " contract has someone to hit."
                 : "## " + Panels.tierIcon(tier) + "  " + n + (n == 1 ? " target" : " targets") + " on the board\n"
-                + (b.claims() ? "-# Claim a target before it's hittable · Attack opens it in Torn"
-                : "-# Attack opens the target in Torn"))
+                + (b.claims() ? "-# Claim a target before it's hittable · Click a name to attack in Torn"
+                : "-# Click a name to attack in Torn"))
                 + (tier.perkOrStricken() ? "\n-# ⚡ No Hospitalization X in your faction? Use Stricken on "
                 + tier.name() + " targets, or the hit is billed at a lower tier." : "");
         parts.add(TextDisplay.of(header));
@@ -320,20 +324,36 @@ public class BoardService {
     }
 
     /**
-     * One row with a single button on its right: Claim while the target is coming up (claims
-     * on), the claimer's name once claimed, and Attack once the target can be hit.
+     * One row; the target's name opens their attack page. On the right: Claim while the target is
+     * coming up (claims on), then the claimer's name for as long as the claim lasts (the claimer
+     * presses it to unclaim). No button otherwise.
      */
     private static void addRow(List<ContainerChildComponent> parts, Board b, Row r, Instant now) {
-        Button button;
-        if (b.claims() && r.early()) {
-            button = r.claim() == null
-                    ? Button.primary(CustomId.of("claim", "take", r.target().id()), "Claim").withEmoji(Emoji.fromUnicode("🔒"))
-                    : Button.secondary(CustomId.of("claim", "held", r.target().id()), ClaimService.name(r.claim()))
-                    .withEmoji(Emoji.fromUnicode("🔒")).asDisabled();
-        } else {
-            button = Button.link(ATTACK_URL + r.target().tornId(), "Attack ↗");
+        Button button = null;
+        if (r.claim() != null) {
+            button = Button.secondary(CustomId.of("claim", "held", r.target().id()), claimLabel(r.claim(), now))
+                    .withEmoji(Emoji.fromUnicode("🔒"));
+        } else if (b.claims() && r.early()) {
+            button = Button.primary(CustomId.of("claim", "take", r.target().id()), "Claim")
+                    .withEmoji(Emoji.fromUnicode("🔒"));
         }
-        parts.add(Section.of(button, TextDisplay.of(rowText(b, r, now))));
+        TextDisplay text = TextDisplay.of(rowText(b, r, now));
+        parts.add(button == null ? text : Section.of(button, text));
+    }
+
+    /** The claimer, plus the time left on the lock once it's running ("Hoezey · 3m left"). */
+    public static String claimLabel(ClaimRepository.OpenClaim c, Instant now) {
+        String name = ClaimService.name(c);
+        if (!c.started(now) || c.expiresAt() == null) {
+            return cap(name, 80);
+        }
+        long secs = java.time.Duration.between(now, c.expiresAt()).getSeconds();
+        String left = secs < 60 ? "<1m left" : ((secs + 59) / 60) + "m left";
+        return cap(name, 80 - left.length() - 3) + " · " + left;
+    }
+
+    private static String cap(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, Math.max(1, max - 1)) + "…";
     }
 
     static String rowText(Board b, Row r, Instant now) {
@@ -343,7 +363,12 @@ public class BoardService {
         boolean gold = tier.requiresStricken();
         boolean revivableOnGold = gold && Boolean.TRUE.equals(t.revivable()) && t.conditions().allowRevivable();
         String name = t.name() == null ? "Player " + t.tornId() : t.name();
-        String line1 = profileLink(name, t.tornId()) + " [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level());
+        boolean claimed = r.claim() != null;
+        // Claimed rows: 🔒 first, the name hidden behind a spoiler (a click to reveal, then the link),
+        // and the whole row in small grey text so it reads as taken.
+        String link = attackLink(name, t.tornId());
+        String line1 = (claimed ? "🔒 ||" + link + "||" : link) + " [" + t.tornId() + "]"
+                + (t.level() == null ? "" : " · Level " + t.level());
         String line2 = "BSP **" + BspService.format(r.bsp()) + "** · " + attackLabel(t) + " · " + contractLabel(t);
         List<String> hints = new ArrayList<>();
         hints.add(t.ref());
@@ -366,11 +391,6 @@ public class BoardService {
         if ("Abroad".equals(t.lastState())) {
             hints.add("🌴 **" + (t.statusDetails() == null ? "Abroad" : t.statusDetails()) + "**: fly there to attack");
         }
-        if (r.claim() != null) {
-            ClaimRepository.OpenClaim c = r.claim();
-            hints.add("🔒 **" + ClaimService.name(c) + "** · " + (c.started(now)
-                    ? "releases <t:" + c.expiresAt().getEpochSecond() + ":R>" : "lock starts when hittable"));
-        }
         if (t.hasOverride()) {
             // Overrides on Gold always need Stricken, even on a revivable target.
             hints.add("📌 **Requester Override** (1 hit)");
@@ -385,7 +405,14 @@ public class BoardService {
         if (t.hitsRequired() != null && t.hitsRequired() > 1) {
             hints.add((t.hitsRequired() - t.hitsDone()) + " hits left");
         }
-        return line1 + "\n" + line2 + "\n-# " + String.join(" · ", hints);
+        return (claimed ? "-# " : "") + line1 + "\n" + (claimed ? "-# " : "") + line2 + "\n-# " + String.join(" · ", hints);
+    }
+
+    /** The player's name in bold, linking to their Torn attack page (board rows). */
+    public static String attackLink(String name, long tornId) {
+        String safe = name.replace("\\", "\\\\").replace("_", "\\_").replace("*", "\\*")
+                .replace("[", "\\[").replace("]", "\\]");
+        return "[**" + safe + "**](" + ATTACK_URL + tornId + ")";
     }
 
     /** The player's name in bold, linking to their Torn profile. */
@@ -407,8 +434,12 @@ public class BoardService {
         return t.targetCount() <= 1 ? "Single-target contract" : t.targetCount() + "-player contract";
     }
 
+    /** How far ahead the board's "coming out" line looks. */
+    static final java.time.Duration COMING_OUT = java.time.Duration.ofMinutes(15);
+
     static String footer(Board b) {
         List<String> lines = new ArrayList<>();
+        lines.add("⏳ Coming out in the next 15 minutes: " + b.comingOut());
         Map<Verdict, String> labels = new LinkedHashMap<>();
         labels.put(Verdict.HIDDEN_REVIVABLE, "revivable");
         labels.put(Verdict.HIDDEN_ONLINE, "online (contract wants offline)");
@@ -515,7 +546,7 @@ public class BoardService {
      * the layout change are replaced, because Discord can't switch an old message over.
      */
     public long ensureBoard(TextChannel channel, Tier tier) {
-        Board empty = new Board(tier, List.of(), List.of(), 0, Map.of(), settings.claimsOn(), Map.of());
+        Board empty = new Board(tier, List.of(), List.of(), 0, Map.of(), settings.claimsOn(), Map.of(), 0);
         if (tier.boardMessageId() != null) {
             try {
                 Message m = channel.retrieveMessageById(tier.boardMessageId()).complete();

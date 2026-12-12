@@ -498,4 +498,19 @@ class MoneyFlowTest extends E2eTest {
         assertThat(rejectedHits.accept(c.id(), list.getFirst().hitId()).ok()).as("only once").isFalse();
         moneyAddsUp();
     }
+
+    @Test
+    void rejectedHitCanBeAcceptedAfterTheTargetHasLeftTheContract() {
+        Contract c = gold(1, TAMSIN);
+        jdbc.sql("UPDATE contract SET status = 'PAUSED' WHERE id = ?").param(c.id()).update();
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        jdbc.sql("UPDATE contract SET status = 'ACTIVE' WHERE id = ?").param(c.id()).update();
+        jdbc.sql("UPDATE contract_target SET roster_status = 'LEFT' WHERE contract_id = ?").param(c.id()).update();
+
+        var out = rejectedHits.accept(c.id(), rejectedHits.list(c.id()).getFirst().hitId());
+        assertThat(out.ok()).as(out.message()).isTrue();
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
+        moneyAddsUp();
+    }
 }

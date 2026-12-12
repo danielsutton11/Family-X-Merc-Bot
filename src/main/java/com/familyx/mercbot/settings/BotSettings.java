@@ -273,7 +273,7 @@ public class BotSettings {
 
     /** TARGETS BACK pings within this window are combined; 0 pings each on its own. */
     public int pingGroupMinutes() {
-        return repo.get(BOARD_GROUP_MIN, Integer.class).orElse(2);
+        return repo.get(BOARD_GROUP_MIN, Integer.class).orElse(0); // 0: ping as soon as the board sees them
     }
 
     /** How long after a ranked-war target leaves hospital before outsiders can attack. */

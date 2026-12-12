@@ -149,6 +149,15 @@ public final class BoardRules {
                 && !hittableAt(t, now).isAfter(now.plus(window));
     }
 
+    /**
+     * Counted in the board's "coming out" line: can't be hit yet, can be within {@code window}, and
+     * would meet the contract's conditions (or has an override waiting).
+     */
+    public static boolean comingOut(BoardTarget t, Instant now, Duration window) {
+        return verdict(t, now) == Verdict.NOT_YET && (t.hasOverride() || conditions(t, now) == Verdict.SHOW)
+                && !hittableAt(t, now).isAfter(now.plus(window));
+    }
+
     /** "Online now", or "Away 42m" / "Away 3h 5m" since the last action. */
     public static String activity(BoardTarget t, Instant now) {
         if ("Online".equalsIgnoreCase(t.lastActionStatus())) {

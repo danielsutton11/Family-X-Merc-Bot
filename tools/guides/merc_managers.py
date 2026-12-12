@@ -135,6 +135,8 @@ blocks = [
         "again; Mercs → Blacklist lists them.",
         "The bot handles small problems itself: 2 no-shows in a row stops a merc claiming for 10 minutes before "
         "you're involved.",
+        "A merc who can't make a hit can unclaim by pressing their name on the board row (or Unclaim on the "
+        "message they get when they claim). It's free (not a no-show) and shows as \"unclaimed\" in their claim history.",
     ]),
 
     ("h1", "7. Requesters, reputation and discounts"),
@@ -177,7 +179,8 @@ blocks = [
                      "attack type, conditions (including players abroad) and length"],
         ["Tiers", "Exclusive tiers (mercs hold only their highest), auto-disable empty tiers"],
         ["Boards", "Target checks (fast 5–60 s, default 10; slow 30–600 s, default 60), ping grouping window (default "
-                   "2 min, 0 = off), ranked-war outsider window (60 s)"],
+                   "0 = off: targets are pinged as soon as the board sees them; above 0, later targets wait for the "
+                   "window to end), ranked-war outsider window (60 s)"],
         ["Reputation", "Starting score and each +/− value"],
         ["Claims", "On or off, show-early minutes, lock length, max claims, cooldown and leader-alert thresholds"],
         ["Billing", "Faction cut, the starter's share of an unclaimed target, the claimer's share when they take no "
@@ -226,7 +229,7 @@ blocks = [
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 181 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 187 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

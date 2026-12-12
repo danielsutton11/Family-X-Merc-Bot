@@ -121,11 +121,12 @@ public class PingService {
         List<net.dv8tion.jda.api.components.container.ContainerChildComponent> rows = new ArrayList<>();
         boolean allComing = items.stream().allMatch(Back::comingUp);
         String are = items.size() == 1 ? "1 target is" : items.size() + " targets are";
+        String count = items.size() == 1 ? "1 target" : items.size() + " targets";
         rows.add(TextDisplay.of(allComing
                 ? "-# **TARGETS COMING UP · @" + tier.name().toUpperCase() + "**\n### " + Panels.tierIcon(tier) + "  " + are
                 + " coming up\n-# Claim them on the board before they're hittable"
-                : "-# **TARGETS BACK · @" + tier.name().toUpperCase() + "**\n### " + Panels.tierIcon(tier) + "  " + are
-                + " back on the board\n-# " + (items.stream().anyMatch(Back::comingUp)
+                : "-# **TARGETS BACK · @" + tier.name().toUpperCase() + "**\n### " + Panels.tierIcon(tier) + "  " + count
+                + " now on the board\n-# " + (items.stream().anyMatch(Back::comingUp)
                 ? "Attack them from the board, or claim the ones coming up" : "Attack them from the board")));
         Instant now = Instant.now();
         for (Back b : shown) {
@@ -135,7 +136,7 @@ public class PingService {
             String line3 = b.comingUp()
                     ? t.ref() + " · " + where + "hittable <t:" + b.hittableAt().getEpochSecond() + ":R>"
                     + (t.hitsRequired() == null ? "" : " · " + (t.hitsRequired() - t.hitsDone()) + " hits left")
-                    : t.ref() + " · " + (b.fromHospital() ? "out of hospital" : "back on the board") + " · "
+                    : t.ref() + " · " + (b.fromHospital() ? "out of hospital" : "now on the board") + " · "
                     + BoardRules.activity(t, now)
                     + (t.hitsRequired() == null ? "" : " · " + (t.hitsRequired() - t.hitsDone()) + " hits left");
             rows.add(TextDisplay.of(

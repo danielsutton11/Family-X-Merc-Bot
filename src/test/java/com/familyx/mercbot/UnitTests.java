@@ -811,4 +811,32 @@ class UnitTests {
                 java.time.Duration.ofHours(1)), "never 'coming up'");
         assertNotEquals(null, ts);
     }
+
+    @Test
+    void boardCountsTargetsComingOutInTheNextFifteenMinutes() {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        var window = java.time.Duration.ofMinutes(15);
+        // In Torn hospital for 10 more minutes, conditions met once out
+        org.junit.jupiter.api.Assertions.assertTrue(BoardRules.comingOut(inHospital(false, false, false), now, window));
+        org.junit.jupiter.api.Assertions.assertFalse(BoardRules.comingOut(inHospital(false, false, false), now,
+                java.time.Duration.ofMinutes(5)), "out in 10, not within 5");
+        org.junit.jupiter.api.Assertions.assertFalse(BoardRules.comingOut(inHospital(true, false, false), now, window),
+                "hospital abroad on a contract that skips abroad");
+        org.junit.jupiter.api.Assertions.assertFalse(BoardRules.comingOut(inState("Okay", false), now, window),
+                "already hittable isn't 'coming out'");
+    }
+
+    @Test
+    void claimButtonShowsTheTimeLeftOnTheLock() {
+        Instant now = Instant.parse("2026-12-12T14:00:00Z");
+        var waiting = new com.familyx.mercbot.board.ClaimRepository.OpenClaim(1, 1, 7, "Hoezey", now, now.plusSeconds(300),
+                now.plusSeconds(600));
+        var running = new com.familyx.mercbot.board.ClaimRepository.OpenClaim(1, 1, 7, "Hoezey", now, now.minusSeconds(30),
+                now.plusSeconds(150));
+        var ending = new com.familyx.mercbot.board.ClaimRepository.OpenClaim(1, 1, 7, "Hoezey", now, now.minusSeconds(30),
+                now.plusSeconds(20));
+        assertEquals("Hoezey", com.familyx.mercbot.board.BoardService.claimLabel(waiting, now), "lock not started");
+        assertEquals("Hoezey · 3m left", com.familyx.mercbot.board.BoardService.claimLabel(running, now));
+        assertEquals("Hoezey · <1m left", com.familyx.mercbot.board.BoardService.claimLabel(ending, now));
+    }
 }

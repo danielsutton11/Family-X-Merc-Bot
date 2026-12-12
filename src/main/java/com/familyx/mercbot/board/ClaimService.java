@@ -68,6 +68,23 @@ public class ClaimService {
     }
 
     /** A merc pressed Claim on a board row. */
+    /** Gives up the claim this merc holds on a target (no penalty); empty text means it worked. */
+    public Result unclaim(long discordId, long targetId) {
+        Merc m = mercs.findByDiscord(discordId).orElse(null);
+        ClaimRepository.OpenClaim open = claims.openOn(targetId).orElse(null);
+        if (m == null || open == null || open.mercId() != m.tornId()) {
+            return Result.refused("You don't hold this claim", "It may have ended already, or someone else holds it.");
+        }
+        claims.close(open.id(), "UNCLAIMED");
+        return new Result(Kind.CLAIMED, "↩️  Unclaimed", "The target is free for anyone to claim or hit.", List.of());
+    }
+
+    /** Whether this Discord user holds the open claim on a target. */
+    public boolean holds(long discordId, long targetId) {
+        Merc m = mercs.findByDiscord(discordId).orElse(null);
+        return m != null && claims.openOn(targetId).map(c -> c.mercId() == m.tornId()).orElse(false);
+    }
+
     public Result claim(long discordId, long targetId) {
         Instant now = Instant.now();
         if (!settings.claimsOn()) {

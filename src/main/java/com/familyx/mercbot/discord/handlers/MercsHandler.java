@@ -291,6 +291,7 @@ public class MercsHandler implements InteractionHandler {
                             case "HIT" -> "✓ hit";
                             case "NOSHOW" -> "✖ no-show (" + (l.hitBy() == null ? "expired" : "hit by " + l.hitBy()) + ")";
                             case "RELEASED" -> "↺ released (hit by an outsider)";
+                            case "UNCLAIMED" -> "↩ unclaimed";
                             default -> l.joined() ? "✓ took part" : "✖ expired";
                         };
                 t.append(CLAIM_WHEN.format(l.at())).append("  ").append(pad(l.ref(), rw)).append("  ")
