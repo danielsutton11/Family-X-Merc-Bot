@@ -296,9 +296,10 @@ public class BoardService {
         List<ContainerChildComponent> parts = new ArrayList<>();
         int n = b.rows().size() + b.more();
         String header = "-# **" + tier.name().toUpperCase() + " CONTRACTS**\n"
-                + (n == 0 ? "## " + Panels.tierIcon(tier) + "  No targets right now\n-# Targets appear here as soon as a "
-                + tier.name() + " contract has someone to hit."
+                + (n == 0 ? "## " + Panels.tierIcon(tier) + "  No targets right now\n" + comingOutLine(b)
+                + "-# Targets appear here as soon as a " + tier.name() + " contract has someone to hit."
                 : "## " + Panels.tierIcon(tier) + "  " + n + (n == 1 ? " target" : " targets") + " on the board\n"
+                + comingOutLine(b)
                 + (b.claims() ? "-# Claim a target before it's hittable · Click a name to attack in Torn"
                 : "-# Click a name to attack in Torn"))
                 + (tier.perkOrStricken() ? "\n-# ⚡ No Hospitalization X in your faction? Use Stricken on "
@@ -437,9 +438,15 @@ public class BoardService {
     /** How far ahead the board's "coming out" line looks. */
     static final java.time.Duration COMING_OUT = java.time.Duration.ofMinutes(15);
 
+    /** Under the board's title: big when someone's due out, a quiet line when nobody is. */
+    static String comingOutLine(Board b) {
+        int c = b.comingOut();
+        return c == 0 ? "-# ⏳ Nobody coming out in the next 15 minutes\n"
+                : "### ⏳  " + c + " coming out in the next 15 minutes\n";
+    }
+
     static String footer(Board b) {
         List<String> lines = new ArrayList<>();
-        lines.add("⏳ Coming out in the next 15 minutes: " + b.comingOut());
         Map<Verdict, String> labels = new LinkedHashMap<>();
         labels.put(Verdict.HIDDEN_REVIVABLE, "revivable");
         labels.put(Verdict.HIDDEN_ONLINE, "online (contract wants offline)");
