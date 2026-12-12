@@ -54,6 +54,7 @@ public class ControlPanelHandler implements InteractionHandler {
 
     private static final DateTimeFormatter INPUT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final DateTimeFormatter SHOW = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneOffset.UTC);
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ControlPanelHandler.class);
     private static final int LIST_SIZE = 25;
     private static final int MAX_LISTS = 4;
 
@@ -81,6 +82,19 @@ public class ControlPanelHandler implements InteractionHandler {
     private com.familyx.mercbot.discord.Access access;
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.hit.RejectedHits rejectedHits;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.contract.DelegateRepository delegates;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.BotSettings botSettings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.config.BotProperties props;
+
+    /** Someone the requester can hand control to: in their faction and in our Discord. */
+    public record Candidate(long tornId, String name, long discordId) { }
+    private record Candidates(List<Candidate> list, String factionName, Instant at) { }
+    /** Delegate picker: who can be picked (looked up once per screen) and the ticks so far. */
+    private final java.util.Map<String, Candidates> candidates = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, java.util.Set<Long>> delegatePicks = new java.util.concurrent.ConcurrentHashMap<>();
 
     public ControlPanelHandler(ContractRepository contracts, RequestRepositories requesters, TargetRepository targets,
                                ControlPanelService panels, ResultsFeed feed, BoardService boards, Layout layout,
@@ -196,6 +210,11 @@ public class ControlPanelHandler implements InteractionHandler {
             case "mnext" -> membersScreen(c, event.getUser().getIdLong(), null).show(event);
             case "mback" -> memberModeScreen(c, event.getUser().getIdLong(), null).show(event);
             case "msave" -> saveMembers(event, c);
+            case "dsave" -> saveDelegates(event, c);
+            case "dclear" -> {
+                delegatePicks.put(pickKey(c, event.getUser().getIdLong()), new java.util.HashSet<>());
+                saveDelegates(event, c);
+            }
             case "close" -> closing(event, "Saved.");
             default -> closing(event, "Unknown option.");
         }
@@ -224,6 +243,18 @@ public class ControlPanelHandler implements InteractionHandler {
                         changed(c.id());
                     }
                     Thread.ofVirtual().start(() -> panels.forceRefresh(c.id()));
+                    return;
+                }
+                if ("delegate".equals(v)) {
+                    String key = pickKey(c, event.getUser().getIdLong());
+                    delegatePicks.remove(key);
+                    candidates.remove(key);
+                    InteractionHook hook = Screen.deferInPlace(event);
+                    long user = event.getUser().getIdLong();
+                    Thread.ofVirtual().start(() -> {
+                        delegateScreen(c, user, null).show(hook);
+                        panels.forceRefresh(c.id());
+                    });
                     return;
                 }
                 if ("start".equals(v)) {
@@ -345,6 +376,22 @@ public class ControlPanelHandler implements InteractionHandler {
                                 .setColor(Panels.GOOD).setTitle("📌  Override removed: " + name)
                                 .setDescription("They're back to the contract's normal conditions.").build()).build())
                         .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
+            }
+            case "dpick" -> {
+                // One page of the delegate list: replace that page's ticks with what's ticked now.
+                String key = pickKey(c, event.getUser().getIdLong());
+                Candidates cs = candidates.get(key);
+                if (cs == null) {
+                    closing(event, "That list has expired. Open Delegate control again.");
+                    return;
+                }
+                java.util.Set<Long> chosen = new java.util.HashSet<>(delegatePicks.getOrDefault(key, currentDelegates(c)));
+                int page = Integer.parseInt(id.arg(1));
+                cs.list().subList(page * LIST_SIZE, Math.min(cs.list().size(), (page + 1) * LIST_SIZE))
+                        .forEach(x -> chosen.remove(x.discordId()));
+                event.getValues().forEach(x -> chosen.add(Long.parseLong(x)));
+                delegatePicks.put(key, chosen);
+                delegateScreen(c, event.getUser().getIdLong(), null).show(event);
             }
             case "mmode" -> {
                 modes.put(pickKey(c, event.getUser().getIdLong()), com.familyx.mercbot.request.Choices.TargetMode.valueOf(v));
@@ -846,27 +893,204 @@ public class ControlPanelHandler implements InteractionHandler {
         return c;
     }
 
-    /** The requester and Merc Managers can use a contract's panel. */
-    private boolean canUse(Contract c, long discordId, net.dv8tion.jda.api.entities.Member member) {
-        return isOwner(c, discordId) || (member != null && access.isMercManager(member));
+    /** The requester, their delegates and Merc Managers can use a contract's panel. */
+    public boolean canUse(Contract c, long discordId, net.dv8tion.jda.api.entities.Member member) {
+        return isOwner(c, discordId) || delegates.isDelegate(c.id(), discordId)
+                || (member != null && access.isMercManager(member));
     }
 
-    /** "the requester" or "a Merc Manager", for #merc-results (which never names anyone). */
+    /** "the requester", "a delegate" or "a Merc Manager", for #merc-results (which never names anyone). */
     private String by(Contract c, long discordId) {
-        return isOwner(c, discordId) ? "the requester" : "a Merc Manager";
+        return isOwner(c, discordId) ? "the requester" : delegates.isDelegate(c.id(), discordId) ? "a delegate" : "a Merc Manager";
     }
 
-    /** For the contract's thread: "the requester", or the Merc Manager by mention (no ping inside an embed). */
+    /** For the contract's thread: "the requester", or the delegate or Merc Manager by mention (no ping inside an embed). */
     private String byName(Contract c, long discordId) {
-        return isOwner(c, discordId) ? "the requester" : "<@" + discordId + "> (Merc Manager)";
+        return isOwner(c, discordId) ? "the requester" : "<@" + discordId + "> (" + role(c, discordId) + ")";
     }
 
-    /** A Merc Manager changed something from the panel: say so in the thread. */
+    private String role(Contract c, long discordId) {
+        return delegates.isDelegate(c.id(), discordId) ? "delegate" : "Merc Manager";
+    }
+
+    /** A delegate or Merc Manager changed something from the panel: say so in the thread. */
     private void noteChange(Contract c, long discordId, String what) {
         if (!isOwner(c, discordId)) {
+            boolean delegate = delegates.isDelegate(c.id(), discordId);
             threads.note(c, "MANAGER_CHANGE", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
-                    .setDescription("🛠️ <@" + discordId + "> (Merc Manager) " + what + ".").build(), java.time.Duration.ofDays(1));
+                    .setDescription((delegate ? "👥 " : "🛠️ ") + "<@" + discordId + "> (" + (delegate ? "delegate" : "Merc Manager")
+                            + ") " + what + ".").build(), java.time.Duration.ofDays(1));
         }
+    }
+
+    // ------------------------------------------------------------------ delegates
+
+    private java.util.Set<Long> currentDelegates(Contract c) {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        delegates.forContract(c.id()).forEach(d -> out.add(d.discordId()));
+        return out;
+    }
+
+    /**
+     * Members of the requester's faction who are in our Discord (not the requester), by name.
+     * Slow the first time (one Torn lookup per member, then remembered for a day).
+     */
+    public Candidates findCandidates(Contract c) throws Exception {
+        var req = requesters.requester(c.requesterId()).orElse(null);
+        if (req == null || req.factionId() == null) {
+            return new Candidates(List.of(), null, Instant.now());
+        }
+        var faction = lookups.faction(req.factionId());
+        List<com.familyx.mercbot.request.TornLookups.Player> others = faction.members().stream()
+                .filter(p -> p.id() != req.tornId()).toList();
+        java.util.Map<Long, Long> discordOf = new java.util.concurrent.ConcurrentHashMap<>();
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            java.util.concurrent.Semaphore gate = new java.util.concurrent.Semaphore(8);
+            for (var p : others) {
+                pool.submit(() -> {
+                    gate.acquireUninterruptibly();
+                    try {
+                        lookups.discordIdForTorn(p.id()).ifPresent(d -> discordOf.put(p.id(), d));
+                    } catch (Exception e) {
+                        log.info("Couldn't look up the Discord link for {}: {}", p.id(), e.getMessage());
+                    } finally {
+                        gate.release();
+                    }
+                });
+            }
+        }
+        java.util.Set<Long> inServer = new java.util.HashSet<>();
+        var api = jda.getIfAvailable();
+        var guild = api == null ? null : api.getGuildById(props.guildId());
+        if (guild != null && !discordOf.isEmpty()) {
+            List<Long> ids = new ArrayList<>(discordOf.values());
+            for (int i = 0; i < ids.size(); i += 100) {
+                guild.retrieveMembersByIds(ids.subList(i, Math.min(ids.size(), i + 100))).get()
+                        .forEach(m -> inServer.add(m.getIdLong()));
+            }
+        }
+        return new Candidates(combine(others, discordOf, inServer), faction.name(), Instant.now());
+    }
+
+    /** Faction members whose linked Discord account is in our server, by name. */
+    public static List<Candidate> combine(List<com.familyx.mercbot.request.TornLookups.Player> members,
+                                          java.util.Map<Long, Long> discordOf, java.util.Set<Long> inServer) {
+        return members.stream()
+                .filter(p -> discordOf.containsKey(p.id()) && inServer.contains(discordOf.get(p.id())))
+                .map(p -> new Candidate(p.id(), p.name(), discordOf.get(p.id())))
+                .sorted(java.util.Comparator.comparing(x -> x.name() == null ? "" : x.name().toLowerCase()))
+                .toList();
+    }
+
+    private Screen delegateScreen(Contract c, long user, String notice) {
+        String key = pickKey(c, user);
+        Candidates cs = candidates.get(key);
+        if (cs == null) {
+            try {
+                cs = findCandidates(c);
+            } catch (Exception e) {
+                log.warn("Couldn't list delegates for {}: {}", c.ref(), e.getMessage());
+                return Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("DELEGATE CONTROL · " + c.ref())
+                        .setDescription("❌ Couldn't read your faction from Torn just now. Try again in a minute.").build());
+            }
+            candidates.put(key, cs);
+        }
+        String invite = botSettings.discordInvite();
+        String faction = cs.factionName() == null ? "your faction" : cs.factionName();
+        java.util.Set<Long> chosen = delegatePicks.getOrDefault(key, currentDelegates(c));
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("DELEGATE CONTROL · " + c.ref());
+        List<ActionRow> rows = new ArrayList<>();
+        if (cs.list().isEmpty()) {
+            eb.setTitle("🤝  Nobody to share control with yet")
+                    .setDescription((notice == null ? "" : notice + "\n\n")
+                            + (cs.factionName() == null
+                            ? "You need to be in a faction to share control of a contract."
+                            : "Nobody else in " + faction + " is in our Discord yet. Ask the people you want to share control "
+                            + "with to join here, then try again:\n" + invite) + Panels.GAP);
+            if (!currentDelegates(c).isEmpty()) {
+                rows.add(ActionRow.of(Button.danger(CustomId.of("cp", "dclear", c.id()), "Remove all delegates")
+                        .withEmoji(Emoji.fromUnicode("🗑️"))));
+            }
+            return new Screen(eb.build(), rows);
+        }
+        long ticked = cs.list().stream().filter(x -> chosen.contains(x.discordId())).count();
+        eb.setTitle("🤝  Share control of " + c.ref())
+                .setDescription((notice == null ? "" : notice + "\n\n")
+                        + "Share control of this contract with members of " + faction + " who are in our Discord. "
+                        + "They're added to this thread and can do everything on the panel except payment."
+                        + "\n-# " + ticked + " delegate" + (ticked == 1 ? "" : "s") + " · " + cs.list().size() + " "
+                        + (cs.list().size() == 1 ? "person" : "people") + " in " + faction + " can be picked"
+                        + "\n-# Not listed? They need to be in " + faction + " and in our Discord: " + invite + Panels.GAP);
+        for (int i = 0; i < MAX_LISTS && i * LIST_SIZE < cs.list().size(); i++) {
+            List<Candidate> chunk = cs.list().subList(i * LIST_SIZE, Math.min(cs.list().size(), (i + 1) * LIST_SIZE));
+            StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "dpick", c.id(), i))
+                    .setPlaceholder(cs.list().size() > LIST_SIZE ? "Pick delegates (" + (i * LIST_SIZE + 1) + "–"
+                            + (i * LIST_SIZE + chunk.size()) + ")" : "Pick delegates")
+                    .setRequiredRange(0, chunk.size());
+            List<String> on = new ArrayList<>();
+            for (Candidate x : chunk) {
+                menu.addOption((x.name() == null ? "Player" : x.name()) + " [" + x.tornId() + "]", Long.toString(x.discordId()));
+                if (chosen.contains(x.discordId())) {
+                    on.add(Long.toString(x.discordId()));
+                }
+            }
+            menu.setDefaultValues(on);
+            rows.add(ActionRow.of(menu.build()));
+        }
+        rows.add(ActionRow.of(Button.success(CustomId.of("cp", "dsave", c.id()), "Save").withEmoji(Emoji.fromUnicode("✅"))));
+        return new Screen(eb.build(), rows);
+    }
+
+    private void saveDelegates(net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent event, Contract c) {
+        long user = event.getUser().getIdLong();
+        String key = pickKey(c, user);
+        Candidates cs = candidates.get(key);
+        java.util.Set<Long> chosen = delegatePicks.getOrDefault(key, currentDelegates(c));
+        java.util.Map<Long, Candidate> byDiscord = new java.util.HashMap<>();
+        if (cs != null) {
+            cs.list().forEach(x -> byDiscord.put(x.discordId(), x));
+        }
+        List<com.familyx.mercbot.contract.DelegateRepository.Delegate> keep = new ArrayList<>();
+        for (Long d : chosen) {
+            Candidate x = byDiscord.get(d);
+            if (x != null) {
+                keep.add(new com.familyx.mercbot.contract.DelegateRepository.Delegate(d, x.tornId(), x.name()));
+            }
+        }
+        java.util.Set<Long> before = currentDelegates(c);
+        java.util.Set<Long> after = new java.util.HashSet<>();
+        keep.forEach(d -> after.add(d.discordId()));
+        java.util.Set<Long> added = new java.util.HashSet<>(after);
+        added.removeAll(before);
+        java.util.Set<Long> removed = new java.util.HashSet<>(before);
+        removed.removeAll(after);
+        delegates.replace(c.id(), keep, user);
+        delegatePicks.remove(key);
+        candidates.remove(key);
+        threads.syncMembers(c, added, removed);
+        String names = keep.stream().map(d -> d.name() == null ? "Player " + d.tornId() : d.name())
+                .collect(java.util.stream.Collectors.joining(", "));
+        if (!added.isEmpty() || !removed.isEmpty()) {
+            String who = isOwner(c, user) ? "<@" + user + ">" : "<@" + user + "> (" + role(c, user) + ")";
+            StringBuilder note = new StringBuilder();
+            if (!added.isEmpty()) {
+                note.append("🤝 ").append(who).append(" gave control of ").append(c.ref()).append(" to ")
+                        .append(added.stream().map(x -> "<@" + x + ">").collect(java.util.stream.Collectors.joining(", ")))
+                        .append(".");
+            }
+            if (!removed.isEmpty()) {
+                note.append(note.length() == 0 ? "" : "\n").append("🤝 ").append(who).append(" took control of ")
+                        .append(c.ref()).append(" back from ")
+                        .append(removed.stream().map(x -> "<@" + x + ">").collect(java.util.stream.Collectors.joining(", ")))
+                        .append(".");
+            }
+            threads.note(c, "DELEGATES", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
+                    .setDescription(note.toString()).build(), java.time.Duration.ofDays(1));
+            audit.log(user, "CONTRACT_DELEGATES", "contract:" + c.id(), before.toString(), after.toString(),
+                    "**" + c.ref() + "** delegates: " + (keep.isEmpty() ? "none" : names));
+        }
+        closing(event, keep.isEmpty() ? "🤝 Nobody else controls **" + c.ref() + "** now."
+                : "🤝 Control of **" + c.ref() + "** shared with " + names + ".");
     }
 
     private boolean isOwner(Contract c, long discordId) {

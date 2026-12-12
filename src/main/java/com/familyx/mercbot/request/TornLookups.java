@@ -57,6 +57,38 @@ public class TornLookups {
         }
     }
 
+    private record CachedLink(Optional<Long> discordId, java.time.Instant until) { }
+    private final Map<Long, CachedLink> discordLinks = new ConcurrentHashMap<>();
+
+    /**
+     * The Discord account linked to a Torn account, or empty if there is none. Remembered for a day
+     * (6 hours when there's no link, so someone who links up soon shows).
+     */
+    public Optional<Long> discordIdForTorn(long tornId) throws Exception {
+        CachedLink hit = discordLinks.get(tornId);
+        if (hit != null && hit.until().isAfter(java.time.Instant.now())) {
+            return hit.discordId();
+        }
+        Optional<Long> found;
+        try {
+            JsonNode d = pool.call(Scope.any(), "/user/" + tornId + "/discord", Map.of()).path("discord");
+            long id = d.path("discord_id").asLong(0);
+            if (id == 0 && d.path("discord_id").isTextual()) {
+                id = Long.parseLong(d.path("discord_id").asText("0").isBlank() ? "0" : d.path("discord_id").asText("0"));
+            }
+            found = id > 0 ? Optional.of(id) : Optional.empty();
+        } catch (TornApiException e) {
+            if (e.code() == 6 || e.code() == 7) {
+                found = Optional.empty();
+            } else {
+                throw e;
+            }
+        }
+        discordLinks.put(tornId, new CachedLink(found, java.time.Instant.now()
+                .plus(found.isPresent() ? java.time.Duration.ofDays(1) : java.time.Duration.ofHours(6))));
+        return found;
+    }
+
     public Player player(long tornId) throws Exception {
         JsonNode p = pool.call(Scope.any(), "/user/" + tornId + "/profile", Map.of()).path("profile");
         JsonNode f = p.path("faction_id");

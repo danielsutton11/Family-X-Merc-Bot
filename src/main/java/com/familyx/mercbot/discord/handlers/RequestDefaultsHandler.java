@@ -69,6 +69,10 @@ public class RequestDefaultsHandler implements InteractionHandler {
         long user = event.getUser().getIdLong();
         switch (id.sub()) {
             case "view" -> list(null).show(event);
+            case "invite" -> event.replyModal(Modal.create(CustomId.of("reqdef", "invsave", "X", fresh()), "Discord invite link")
+                    .addComponents(Label.of("Sent to people who need to join (e.g. delegates)", TextInput.create("v",
+                            TextInputStyle.SHORT).setRequired(true).setMaxLength(100).setValue(settings.discordInvite()).build()))
+                    .build()).queue();
             case "open" -> scenario(Key.valueOf(id.arg(0)), null).show(event);
             case "reset" -> {
                 Key k = Key.valueOf(id.arg(0));
@@ -135,6 +139,18 @@ public class RequestDefaultsHandler implements InteractionHandler {
     public void modal(ModalInteractionEvent event, CustomId id) {
         InteractionHook hook = Screen.deferInPlace(event);
         long user = event.getUser().getIdLong();
+        if ("invsave".equals(id.sub())) {
+            String link = event.getValue("v") == null ? "" : event.getValue("v").getAsString().trim();
+            if (!link.matches("https://(discord\\.gg|discord\\.com/invite)/[A-Za-z0-9-]+")) {
+                list("❌ That doesn't look like a Discord invite (https://discord.gg/…). Nothing was changed.").show(hook);
+                return;
+            }
+            String was = settings.discordInvite();
+            settings.set(BotSettings.INVITE_LINK, link, user);
+            audit.log(user, "SETTING_CHANGED", "setting:" + BotSettings.INVITE_LINK, was, link, "Discord invite set to " + link);
+            list("✅ Saved.").show(hook);
+            return;
+        }
         Key k = Key.valueOf(id.arg(0));
         Entry e = settings.requestDefaults(k);
         String raw = event.getValue("v") == null ? "" : event.getValue("v").getAsString().trim();
@@ -188,11 +204,13 @@ public class RequestDefaultsHandler implements InteractionHandler {
             pick.addOption(trim(k.title, 100), k.name(), trim(summary(k, e), 100));
         }
         body.append("\n\n-# The enemy with the war already active has no defaults: the requester picks every option.")
-                .append(Panels.GAP);
+                .append("\n\n**Discord invite**\n-# ").append(settings.discordInvite())
+                .append(" · sent to people who need to join, e.g. to be made a delegate").append(Panels.GAP);
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS · REQUESTS")
                         .setTitle("📝  Request defaults").setDescription(body.toString()).build(),
                 ActionRow.of(pick.build()),
-                ActionRow.of(Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(Button.secondary(CustomId.of("reqdef", "invite"), "Discord invite…").withEmoji(Emoji.fromUnicode("🔗")),
+                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
     }
 
     private Screen scenario(Key k, String notice) {

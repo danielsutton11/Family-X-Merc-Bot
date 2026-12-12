@@ -217,4 +217,46 @@ class ContractChangesTest extends E2eTest {
         Contract started = scheduled(null, null);
         assertThat(panel.changeStart(started, "now", REQ_D)).contains("already started");
     }
+
+    // ------------------------------------------------------------------ delegates
+
+    @Autowired com.familyx.mercbot.contract.DelegateRepository delegateRepo;
+    @Autowired com.familyx.mercbot.request.TornLookups tornLookups;
+
+    @Test
+    void delegatesCanUseThePanelUntilTakenOff() {
+        requester(REQ, REQ_D, "Requester", CAPX);
+        target(A, "Ahmed", null);
+        Contract c = live(placeHits(REQ_D, "Silver", 1, A));
+        long friend = 7100009;
+        assertThat(panel.canUse(c, REQ_D, null)).isTrue();
+        assertThat(panel.canUse(c, friend, null)).isFalse();
+
+        delegateRepo.replace(c.id(), List.of(new com.familyx.mercbot.contract.DelegateRepository.Delegate(friend, 2100009, "Friend")), REQ_D);
+        assertThat(panel.canUse(c, friend, null)).isTrue();
+
+        delegateRepo.replace(c.id(), List.of(), REQ_D);
+        assertThat(panel.canUse(c, friend, null)).isFalse();
+    }
+
+    @Test
+    void candidatesAreFactionMembersWhoseDiscordIsInTheServer() {
+        var members = List.of(
+                new com.familyx.mercbot.request.TornLookups.Player(1, "Zed", 50, CAPX, "Capacity X", false),
+                new com.familyx.mercbot.request.TornLookups.Player(2, "amy", 50, CAPX, "Capacity X", false),
+                new com.familyx.mercbot.request.TornLookups.Player(3, "NoLink", 50, CAPX, "Capacity X", false),
+                new com.familyx.mercbot.request.TornLookups.Player(4, "Left", 50, CAPX, "Capacity X", false));
+        var linked = java.util.Map.of(1L, 11L, 2L, 22L, 4L, 44L);
+        var inServer = Set.of(11L, 22L);
+        assertThat(ControlPanelHandler.combine(members, linked, inServer))
+                .extracting(ControlPanelHandler.Candidate::name).containsExactly("amy", "Zed");
+    }
+
+    @Test
+    void discordLinkIsLookedUpByTornId() throws Exception {
+        requester(REQ, REQ_D, "Requester", CAPX);
+        target(A, "Ahmed", null);
+        assertThat(tornLookups.discordIdForTorn(REQ)).contains(REQ_D);
+        assertThat(tornLookups.discordIdForTorn(A)).isEmpty();
+    }
 }

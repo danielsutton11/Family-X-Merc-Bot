@@ -219,7 +219,16 @@ public class FakeTorn extends TornClient {
                 return out;
             }
             if (path.matches("/user/\\d+/discord")) {
-                Long torn = discordLinks.get(Long.parseLong(p[2]));
+                long asked = Long.parseLong(p[2]);
+                // Asked by Torn ID: answer with the linked Discord account
+                java.util.Optional<Long> byTorn = discordLinks.entrySet().stream().filter(e -> e.getValue() == asked)
+                        .map(java.util.Map.Entry::getKey).findFirst();
+                if (!discordLinks.containsKey(asked) && byTorn.isPresent()) {
+                    ObjectNode out = json.createObjectNode();
+                    out.putObject("discord").put("player_id", asked).put("discord_id", byTorn.get().toString());
+                    return out;
+                }
+                Long torn = discordLinks.get(asked);
                 if (torn == null) {
                     throw new TornApiException(6, "Incorrect ID (fake: not linked)");
                 }

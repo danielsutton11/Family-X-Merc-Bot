@@ -261,4 +261,28 @@ public class ContractThreads {
         }
         cards.post(Layout.CH_LEADERS, kind, embed, keep);
     }
+
+    /**
+     * Brings the contract's thread in line with its delegates: adds these people and removes
+     * those, so they can see and use the panel. Unarchives the thread first if it was asleep.
+     */
+    public void syncMembers(Contract c, java.util.Collection<Long> add, java.util.Collection<Long> remove) {
+        JDA api = jda.getIfAvailable();
+        Long threadId = contracts.find(c.id()).map(Contract::threadId).orElse(null);
+        ThreadChannel thread = api == null || threadId == null ? null : api.getThreadChannelById(threadId);
+        if (thread == null) {
+            return;
+        }
+        if (thread.isArchived()) {
+            try {
+                thread.getManager().setArchived(false).complete();
+            } catch (Exception e) {
+                log.info("Couldn't wake the thread for {}: {}", c.ref(), e.getMessage());
+            }
+        }
+        add.forEach(id -> thread.addThreadMemberById(id).queue(null,
+                e -> log.info("Couldn't add {} to the thread for {}: {}", id, c.ref(), e.getMessage())));
+        remove.forEach(id -> thread.removeThreadMemberById(id).queue(null,
+                e -> log.info("Couldn't remove {} from the thread for {}: {}", id, c.ref(), e.getMessage())));
+    }
 }

@@ -537,6 +537,10 @@ public class ControlPanelService {
                                 Emoji.fromUnicode("📌"));
                     }
                 }
+                if (!c.mercMe()) {
+                    manage.addOption("Delegate control…", "delegate", "Share control with members of your faction",
+                            Emoji.fromUnicode("🤝"));
+                }
                 manage.addOption("End now", "end", "Close the contract and invoice the hits made so far",
                         Emoji.fromUnicode("⏹️"));
             }

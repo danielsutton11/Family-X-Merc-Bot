@@ -104,6 +104,13 @@ public class BotSettings {
         return repo.get(POOL_ACCOUNT, Long.class).orElse(2311136L);
     }
 
+    public static final String INVITE_LINK = "general.discordInvite";
+
+    /** The Family X Discord invite, for people who need to join (e.g. to be made a delegate). */
+    public String discordInvite() {
+        return repo.get(INVITE_LINK, String.class).orElse("https://discord.gg/pcRf9nkQZt");
+    }
+
     public String poolAccountName() {
         return repo.get(POOL_NAME, String.class).orElse("mercs");
     }

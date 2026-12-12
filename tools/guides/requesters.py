@@ -126,6 +126,10 @@ blocks = [
         ["Accept a rejected hit…", "Counts a hit the bot turned down (for example, it started just before your "
                                    "window). It's added to your bill like any other hit. Only shows while there is one "
                                    "and before the final invoice."],
+        ["Delegate control…", "Share control with members of your faction who are in our Discord: tick them in the "
+                              "list and press <b>Save</b>. They're added to the thread and can do everything on the "
+                              "panel except payment; the invoice stays in your name. Untick someone to take control "
+                              "back. Not listed? They need to be in your faction and to join our Discord first."],
         ["End now", "Ends the contract. The invoice follows a few minutes later."],
         ["Cancel", "Only before the first accepted hit. Nothing is billed."],
     ], [0.3, 0.7]),
