@@ -2,7 +2,6 @@ package com.familyx.mercbot.report;
 
 import com.familyx.mercbot.discord.Layout;
 import com.familyx.mercbot.discord.MessageUpdater;
-import com.familyx.mercbot.discord.Money;
 import com.familyx.mercbot.report.ReportRepository.Standing;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.MessageEmbed;
@@ -90,9 +89,9 @@ public class LeaderboardService {
             for (int i = 0; i < top.size(); i++) {
                 Standing s = top.get(i);
                 String place = i == 0 ? "🥇" : i == 1 ? "🥈" : i == 2 ? "🥉" : String.format("%2d", i + 1);
+                // Name and hits only: anything wider wraps on phones.
                 d.append(place).append(' ').append(pad(name(s), w)).append("  ")
-                        .append(String.format("%3d", s.hits())).append(s.hits() == 1 ? " hit " : " hits")
-                        .append("  ").append(Money.full(s.earned())).append('\n');
+                        .append(String.format("%3d", s.hits())).append(s.hits() == 1 ? " hit" : " hits").append('\n');
             }
             d.append("```");
             reports.bestHospital(from, to, MIN_HOSP_HITS).ifPresent(b -> d.append("⏱️ Best average hospital: **")
