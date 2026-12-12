@@ -47,4 +47,20 @@ class BoardRowTextTest {
         assertThat(text).startsWith("[**Kyle992**](https://www.torn.com/page.php?sid=attack&user2ID=3368346) [3368346]");
         assertThat(text).doesNotContain("||").doesNotContain("🔒");
     }
+
+    @Test
+    void namesWithUnderscoresShowAsTheyAre() {
+        assertThat(BoardService.linkText("Avryll_Evelyn")).isEqualTo("Avryll_Evelyn").doesNotContain("\\");
+        assertThat(BoardService.linkText("hu_76")).isEqualTo("hu_76");
+        // At the edges an underscore could start italics: an invisible space stops that.
+        assertThat(BoardService.linkText("_Ryomen_").replace("\u200B", "")).isEqualTo("_Ryomen_");
+        assertThat(BoardService.linkText("_Ryomen_")).startsWith("\u200B_\u200B");
+        assertThat(BoardService.linkText("-Ryomen-Sukuna-")).isEqualTo("-Ryomen-Sukuna-");
+    }
+
+    @Test
+    void factionRowDoesntSayFaction() {
+        var r = row(false);
+        assertThat(BoardService.rowText(board(r), r, NOW).split("\n")[0]).endsWith("· Chaos Theory");
+    }
 }

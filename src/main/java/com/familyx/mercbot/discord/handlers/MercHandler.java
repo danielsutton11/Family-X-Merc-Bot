@@ -12,7 +12,8 @@ import com.familyx.mercbot.merc.FactionPerkService;
 import com.familyx.mercbot.merc.MercRepository;
 import com.familyx.mercbot.merc.MercRepository.DmPref;
 import com.familyx.mercbot.merc.MercRepository.Merc;
-import com.familyx.mercbot.merc.MercRepository.PingPref;
+import com.familyx.mercbot.merc.PingSettings;
+import com.familyx.mercbot.bsp.BspService;
 import com.familyx.mercbot.merc.MercService;
 import com.familyx.mercbot.merc.MercService.CheckResult;
 import com.familyx.mercbot.merc.RoleSync;
@@ -91,6 +92,8 @@ public class MercHandler implements InteractionHandler {
             case "join" -> event.replyModal(keyModal("Join the merc service")).queue();
             case "replacekey" -> event.replyModal(keyModal("Replace your merc key")).queue();
             case "profile" -> profileOrJoin(user, null).show(event);
+            case "pingset" -> withMerc(user, event, m -> pingScreen(m, null));
+            case "pingback" -> withMerc(user, event, m -> profile(m, null));
             case "stricken" -> withMercSlow(user, event, m -> {
                 boolean on = !m.strickenOptIn();
                 if (on && !m.meritsOk()) {
@@ -157,6 +160,23 @@ public class MercHandler implements InteractionHandler {
 
     @Override
     public void modal(ModalInteractionEvent event, CustomId id) {
+        if ("quiet".equals(id.sub())) {
+            InteractionHook hook = Screen.deferInPlace(event);
+            Integer from = minuteOf(event.getValue("from") == null ? "" : event.getValue("from").getAsString());
+            Integer to = minuteOf(event.getValue("to") == null ? "" : event.getValue("to").getAsString());
+            Optional<Merc> m = mercs.findByDiscord(event.getUser().getIdLong()).filter(Merc::active);
+            if (m.isEmpty()) {
+                notJoined().show(hook);
+                return;
+            }
+            if (from == null || to == null || from.equals(to)) {
+                pingScreen(m.get(), "❌ Use two different times like 23:00 and 08:00.").show(hook);
+                return;
+            }
+            mercs.setQuietHours(m.get().tornId(), from, to);
+            pingScreen(m.get(), "🌙 Quiet hours " + PingSettings.hhmm(from) + "–" + PingSettings.hhmm(to) + " TCT.").show(hook);
+            return;
+        }
         InteractionHook hook = Screen.deferInPlace(event);
         String key = event.getValue("key") == null ? "" : event.getValue("key").getAsString();
         CheckResult result = service.join(key, event.getUser().getIdLong());
@@ -199,6 +219,16 @@ public class MercHandler implements InteractionHandler {
             });
             return;
         }
+        if ("pquiet".equals(id.sub()) && "custom".equals(event.getValues().getFirst())) {
+            event.replyModal(Modal.create(CustomId.of("merc", "quiet"), "Quiet hours (TCT)")
+                    .addComponents(
+                            Label.of("From (HH:mm)", TextInput.create("from", TextInputStyle.SHORT)
+                                    .setRequired(true).setMaxLength(5).setPlaceholder("e.g. 23:00").build()),
+                            Label.of("To (HH:mm)", TextInput.create("to", TextInputStyle.SHORT)
+                                    .setRequired(true).setMaxLength(5).setPlaceholder("e.g. 08:00").build()))
+                    .build()).queue();
+            return;
+        }
         withMerc(user, event, m -> switch (id.sub()) {
             case "avail" -> {
                 String v = event.getValues().getFirst();
@@ -217,9 +247,31 @@ public class MercHandler implements InteractionHandler {
                 yield profile(reload(m), "🔴 Availability off" + (until == null ? " until you turn it on."
                         : " until " + TIME.format(until) + " TCT."));
             }
-            case "pings" -> {
-                mercs.setPingPref(m.tornId(), PingPref.valueOf(event.getValues().getFirst()));
-                yield profile(reload(m), "🔔 Ping setting saved.");
+            case "pkinds" -> {
+                Set<PingSettings.Kind> on = event.getValues().stream().map(PingSettings.Kind::valueOf)
+                        .collect(Collectors.toSet());
+                mercs.setPingKinds(m.tornId(), on);
+                yield pingScreen(m, on.isEmpty() ? "🔕 All pings off." : "🔔 Ping types saved.");
+            }
+            case "pbsp" -> {
+                String v = event.getValues().getFirst();
+                mercs.setPingMaxBsp(m.tornId(), "none".equals(v) ? null : Long.valueOf(v));
+                yield pingScreen(m, "💪 Strength limit saved.");
+            }
+            case "pcool" -> {
+                mercs.setPingCooldown(m.tornId(), Integer.parseInt(event.getValues().getFirst()));
+                yield pingScreen(m, "⏱️ Cooldown saved.");
+            }
+            case "pquiet" -> {
+                String v = event.getValues().getFirst();
+                if ("off".equals(v)) {
+                    mercs.setQuietHours(m.tornId(), null, null);
+                    yield pingScreen(m, "🌙 Quiet hours off.");
+                }
+                String[] fromTo = v.split("-");
+                mercs.setQuietHours(m.tornId(), Integer.parseInt(fromTo[0]), Integer.parseInt(fromTo[1]));
+                yield pingScreen(m, "🌙 Quiet hours " + PingSettings.hhmm(Integer.parseInt(fromTo[0])) + "–"
+                        + PingSettings.hhmm(Integer.parseInt(fromTo[1])) + " TCT.");
             }
             case "dms" -> {
                 mercs.setDmPref(m.tornId(), DmPref.valueOf(event.getValues().getFirst()));
@@ -312,7 +364,7 @@ public class MercHandler implements InteractionHandler {
                 + (!m.meritsOk() ? "needs 10/10 merits" : strickenUnlocks ? "turn on for a higher tier"
                 : m.strickenActive() ? (Eligibility.strickenCountsForSilver(active, facts) ? "counts for Silver"
                 : "counts for Gold") : "optional") + Panels.GAP, true);
-        eb.addField("🔔  Notifications", "Pings: **" + pingLabel(m.pingPref()) + "**  ·  Hit DMs: **"
+        eb.addField("🔔  Notifications", "Pings: **" + pingSummary(mercs.pingSettings(m.tornId())) + "**  ·  Hit DMs: **"
                 + dmLabel(m.dmPref()) + "**", false);
 
         // Menus show the current choice as the selected value.
@@ -344,11 +396,6 @@ public class MercHandler implements InteractionHandler {
         }
         tierMenu.setDefaultValues(wanted);
 
-        StringSelectMenu pings = StringSelectMenu.create(CustomId.of("merc", "pings"))
-                .addOption("Pings: All (new contracts and targets back)", PingPref.ALL.name())
-                .addOption("Pings: New contracts only", PingPref.NEW_ONLY.name())
-                .addOption("Pings: Off", PingPref.OFF.name())
-                .setDefaultValues(m.pingPref().name()).build();
         StringSelectMenu dms = StringSelectMenu.create(CustomId.of("merc", "dms"))
                 .addOption("Hit DMs: Every hit", DmPref.EVERY_HIT.name())
                 .addOption("Hit DMs: Hourly summary", DmPref.HOURLY.name())
@@ -361,12 +408,129 @@ public class MercHandler implements InteractionHandler {
                     ? Button.secondary(CustomId.of("merc", "stricken"), "Turn off Stricken").withEmoji(Emoji.fromUnicode("⚡"))
                     : Button.primary(CustomId.of("merc", "stricken"), "Turn on Stricken").withEmoji(Emoji.fromUnicode("⚡")));
         }
+        buttons.add(Button.primary(CustomId.of("merc", "pingset"), "Ping settings").withEmoji(Emoji.fromUnicode("🔔")));
         buttons.add(Button.secondary(CustomId.of("merc", "recheck"), "Re-check now").withEmoji(Emoji.fromUnicode("🔄")));
         buttons.add(Button.secondary(CustomId.of("merc", "replacekey"), "Replace key").withEmoji(Emoji.fromUnicode("🔑")));
         buttons.add(Button.danger(CustomId.of("merc", "leave"), "Leave the service").withEmoji(Emoji.fromUnicode("🚪")));
 
-        return Screen.of(eb.build(), ActionRow.of(avail), ActionRow.of(tierMenu.build()), ActionRow.of(pings),
+        return Screen.of(eb.build(), ActionRow.of(avail), ActionRow.of(tierMenu.build()),
                 ActionRow.of(dms), ActionRow.of(buttons));
+    }
+
+    // ------------------------------------------------------------------ ping settings
+
+    private static final long[] BSP_LIMITS = {50_000_000L, 100_000_000L, 250_000_000L, 500_000_000L, 1_000_000_000L,
+            2_000_000_000L, 5_000_000_000L, 10_000_000_000L};
+    private static final int[] COOLDOWNS = {0, 5, 10, 15, 30, 60};
+    private static final int[][] QUIET = {{22 * 60, 7 * 60}, {23 * 60, 8 * 60}, {0, 8 * 60}, {1 * 60, 9 * 60}};
+
+    private Screen pingScreen(Merc m, String notice) {
+        PingSettings p = mercs.pingSettings(m.tornId());
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("MY MERC PROFILE · PINGS")
+                .setTitle("🔔  Ping settings")
+                .setDescription((notice == null ? "" : notice + "\n\n")
+                        + "Choose what you're pinged for. The boards still show everything.\n"
+                        + "-# Strength limit and cooldown apply to target pings. Quiet hours silence every ping."
+                        + Panels.GAP);
+        eb.addField("Now", pingSummary(p), false);
+
+        StringSelectMenu.Builder kinds = StringSelectMenu.create(CustomId.of("merc", "pkinds"))
+                .setPlaceholder("Ping me for: nothing (pings off)").setRequiredRange(0, 4);
+        kinds.addOption("New contracts", PingSettings.Kind.NEW_CONTRACT.name(), "A contract starts on your tier",
+                Emoji.fromUnicode("📜"));
+        kinds.addOption("Starting in 15 minutes", PingSettings.Kind.STARTING_SOON.name(),
+                "A contract with a set start time is about to begin", Emoji.fromUnicode("⏰"));
+        kinds.addOption("Targets now on the board", PingSettings.Kind.TARGETS_BACK.name(),
+                "Targets you can hit right now", Emoji.fromUnicode("🎯"));
+        kinds.addOption("Targets coming up", PingSettings.Kind.COMING_UP.name(),
+                "Targets about to be hittable (to claim)", Emoji.fromUnicode("⏳"));
+        List<String> on = new ArrayList<>();
+        for (PingSettings.Kind k : PingSettings.Kind.values()) {
+            if (p.wants(k)) {
+                on.add(k.name());
+            }
+        }
+        kinds.setDefaultValues(on);
+
+        StringSelectMenu.Builder bsp = StringSelectMenu.create(CustomId.of("merc", "pbsp"))
+                .addOption("Strength limit: none (any target)", "none");
+        for (long b : BSP_LIMITS) {
+            bsp.addOption("Only targets up to " + BspService.format(b) + " BSP", Long.toString(b));
+        }
+        bsp.setDefaultValues(p.maxBsp() == null ? "none" : Long.toString(p.maxBsp()));
+
+        StringSelectMenu.Builder cool = StringSelectMenu.create(CustomId.of("merc", "pcool"));
+        for (int c : COOLDOWNS) {
+            cool.addOption(c == 0 ? "Cooldown: none (every target ping)" : "At most one target ping every " + c + " min",
+                    Integer.toString(c));
+        }
+        cool.setDefaultValues(Integer.toString(p.cooldownMinutes()));
+
+        StringSelectMenu.Builder quiet = StringSelectMenu.create(CustomId.of("merc", "pquiet"))
+                .addOption("Quiet hours: off", "off");
+        String current = p.quietFrom() == null ? "off" : p.quietFrom() + "-" + p.quietTo();
+        boolean preset = "off".equals(current);
+        for (int[] q : QUIET) {
+            String v = q[0] + "-" + q[1];
+            quiet.addOption("Quiet " + PingSettings.hhmm(q[0]) + "–" + PingSettings.hhmm(q[1]) + " TCT", v);
+            preset |= v.equals(current);
+        }
+        if (!preset) {
+            quiet.addOption("Quiet " + PingSettings.hhmm(p.quietFrom()) + "–" + PingSettings.hhmm(p.quietTo()) + " TCT",
+                    current);
+        }
+        quiet.addOption("Choose my own times…", "custom");
+        quiet.setDefaultValues(current);
+
+        return Screen.of(eb.build(), ActionRow.of(kinds.build()), ActionRow.of(bsp.build()), ActionRow.of(cool.build()),
+                ActionRow.of(quiet.build()), ActionRow.of(Button.secondary(CustomId.of("merc", "pingback"), "Back")
+                        .withEmoji(Emoji.fromUnicode("⬅️"))));
+    }
+
+    /** "New contracts, targets now · up to 500m BSP · every 10 min · quiet 23:00–08:00". */
+    static String pingSummary(PingSettings p) {
+        if (!p.anyOn()) {
+            return "Off";
+        }
+        List<String> kinds = new ArrayList<>();
+        if (p.newContracts()) {
+            kinds.add("new contracts");
+        }
+        if (p.startingSoon()) {
+            kinds.add("starting soon");
+        }
+        if (p.targetsBack()) {
+            kinds.add("targets now");
+        }
+        if (p.comingUp()) {
+            kinds.add("coming up");
+        }
+        String s = kinds.size() == 4 ? "All" : capitalise(String.join(", ", kinds));
+        if (p.maxBsp() != null) {
+            s += " · up to " + BspService.format(p.maxBsp()) + " BSP";
+        }
+        if (p.cooldownMinutes() > 0) {
+            s += " · every " + p.cooldownMinutes() + " min at most";
+        }
+        if (p.quietFrom() != null && p.quietTo() != null) {
+            s += " · quiet " + PingSettings.hhmm(p.quietFrom()) + "–" + PingSettings.hhmm(p.quietTo());
+        }
+        return s;
+    }
+
+    private static String capitalise(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** "23:00" or "7:30" as minutes after midnight; null if it isn't a time. */
+    static Integer minuteOf(String text) {
+        java.util.regex.Matcher x = java.util.regex.Pattern.compile("^\\s*(\\d{1,2})[:.](\\d{2})\\s*$").matcher(text);
+        if (!x.matches()) {
+            return null;
+        }
+        int h = Integer.parseInt(x.group(1));
+        int mm = Integer.parseInt(x.group(2));
+        return h > 23 || mm > 59 ? null : h * 60 + mm;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -402,14 +566,6 @@ public class MercHandler implements InteractionHandler {
             parts.add("removed @" + String.join(", @", r.lost()));
         }
         return parts.isEmpty() ? "" : " " + String.join("; ", parts) + ".";
-    }
-
-    private static String pingLabel(PingPref p) {
-        return switch (p) {
-            case ALL -> "All";
-            case NEW_ONLY -> "New contracts only";
-            case OFF -> "Off";
-        };
     }
 
     private static String dmLabel(DmPref p) {

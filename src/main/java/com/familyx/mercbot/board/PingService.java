@@ -5,7 +5,7 @@ import com.familyx.mercbot.bsp.BspService;
 import com.familyx.mercbot.discord.Panels;
 import com.familyx.mercbot.merc.MercRepository;
 import com.familyx.mercbot.merc.MercRepository.Merc;
-import com.familyx.mercbot.merc.MercRepository.PingPref;
+import com.familyx.mercbot.merc.PingSettings;
 import com.familyx.mercbot.merc.RoleSync;
 import com.familyx.mercbot.tier.TierRepository;
 import com.familyx.mercbot.tier.TierRepository.Tier;
@@ -103,12 +103,16 @@ public class PingService {
         }
         lastSent.put(tierId, Instant.now());
         List<MessageTopLevelComponent> parts = new ArrayList<>();
-        String mentions = mentions(tier, false);
+        Map<Long, Long> bspFor = this.bsp.estimatesNow(items.stream().map(b -> b.target().tornId()).distinct().toList());
+        List<Long> targetBsps = items.stream().map(b -> bspFor.getOrDefault(b.target().tornId(), b.bsp())).toList();
+        boolean everyComing = items.stream().allMatch(Back::comingUp);
+        String mentions = mentions(tier, everyComing ? PingSettings.Kind.COMING_UP : PingSettings.Kind.TARGETS_BACK,
+                targetBsps);
         if (!mentions.isEmpty()) {
             parts.add(TextDisplay.of(mentions));
         }
         // Wait for BSP estimates the board hadn't needed yet, so the ping isn't sent with "?".
-        Map<Long, Long> bsp = this.bsp.estimatesNow(items.stream().map(b -> b.target().tornId()).distinct().toList());
+        Map<Long, Long> bsp = bspFor;
         // A target that came back twice within the window is listed once.
         Map<Long, Back> unique = new java.util.LinkedHashMap<>();
         items.forEach(b -> unique.put(b.target().id(), b));
@@ -155,7 +159,7 @@ public class PingService {
 
     public void newContract(Tier tier, String ref, String title, String details) {
         List<MessageTopLevelComponent> parts = new ArrayList<>();
-        String mentions = mentions(tier, true);
+        String mentions = mentions(tier, PingSettings.Kind.NEW_CONTRACT, List.of());
         if (!mentions.isEmpty()) {
             parts.add(TextDisplay.of(mentions));
         }
@@ -168,7 +172,7 @@ public class PingService {
     /** A contract starts soon: pings the tier's mercs (same people as a new-contract ping). */
     public void startsSoon(Tier tier, String ref, String title, String details, long secondsToStart) {
         List<MessageTopLevelComponent> parts = new ArrayList<>();
-        String mentions = mentions(tier, true);
+        String mentions = mentions(tier, PingSettings.Kind.STARTING_SOON, List.of());
         if (!mentions.isEmpty()) {
             parts.add(TextDisplay.of(mentions));
         }
@@ -183,7 +187,7 @@ public class PingService {
     /** Another merc service is hitting a contract's targets: pings the tier, deleted after 10 minutes. */
     public void urgent(Tier tier, String ref, String title, String body, String footer) {
         List<MessageTopLevelComponent> parts = new ArrayList<>();
-        String mentions = mentions(tier, true);
+        String mentions = mentions(tier, PingSettings.Kind.NEW_CONTRACT, List.of());
         if (!mentions.isEmpty()) {
             parts.add(TextDisplay.of(mentions));
         }
@@ -199,20 +203,32 @@ public class PingService {
      * Mercs holding this tier whose settings allow the ping, as mentions. Discord can only ping
      * a whole role or listed people, so the bot lists the people who want it.
      */
-    private String mentions(Tier tier, boolean newContract) {
+    private String mentions(Tier tier, PingSettings.Kind kind, List<Long> targetBsps) {
+        List<Merc> who = whoToPing(tier, kind, targetBsps);
+        if (kind == PingSettings.Kind.TARGETS_BACK || kind == PingSettings.Kind.COMING_UP) {
+            mercs.markTargetPinged(who.stream().map(Merc::tornId).toList()); // their cooldown starts now
+        }
+        return who.isEmpty() ? "" : "-# 🔔 " + String.join(" ", who.stream().map(m -> "<@" + m.discordId() + ">").toList());
+    }
+
+    /** The tier's mercs whose availability and ping settings allow this ping. */
+    public List<Merc> whoToPing(Tier tier, PingSettings.Kind kind, List<Long> targetBsps) {
         List<Merc> active = mercs.findActive();
         Map<Long, Set<Integer>> optOuts = mercs.allOptedOut();
+        Map<Long, PingSettings> settingsOf = mercs.pingSettings();
         var tierList = tiers.findActive();
-        List<String> ids = new ArrayList<>();
+        Instant now = Instant.now();
+        List<Merc> out = new ArrayList<>();
         for (Merc m : active) {
-            if (!m.available() || m.pingPref() == PingPref.OFF || (m.pingPref() == PingPref.NEW_ONLY && !newContract)) {
+            PingSettings p = settingsOf.getOrDefault(m.tornId(), PingSettings.DEFAULTS);
+            if (!m.available() || !p.shouldPing(kind, now, targetBsps)) {
                 continue;
             }
             if (roles.tiersFor(m, tierList, optOuts.getOrDefault(m.tornId(), Set.of())).contains(tier.id())) {
-                ids.add("<@" + m.discordId() + ">");
+                out.add(m);
             }
         }
-        return ids.isEmpty() ? "" : "-# 🔔 " + String.join(" ", ids);
+        return out;
     }
 
     private void send(Tier tier, List<MessageTopLevelComponent> parts) {

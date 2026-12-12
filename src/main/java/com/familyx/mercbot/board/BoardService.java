@@ -296,8 +296,7 @@ public class BoardService {
         List<ContainerChildComponent> parts = new ArrayList<>();
         int n = b.rows().size() + b.more();
         String header = "-# **" + tier.name().toUpperCase() + " CONTRACTS**\n"
-                + (n == 0 ? "## " + Panels.tierIcon(tier) + "  No targets right now\n" + comingOutLine(b)
-                + "-# Targets appear here as soon as a " + tier.name() + " contract has someone to hit."
+                + (n == 0 ? "## " + Panels.tierIcon(tier) + "  No targets right now\n" + comingOutLine(b).stripTrailing()
                 : "## " + Panels.tierIcon(tier) + "  " + n + (n == 1 ? " target" : " targets") + " on the board\n"
                 + comingOutLine(b)
                 + (b.claims() ? "-# Claim a target before it's hittable · Click a name to attack in Torn"
@@ -311,11 +310,6 @@ public class BoardService {
             for (Row r : b.rows()) {
                 addRow(parts, b, r, now);
             }
-        }
-        String footer = footer(b);
-        if (!footer.isEmpty()) {
-            parts.add(Separator.createDivider(Separator.Spacing.SMALL));
-            parts.add(TextDisplay.of(footer));
         }
         if (b.more() > 0) {
             parts.add(ActionRow.of(Button.secondary(CustomId.of("board", "page", tier.id(), 2),
@@ -368,59 +362,85 @@ public class BoardService {
         // Claimed rows: 🔒 first, the name hidden behind a spoiler (a click to reveal, then the link),
         // and the whole row in small grey text so it reads as taken.
         String link = attackLink(name, t.tornId());
+        // Line 1: who. Line 2: what to do (attack, Stricken). Line 3: when, small.
         String line1 = (claimed ? "🔒 ||" + link + "||" : link) + " [" + t.tornId() + "]"
-                + (t.level() == null ? "" : " · Level " + t.level());
-        String line2 = "BSP **" + BspService.format(r.bsp()) + "** · " + attackLabel(t) + " · " + contractLabel(t);
-        List<String> hints = new ArrayList<>();
-        hints.add(t.ref());
-        if (borrowedFrom != null) {
-            hints.add("🥇 **" + borrowedFrom + " contract · billed at " + tier.name() + "**");
+                + (t.level() == null ? "" : " · Lv " + t.level()) + " · BSP **" + BspService.format(r.bsp()) + "** · "
+                + contractLabel(t);
+        List<String> what = new ArrayList<>();
+        what.add(attackLabel(t));
+        if (t.hasOverride()) {
+            what.add("📌 **Requester Override** (1 hit)");
+            if (gold) {
+                what.add("⚡ **Stricken Required**"); // overrides on Gold always need Stricken
+            }
         } else if (revivableOnGold) {
-            hints.add("billed at Silver");
+            what.add("🔴 **Don't Use Stricken** (billed at Silver)");
+        } else if (gold) {
+            what.add("⚡ **Stricken Required**");
         }
+        if (borrowedFrom != null) {
+            what.add("🥇 **" + borrowedFrom + " contract · billed at " + tier.name() + "**");
+        }
+        List<String> when = new ArrayList<>();
         if (r.early()) {
             if ("Traveling".equals(t.lastState())) {
-                hints.add("✈️ " + (t.statusDetails() == null ? "Flying" : t.statusDetails()) + ", lands <t:"
+                when.add("✈️ " + (t.statusDetails() == null ? "Flying" : t.statusDetails()) + ", lands <t:"
                         + BoardRules.hittableAt(t, now).getEpochSecond() + ":R>");
             } else {
                 String where = "Hospital".equals(t.lastState()) ? "🏥 " : "Jail".equals(t.lastState()) ? "⛓️ " : "⚔️ ";
-                hints.add(where + "hittable <t:" + BoardRules.hittableAt(t, now).getEpochSecond() + ":R>");
+                when.add(where + "hittable <t:" + BoardRules.hittableAt(t, now).getEpochSecond() + ":R>");
             }
         } else {
-            hints.add(BoardRules.activity(t, now));
+            when.add("✅ hittable now · " + BoardRules.activity(t, now));
         }
         if ("Abroad".equals(t.lastState())) {
-            hints.add("🌴 **" + (t.statusDetails() == null ? "Abroad" : t.statusDetails()) + "**: fly there to attack");
-        }
-        if (t.hasOverride()) {
-            // Overrides on Gold always need Stricken, even on a revivable target.
-            hints.add("📌 **Requester Override** (1 hit)");
-            if (gold) {
-                hints.add("⚡ **Stricken Required**");
-            }
-        } else if (revivableOnGold) {
-            hints.add("🔴 **Don't Use Stricken**");
-        } else if (gold) {
-            hints.add("⚡ **Stricken Required**");
+            when.add("🌴 **" + (t.statusDetails() == null ? "Abroad" : t.statusDetails()) + "**: fly there to attack");
         }
         if (t.hitsRequired() != null && t.hitsRequired() > 1) {
-            hints.add((t.hitsRequired() - t.hitsDone()) + " hits left");
+            when.add((t.hitsRequired() - t.hitsDone()) + " hits left");
         }
-        return (claimed ? "-# " : "") + line1 + "\n" + (claimed ? "-# " : "") + line2 + "\n-# " + String.join(" · ", hints);
+        when.add(t.ref());
+        String p = claimed ? "-# " : "";
+        return p + line1 + "\n" + p + String.join(" · ", what) + "\n-# " + String.join(" · ", when);
     }
 
     /** The player's name in bold, linking to their Torn attack page (board rows). */
     public static String attackLink(String name, long tornId) {
-        String safe = name.replace("\\", "\\\\").replace("_", "\\_").replace("*", "\\*")
-                .replace("[", "\\[").replace("]", "\\]");
-        return "[**" + safe + "**](" + ATTACK_URL + tornId + ")";
+        return "[**" + linkText(name) + "**](" + ATTACK_URL + tornId + ")";
     }
 
     /** The player's name in bold, linking to their Torn profile. */
     public static String profileLink(String name, long tornId) {
-        String safe = name.replace("\\", "\\\\").replace("_", "\\_").replace("*", "\\*")
-                .replace("[", "\\[").replace("]", "\\]");
-        return "[**" + safe + "**](https://www.torn.com/profiles.php?XID=" + tornId + ")";
+        return "[**" + linkText(name) + "**](https://www.torn.com/profiles.php?XID=" + tornId + ")";
+    }
+
+    private static final char ZWSP = '\u200B';
+
+    /**
+     * A name made safe inside a link's text. Discord shows backslash escapes there literally
+     * ("Avryll\\_Evelyn"), so nothing is escaped. Instead, a markdown character that could start or
+     * end formatting gets an invisible zero-width space beside it: underscores and asterisks at the
+     * start or end of a word, a tilde or pipe pair, and brackets (which would end the link text).
+     */
+    public static String linkText(String name) {
+        StringBuilder out = new StringBuilder(name.length() + 4);
+        for (int i = 0; i < name.length(); i++) {
+            char ch = name.charAt(i);
+            boolean edge = i == 0 || i == name.length() - 1
+                    || !Character.isLetterOrDigit(name.charAt(i - 1)) || !Character.isLetterOrDigit(name.charAt(i + 1));
+            switch (ch) {
+                case '_', '*' -> {
+                    if (ch == '*' || edge) {
+                        out.append(ZWSP).append(ch).append(ZWSP);
+                    } else {
+                        out.append(ch); // inside a word: Discord leaves it alone
+                    }
+                }
+                case '~', '|', '`', '[', ']', '\\' -> out.append(ZWSP).append(ch).append(ZWSP);
+                default -> out.append(ch);
+            }
+        }
+        return out.toString();
     }
 
     /** The attack the contract wants. Mug is bold: finishing with Hospitalize instead doesn't count. */
@@ -430,7 +450,7 @@ public class BoardService {
 
     static String contractLabel(BoardTarget t) {
         if (t.factionTarget()) {
-            return (t.targetFactionName() == null ? "Faction" : t.targetFactionName()) + " (faction)";
+            return t.targetFactionName() == null ? "Faction" : t.targetFactionName();
         }
         return t.targetCount() <= 1 ? "Single-target contract" : t.targetCount() + "-player contract";
     }

@@ -663,7 +663,7 @@ class UnitTests {
     void boardNamesLinkToTornProfiles() {
         assertEquals("[**Tamsin**](https://www.torn.com/profiles.php?XID=2200001)",
                 com.familyx.mercbot.board.BoardService.profileLink("Tamsin", 2200001));
-        assertEquals("[**-BAMA\\_BEAST-**](https://www.torn.com/profiles.php?XID=3413058)",
+        assertEquals("[**-BAMA_BEAST-**](https://www.torn.com/profiles.php?XID=3413058)",
                 com.familyx.mercbot.board.BoardService.profileLink("-BAMA_BEAST-", 3413058));
     }
 
@@ -838,5 +838,38 @@ class UnitTests {
         assertEquals("Hoezey", com.familyx.mercbot.board.BoardService.claimLabel(waiting, now), "lock not started");
         assertEquals("Hoezey · 3m left", com.familyx.mercbot.board.BoardService.claimLabel(running, now));
         assertEquals("Hoezey · <1m left", com.familyx.mercbot.board.BoardService.claimLabel(ending, now));
+    }
+
+    @Test
+    void personalPingSettings() {
+        var P = com.familyx.mercbot.merc.PingSettings.class;
+        Instant noon = Instant.parse("2026-12-12T12:00:00Z");
+        Instant night = Instant.parse("2026-12-12T02:30:00Z");
+        var k = com.familyx.mercbot.merc.PingSettings.Kind.TARGETS_BACK;
+        var all = com.familyx.mercbot.merc.PingSettings.DEFAULTS;
+        org.junit.jupiter.api.Assertions.assertTrue(all.shouldPing(k, noon, List.of(5_000_000_000L)));
+        // Strength limit: one target within the limit (or unknown) is enough
+        var weak = new com.familyx.mercbot.merc.PingSettings(true, true, true, true, 500_000_000L, 0, null, null, null);
+        org.junit.jupiter.api.Assertions.assertFalse(weak.shouldPing(k, noon, List.of(2_000_000_000L)));
+        org.junit.jupiter.api.Assertions.assertTrue(weak.shouldPing(k, noon, java.util.Arrays.asList(2_000_000_000L, 300_000_000L)));
+        org.junit.jupiter.api.Assertions.assertTrue(weak.shouldPing(k, noon, java.util.Arrays.asList((Long) null)));
+        org.junit.jupiter.api.Assertions.assertTrue(weak.shouldPing(com.familyx.mercbot.merc.PingSettings.Kind.NEW_CONTRACT,
+                noon, List.of()), "contract pings ignore the limit");
+        // Cooldown
+        var cool = new com.familyx.mercbot.merc.PingSettings(true, true, true, true, null, 10, null, null,
+                noon.minusSeconds(300));
+        org.junit.jupiter.api.Assertions.assertFalse(cool.shouldPing(k, noon, List.of()));
+        org.junit.jupiter.api.Assertions.assertTrue(cool.shouldPing(k, noon.plusSeconds(301), List.of()));
+        org.junit.jupiter.api.Assertions.assertTrue(cool.shouldPing(com.familyx.mercbot.merc.PingSettings.Kind.STARTING_SOON,
+                noon, List.of()), "cooldown is for target pings");
+        // Quiet hours wrapping past midnight
+        var quiet = new com.familyx.mercbot.merc.PingSettings(true, true, true, true, null, 0, 23 * 60, 8 * 60, null);
+        org.junit.jupiter.api.Assertions.assertFalse(quiet.shouldPing(com.familyx.mercbot.merc.PingSettings.Kind.NEW_CONTRACT,
+                night, List.of()));
+        org.junit.jupiter.api.Assertions.assertTrue(quiet.shouldPing(k, noon, List.of()));
+        // Kinds
+        var newOnly = new com.familyx.mercbot.merc.PingSettings(true, false, false, false, null, 0, null, null, null);
+        org.junit.jupiter.api.Assertions.assertFalse(newOnly.shouldPing(k, noon, List.of()));
+        assertNotEquals(null, P);
     }
 }

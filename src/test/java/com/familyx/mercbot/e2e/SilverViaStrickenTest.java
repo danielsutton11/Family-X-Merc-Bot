@@ -169,11 +169,11 @@ class SilverViaStrickenTest extends E2eTest {
         merc(SHADE, SHADE_D, "Shade", MEDX, true);
         silver(false);
         watch();
-        assertThat(BoardService.editData(board("Silver")).toData().toString()).contains("🏥 Hospitalize · ");
+        assertThat(BoardService.editData(board("Silver")).toData().toString()).contains("\\n🏥 Hospitalize");
 
         jdbc.sql("UPDATE contract SET attack_type = 'MUG'").update();
         watch();
-        assertThat(BoardService.editData(board("Silver")).toData().toString()).contains("💰 **Mug** · ");
+        assertThat(BoardService.editData(board("Silver")).toData().toString()).contains("\\n💰 **Mug**");
     }
 
     @Test

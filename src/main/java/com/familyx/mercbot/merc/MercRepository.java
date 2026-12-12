@@ -113,6 +113,56 @@ public class MercRepository {
                 .query(this::map).list();
     }
 
+    /** Everyone's ping settings, by Torn ID. */
+    public Map<Long, PingSettings> pingSettings() {
+        Map<Long, PingSettings> out = new java.util.HashMap<>();
+        jdbc.sql("""
+                        SELECT torn_id, ping_new_contracts, ping_starting_soon, ping_targets_back, ping_coming_up,
+                               ping_max_bsp, ping_cooldown_minutes, quiet_from_minute, quiet_to_minute, last_target_ping_at
+                        FROM merc""")
+                .query(rs -> {
+                    out.put(rs.getLong(1), new PingSettings(rs.getBoolean(2), rs.getBoolean(3), rs.getBoolean(4),
+                            rs.getBoolean(5), (Long) rs.getObject(6), rs.getInt(7), (Integer) rs.getObject(8),
+                            (Integer) rs.getObject(9), rs.getTimestamp(10) == null ? null : rs.getTimestamp(10).toInstant()));
+                });
+        return out;
+    }
+
+    public PingSettings pingSettings(long tornId) {
+        return pingSettings().getOrDefault(tornId, PingSettings.DEFAULTS);
+    }
+
+    public void setPingKinds(long tornId, java.util.Set<PingSettings.Kind> on) {
+        jdbc.sql("""
+                        UPDATE merc SET ping_new_contracts = ?, ping_starting_soon = ?, ping_targets_back = ?,
+                                        ping_coming_up = ? WHERE torn_id = ?""")
+                .params(on.contains(PingSettings.Kind.NEW_CONTRACT), on.contains(PingSettings.Kind.STARTING_SOON),
+                        on.contains(PingSettings.Kind.TARGETS_BACK), on.contains(PingSettings.Kind.COMING_UP), tornId)
+                .update();
+    }
+
+    public void setPingMaxBsp(long tornId, Long max) {
+        jdbc.sql("UPDATE merc SET ping_max_bsp = ? WHERE torn_id = ?").params(max, tornId).update();
+    }
+
+    public void setPingCooldown(long tornId, int minutes) {
+        jdbc.sql("UPDATE merc SET ping_cooldown_minutes = ? WHERE torn_id = ?").params(minutes, tornId).update();
+    }
+
+    public void setQuietHours(long tornId, Integer from, Integer to) {
+        jdbc.sql("UPDATE merc SET quiet_from_minute = ?, quiet_to_minute = ? WHERE torn_id = ?")
+                .params(from, to, tornId).update();
+    }
+
+    /** Starts the cooldown for mercs just pinged about targets. */
+    public void markTargetPinged(java.util.Collection<Long> tornIds) {
+        if (tornIds.isEmpty()) {
+            return;
+        }
+        jdbc.sql("UPDATE merc SET last_target_ping_at = now() WHERE torn_id IN (:ids)")
+                .param("ids", tornIds).update();
+    }
+
     public void setPingPref(long tornId, PingPref pref) {
         jdbc.sql("UPDATE merc SET ping_pref = ? WHERE torn_id = ?").params(pref.name(), tornId).update();
     }

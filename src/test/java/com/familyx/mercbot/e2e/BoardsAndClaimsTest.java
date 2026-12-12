@@ -346,4 +346,23 @@ class BoardsAndClaimsTest extends E2eTest {
         assertThat(claims.claim(VEXA_D, rowId(c, TAMSIN)).title()).isEqualTo("Claims are switched off");
         verify(pings, never()).urgent(any(), any(), any(), any(), any());
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.familyx.mercbot.tier.TierRepository tierRepo;
+
+    @Test
+    void pingsFollowEachMercsSettings() {
+        var gold = tierRepo.findActive().stream().filter(t -> t.name().equals("Gold")).findFirst().orElseThrow();
+        assertThat(gold).isNotNull();
+        var back = com.familyx.mercbot.merc.PingSettings.Kind.TARGETS_BACK;
+        java.util.function.Supplier<List<Long>> who = () -> pings.whoToPing(gold, back, List.of(3_000_000_000L))
+                .stream().map(com.familyx.mercbot.merc.MercRepository.Merc::tornId).toList();
+        assertThat(who.get()).contains(VEXA);
+        jdbc.sql("UPDATE merc SET ping_max_bsp = 1000000000 WHERE torn_id = ?").param(VEXA).update();
+        assertThat(who.get()).as("target too strong for Vexa's limit").doesNotContain(VEXA);
+        jdbc.sql("UPDATE merc SET ping_max_bsp = NULL, ping_targets_back = FALSE WHERE torn_id = ?").param(VEXA).update();
+        assertThat(who.get()).doesNotContain(VEXA);
+        assertThat(pings.whoToPing(gold, com.familyx.mercbot.merc.PingSettings.Kind.NEW_CONTRACT, List.of()))
+                .extracting(com.familyx.mercbot.merc.MercRepository.Merc::tornId).contains(VEXA);
+    }
 }
