@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * The contract's control panel (scope doc 4.4): kept at the bottom of the contract's thread, up to
  * date with progress, the bill so far and how many targets are on the board, with the Manage menu.
- * Also each contract's read-only card in #merc-contracts.
+ * Also each contract's read-only card in #active-contracts.
  */
 @Service
 public class ControlPanelService {
@@ -149,7 +149,7 @@ public class ControlPanelService {
      * Every minute: open contracts' panels go back to the bottom of their thread once someone has
      * posted under them and the thread has been quiet for a minute (the bot hears every post, so this
      * check costs no API calls and does nothing while the panel is already last). Panels missing from
-     * a thread are posted, and the #merc-contracts cards are added or removed.
+     * a thread are posted, and the #active-contracts cards are added or removed.
      */
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000, initialDelay = 50_000)
     public void keepPanelsAtBottom() {
@@ -188,7 +188,7 @@ public class ControlPanelService {
         return buried || panelAt.isBefore(now.minus(KEEP_ALIVE));
     }
 
-    // ------------------------------------------------------------------ #merc-contracts
+    // ------------------------------------------------------------------ #active-contracts
 
     private void syncContractsCards(JDA api) {
         TextChannel ch = contractsChannel(api);
@@ -206,7 +206,7 @@ public class ControlPanelService {
                     contracts.setContractsCard(c.id(), id);
                     hashes.remember(id, data);
                 } catch (Exception e) {
-                    log.info("Couldn't post the #merc-contracts card for {}: {}", c.ref(), e.getMessage());
+                    log.info("Couldn't post the #active-contracts card for {}: {}", c.ref(), e.getMessage());
                 }
             }
         }
@@ -347,7 +347,7 @@ public class ControlPanelService {
         MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c)).build();
         if (ch != null && hashes.changed(c.contractsCardId(), data)) {
             ch.editMessageById(c.contractsCardId(), data).queue(m -> hashes.remember(c.contractsCardId(), data),
-                    e -> log.info("Couldn't update the #merc-contracts card for {}: {}", c.ref(), e.getMessage()));
+                    e -> log.info("Couldn't update the #active-contracts card for {}: {}", c.ref(), e.getMessage()));
         }
     }
 
@@ -449,7 +449,9 @@ public class ControlPanelService {
                     notYet++;
                 }
             }
+            String live = "PAUSED".equals(c.status()) ? stopsLive(c.id()) : "";
             eb.addField("🎯  Targets", ("PAUSED".equals(c.status()) ? "Off the boards\n-# while paused"
+                    + (live.isEmpty() ? "" : "\n-# " + live + ": mercs who'd already claimed can still finish those hits")
                     : onBoard + " on the board\n-# " + hidden + " hidden · " + notYet + " not hittable yet")
                     + warLine(c) + Panels.GAP, true);
         } else {
@@ -562,5 +564,16 @@ public class ControlPanelService {
     private String targetCountLabel(Contract c) {
         int n = contracts.targetCount(c.id());
         return n == 1 ? contracts.firstTargetName(c.id()).orElse("1 player") : n + " players";
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.board.ContractStops> stops;
+
+    private String stopsLive(long contractId) {
+        try {
+            return stops.getObject().liveNote(contractId);
+        } catch (Exception e) {
+            return "";
+        }
     }
 }

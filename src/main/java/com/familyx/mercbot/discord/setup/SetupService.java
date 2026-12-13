@@ -160,7 +160,7 @@ public class SetupService {
         contractChat.add(new Override(bot, botThreads, none()));
         ensureChannel(guild, Layout.CH_CONTRACT_CHAT, "merc-contract-threads", service, report, contractChat);
         // Every open contract as a read-only card, for mercs (and Merc Managers).
-        ensureChannel(guild, Layout.CH_CONTRACTS, "merc-contracts", service, report, mercsReadOnly);
+        ensureChannel(guild, Layout.CH_CONTRACTS, "active-contracts", service, report, mercsReadOnly);
         orderServiceChannels(guild, service);
 
         // ---- leader channels

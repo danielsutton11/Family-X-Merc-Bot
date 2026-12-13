@@ -91,7 +91,7 @@ blocks = [
     ("p", "Threads clear themselves up: once a contract is over and every invoice is paid (or there was nothing to "
           "pay: cancelled, rejected or no hits), the bot posts \"🧹 All settled\" in the thread and deletes it 24 hours "
           "later."),
-    ("p", "Mercs see every open contract as a read-only card in <b>#merc-contracts</b>, updated as it changes and "
+    ("p", "Mercs see every open contract as a read-only card in <b>#active-contracts</b>, updated as it changes and "
           "removed when it ends. Cards don't show the requester, the price or the bill."),
     ("p", "Messages sent through the old inbox still show on the contract (Leader panel → Contracts). /merc-setup "
           "removes #merc-inbox once no request is waiting for approval."),
@@ -233,7 +233,7 @@ blocks = [
         ["Contract thread opened", "When the quote is accepted (any missed are retried every minute)"],
         ["Control panel moved to the bottom", "Checked every minute; moves once the thread has been quiet a minute"],
         ["Finished, paid-up threads", "Checked every 5 minutes; \"All settled\" note, then deleted 24 hours later"],
-        ["#merc-contracts cards", "Updated as contracts change; added or removed within a minute"],
+        ["#active-contracts cards", "Updated as contracts change; added or removed within a minute"],
         ["Merits re-checked", "Daily"],
         ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],

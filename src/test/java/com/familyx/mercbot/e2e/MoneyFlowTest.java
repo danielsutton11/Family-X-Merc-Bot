@@ -165,7 +165,7 @@ class MoneyFlowTest extends E2eTest {
         Contract c = gold(1, TAMSIN);
         endNow(c);
         endedAgo(c, Duration.ofMinutes(5));
-        Instant after = reload(c).endedAt().plusSeconds(60);
+        Instant after = reload(c).endedAt().plusSeconds(settings.claimLockSeconds() + 60); // past the grace
         torn.attack(CAPX, VEXA, TAMSIN, "Hospitalized", after, after.plusSeconds(30), true, null);
         pollAttacks();
         assertThat(rows("SELECT accepted, reject_reason FROM hit")).singleElement().satisfies(h -> assertThat(h)

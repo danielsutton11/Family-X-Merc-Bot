@@ -102,21 +102,33 @@ public class PingService {
             return;
         }
         lastSent.put(tierId, Instant.now());
-        List<MessageTopLevelComponent> parts = new ArrayList<>();
         Map<Long, Long> bspFor = this.bsp.estimatesNow(items.stream().map(b -> b.target().tornId()).distinct().toList());
         List<Long> targetBsps = items.stream().map(b -> bspFor.getOrDefault(b.target().tornId(), b.bsp())).toList();
         boolean everyComing = items.stream().allMatch(Back::comingUp);
         String mentions = mentions(tier, everyComing ? PingSettings.Kind.COMING_UP : PingSettings.Kind.TARGETS_BACK,
                 targetBsps);
-        if (!mentions.isEmpty()) {
-            parts.add(TextDisplay.of(mentions));
-        }
-        // Wait for BSP estimates the board hadn't needed yet, so the ping isn't sent with "?".
-        Map<Long, Long> bsp = bspFor;
         // A target that came back twice within the window is listed once.
         Map<Long, Back> unique = new java.util.LinkedHashMap<>();
         items.forEach(b -> unique.put(b.target().id(), b));
-        items = new ArrayList<>(unique.values());
+        List<Back> listed = new ArrayList<>(unique.values());
+        send(tier, render(tier, listed, mentions, bspFor), DELETE_AFTER_SECONDS,
+                m -> {
+                    posted.put(m.getIdLong(), new Posted(m.getChannel().getIdLong(), tier.id(), listed, mentions, bspFor,
+                            Instant.now().plusSeconds(DELETE_AFTER_SECONDS)));
+                    // Sent just as one of its contracts stopped: take those targets off it too.
+                    Instant since = Instant.now().minusSeconds(120);
+                    listed.stream().map(b -> b.target().contractId()).distinct()
+                            .filter(id -> stoppedAt.getOrDefault(id, Instant.MIN).isAfter(since))
+                            .forEach(id -> scheduler.execute(() -> withdraw(id)));
+                });
+    }
+
+    /** A targets-back / coming-up card for these targets. */
+    private List<MessageTopLevelComponent> render(Tier tier, List<Back> items, String mentions, Map<Long, Long> bsp) {
+        List<MessageTopLevelComponent> parts = new ArrayList<>();
+        if (!mentions.isEmpty()) {
+            parts.add(TextDisplay.of(mentions));
+        }
         List<Back> sorted = new ArrayList<>(items);
         sorted.sort(java.util.Comparator.comparing((Back b) -> bsp.getOrDefault(b.target().tornId(), b.bsp()),
                 java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
@@ -152,7 +164,80 @@ public class PingService {
             rows.add(TextDisplay.of("-# +" + (items.size() - MAX_ROWS) + " more: see the board"));
         }
         parts.add(Container.of(rows).withAccentColor(tier.colour()));
-        send(tier, parts);
+        return parts;
+    }
+
+    // ------------------------------------------------------------------ paused or ended
+
+    /** A targets ping already in a tier channel, kept until it deletes itself so it can be withdrawn. */
+    private record Posted(long channelId, int tierId, List<Back> items, String mentions, Map<Long, Long> bsp,
+                          Instant until) { }
+
+    private final Map<Long, Posted> posted = new ConcurrentHashMap<>();
+    private final Map<Long, Instant> stoppedAt = new ConcurrentHashMap<>();
+
+    /**
+     * A contract was paused or ended: its targets come out of pings still waiting to be sent and
+     * pings already up (deleted when nothing else is left on them), so nobody hits from a stale
+     * ping. Returns the tiers whose channels had one of its targets in a ping.
+     */
+    public synchronized Set<Integer> withdraw(long contractId) {
+        stoppedAt.put(contractId, Instant.now());
+        Set<Integer> touched = new java.util.HashSet<>();
+        pending.forEach((tierId, list) -> {
+            if (list.removeIf(b -> b.target().contractId() == contractId)) {
+                touched.add(tierId);
+            }
+        });
+        Instant now = Instant.now();
+        posted.values().removeIf(p -> !p.until().isAfter(now));
+        JDA api = jda.getIfAvailable();
+        for (Map.Entry<Long, Posted> e : new ArrayList<>(posted.entrySet())) {
+            Posted p = e.getValue();
+            if (p.items().stream().noneMatch(b -> b.target().contractId() == contractId)) {
+                continue;
+            }
+            touched.add(p.tierId());
+            List<Back> left = p.items().stream().filter(b -> b.target().contractId() != contractId).toList();
+            TextChannel channel = api == null ? null : api.getTextChannelById(p.channelId());
+            Tier tier = tiers.find(p.tierId()).orElse(null);
+            if (channel == null || tier == null) {
+                posted.remove(e.getKey());
+                continue;
+            }
+            if (left.isEmpty()) {
+                posted.remove(e.getKey());
+                channel.deleteMessageById(e.getKey()).queue(null, ignored -> { });
+            } else {
+                posted.put(e.getKey(), new Posted(p.channelId(), p.tierId(), left, p.mentions(), p.bsp(), p.until()));
+                channel.editMessageById(e.getKey(), new net.dv8tion.jda.api.utils.messages.MessageEditBuilder()
+                        .useComponentsV2().setComponents(render(tier, left, p.mentions(), p.bsp()))
+                        .setAllowedMentions(EnumSet.noneOf(Message.MentionType.class)).build())
+                        .queue(null, ignored -> { });
+            }
+        }
+        return touched;
+    }
+
+    /** Resumed: its targets can be pinged again. */
+    public void resumed(long contractId) {
+        stoppedAt.remove(contractId);
+    }
+
+    /** Tells a tier's mercs a contract was paused or ended. Removed after 10 minutes. */
+    public void stopped(Tier tier, String ref, String title, boolean ended, String graceUntil, String detail) {
+        List<MessageTopLevelComponent> parts = new ArrayList<>();
+        String mentions = mentions(tier, PingSettings.Kind.NEW_CONTRACT, List.of());
+        if (!mentions.isEmpty()) {
+            parts.add(TextDisplay.of(mentions));
+        }
+        parts.add(Container.of(TextDisplay.of("-# **" + (ended ? "CONTRACT ENDED" : "CONTRACT PAUSED") + " · @"
+                        + tier.name().toUpperCase() + "**\n### " + (ended ? "⏹️  " : "⏸️  ") + ref + " · " + title
+                        + "\n" + (ended ? "It's over." : "Off the boards until it's resumed.")
+                        + " Attacks started by " + graceUntil + " TCT still count; don't start new ones after that."
+                        + (detail == null || detail.isBlank() ? "" : "\n-# " + detail)))
+                .withAccentColor(Panels.WARN));
+        send(tier, parts, 600);
     }
 
     // ------------------------------------------------------------------ new contract
@@ -236,6 +321,11 @@ public class PingService {
     }
 
     private void send(Tier tier, List<MessageTopLevelComponent> parts, long deleteAfterSeconds) {
+        send(tier, parts, deleteAfterSeconds, m -> { });
+    }
+
+    private void send(Tier tier, List<MessageTopLevelComponent> parts, long deleteAfterSeconds,
+                      java.util.function.Consumer<Message> sent) {
         JDA api = jda.getIfAvailable();
         TextChannel channel = api == null || tier.channelId() == null ? null : api.getTextChannelById(tier.channelId());
         if (channel == null) {
@@ -244,6 +334,7 @@ public class PingService {
         channel.sendMessage(new MessageCreateBuilder().useComponentsV2().setComponents(parts)
                         .setAllowedMentions(EnumSet.of(Message.MentionType.USER)).build())
                 .queue(m -> {
+                            sent.accept(m);
                             m.delete().queueAfter(deleteAfterSeconds, TimeUnit.SECONDS, null, ignored -> { });
                             // Backstop: a restart loses the delete above, so the bot's tidy-up does it instead.
                             try {

@@ -133,8 +133,11 @@ public class ControlPanelHandler implements InteractionHandler {
         switch (id.sub()) {
             case "pause" -> {
                 event.deferEdit().queue();
+                stops.beforeStop(c.id());
                 if (contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")) {
-                    feed.contract(c, "⏸️", "paused by " + by(c, event.getUser().getIdLong()), "off the boards until resumed");
+                    String live = stops.afterStop(c, false, by(c, event.getUser().getIdLong()));
+                    feed.contract(c, "⏸️", "paused by " + by(c, event.getUser().getIdLong()), "off the boards until resumed"
+                            + (live.isEmpty() ? "" : " · " + live));
                     noteChange(c, event.getUser().getIdLong(), "paused it");
                     changed(c.id());
                 }
@@ -142,6 +145,7 @@ public class ControlPanelHandler implements InteractionHandler {
             case "resume" -> {
                 event.deferEdit().queue();
                 if (contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE")) {
+                    stops.resumed(c.id());
                     feed.contract(c, "▶️", "resumed by " + by(c, event.getUser().getIdLong()), "back on the boards");
                     noteChange(c, event.getUser().getIdLong(), "resumed it");
                     changed(c.id());
@@ -171,12 +175,17 @@ public class ControlPanelHandler implements InteractionHandler {
                             .setRequired(false).setMaxLength(500).setValue(c.notes()).build()))
                     .build()).queue();
             case "endyes" -> {
+                stops.beforeStop(c.id());
                 if (contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "ENDED")) {
-                    feed.contract(c, "⏹️", "ended early by " + by(c, event.getUser().getIdLong()), feed.hitsLanded(c));
+                    String live = stops.afterStop(c, true, by(c, event.getUser().getIdLong()));
+                    feed.contract(c, "⏹️", "ended early by " + by(c, event.getUser().getIdLong()), feed.hitsLanded(c)
+                            + (live.isEmpty() ? "" : " · " + live));
                     noteChange(c, event.getUser().getIdLong(), "ended it");
                     invoices.getObject().contractEnded(c);
                     changed(c.id());
-                    closing(event, "⏹️ **" + c.ref() + "** has ended. No more hits will count.");
+                    closing(event, "⏹️ **" + c.ref() + "** has ended. No more hits will count"
+                            + (live.isEmpty() ? "." : ", except from mercs who had already claimed a target ("
+                            + live + ")."));
                 } else {
                     closing(event, "That contract isn't running any more.");
                 }
@@ -235,10 +244,19 @@ public class ControlPanelHandler implements InteractionHandler {
                 if ("pause".equals(v) || "resume".equals(v)) {
                     event.deferEdit().queue();
                     boolean pause = "pause".equals(v);
+                    if (pause) {
+                        stops.beforeStop(c.id());
+                    }
                     if (pause ? contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")
                             : contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE")) {
+                        String live = "";
+                        if (pause) {
+                            live = stops.afterStop(c, false, by(c, event.getUser().getIdLong()));
+                        } else {
+                            stops.resumed(c.id());
+                        }
                         feed.contract(c, pause ? "⏸️" : "▶️", (pause ? "paused by " : "resumed by ") + by(c, event.getUser().getIdLong()),
-                                pause ? "off the boards until resumed" : "back on the boards");
+                                (pause ? "off the boards until resumed" : "back on the boards") + (live.isEmpty() ? "" : " · " + live));
                         noteChange(c, event.getUser().getIdLong(), pause ? "paused it" : "resumed it");
                         changed(c.id());
                     }
@@ -914,6 +932,9 @@ public class ControlPanelHandler implements InteractionHandler {
     }
 
     /** A delegate or Merc Manager changed something from the panel: say so in the thread. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.board.ContractStops stops;
+
     private void noteChange(Contract c, long discordId, String what) {
         if (!isOwner(c, discordId)) {
             boolean delegate = delegates.isDelegate(c.id(), discordId);

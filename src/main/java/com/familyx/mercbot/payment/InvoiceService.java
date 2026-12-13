@@ -120,7 +120,8 @@ public class InvoiceService {
 
     /** Called after each attack-log pass with the point every faction's log has been read up to. */
     public void issueReadyFinals(Instant readThrough) {
-        for (Contract c : contracts.finalsReady(readThrough.minus(LONGEST_FIGHT))) {
+        for (Contract c : contracts.finalsReady(readThrough.minus(LONGEST_FIGHT),
+                java.time.Duration.ofSeconds(settings.claimLockSeconds()))) {
             if (contracts.claimFinal(c.id())) {
                 try {
                     issueFinal(c);

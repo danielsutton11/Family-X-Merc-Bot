@@ -17,7 +17,12 @@ public class ClaimRepository {
 
     /** A claim still holding its row. The lock runs from {@code lockStartsAt} to {@code expiresAt}. */
     public record OpenClaim(long id, long targetId, long mercId, String mercName, Instant claimedAt,
-                            Instant lockStartsAt, Instant expiresAt) {
+                            Instant lockStartsAt, Instant expiresAt, boolean kept) {
+
+        public OpenClaim(long id, long targetId, long mercId, String mercName, Instant claimedAt,
+                         Instant lockStartsAt, Instant expiresAt) {
+            this(id, targetId, mercId, mercName, claimedAt, lockStartsAt, expiresAt, false);
+        }
 
         /** Has the target become hittable (so the lock is counting down)? */
         public boolean started(Instant now) {
@@ -80,6 +85,41 @@ public class ClaimRepository {
                 .param(id).update();
     }
 
+    // ---- pause and end: claims already held stay live until their lock runs out
+
+    /** Marks this contract's open claims as kept through a pause or end. */
+    public int markKept(long contractId) {
+        return jdbc.sql("""
+                        UPDATE claim c SET kept_after_stop = TRUE FROM contract_target ct
+                        WHERE ct.id = c.contract_target_id AND ct.contract_id = ? AND c.outcome IS NULL""")
+                .param(contractId).update();
+    }
+
+    /** Resumed: its claims go back to normal. */
+    public void clearKept(long contractId) {
+        jdbc.sql("""
+                        UPDATE claim c SET kept_after_stop = FALSE FROM contract_target ct
+                        WHERE ct.id = c.contract_target_id AND ct.contract_id = ? AND c.outcome IS NULL""")
+                .param(contractId).update();
+    }
+
+    /** A kept claim, with what the claimer needs to be told. */
+    public record Kept(long id, long mercId, long targetTornId, String targetName, Instant lockStartsAt,
+                       Instant expiresAt) { }
+
+    /** This contract's open kept claims. */
+    public List<Kept> keptOpen(long contractId) {
+        return jdbc.sql("""
+                        SELECT c.id, c.merc_id, ct.target_torn_id, ct.target_name, c.lock_starts_at, c.expires_at
+                        FROM claim c JOIN contract_target ct ON ct.id = c.contract_target_id
+                        WHERE ct.contract_id = ? AND c.outcome IS NULL AND c.kept_after_stop
+                        ORDER BY c.expires_at""")
+                .param(contractId)
+                .query((rs, n) -> new Kept(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4),
+                        instant(rs, "lock_starts_at"), instant(rs, "expires_at")))
+                .list();
+    }
+
     /** Releases every open claim, for when claims are switched off. */
     public int closeAll() {
         return jdbc.sql("UPDATE claim SET outcome = 'RELEASED' WHERE outcome IS NULL").update();
@@ -96,7 +136,7 @@ public class ClaimRepository {
     private OpenClaim map(ResultSet rs, int n) throws SQLException {
         return new OpenClaim(rs.getLong("id"), rs.getLong("contract_target_id"), rs.getLong("merc_id"),
                 rs.getString("merc_name"), instant(rs, "claimed_at"), instant(rs, "lock_starts_at"),
-                instant(rs, "expires_at"));
+                instant(rs, "expires_at"), rs.getBoolean("kept_after_stop"));
     }
 
     private static Instant instant(ResultSet rs, String col) throws SQLException {

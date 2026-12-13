@@ -368,8 +368,13 @@ public abstract class E2eTest {
         assertThat(rows("""
                         SELECT h.id FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
                         JOIN contract c ON c.id = ct.contract_id
-                        WHERE h.accepted AND h.started >= coalesce(least(c.ends_at, c.ended_at), c.ended_at, 'infinity')""")
-        ).as("accepted hits after the end").isEmpty();
+                        WHERE h.accepted AND h.started >= coalesce(least(c.ends_at, c.ended_at), c.ended_at, 'infinity')
+                          AND NOT (c.ended_at IS NOT NULL AND (c.ends_at IS NULL OR c.ends_at > c.ended_at)
+                               AND h.started < c.ended_at + make_interval(secs => """ + settings.claimLockSeconds() + """
+                          ))
+                          AND NOT EXISTS (SELECT 1 FROM claim cl WHERE cl.contract_target_id = h.contract_target_id
+                                AND cl.kept_after_stop AND cl.merc_id = h.attacker_id)""")
+        ).as("accepted hits after the end (other than the grace or a claim kept through it)").isEmpty();
         assertThat(rows("""
                         SELECT i.id FROM invoice i JOIN hit h ON h.invoice_id = i.id
                         GROUP BY i.id, i.total HAVING i.total <> sum(h.billed_amount)""")

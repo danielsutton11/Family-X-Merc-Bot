@@ -252,6 +252,16 @@ public class ClaimService {
             BoardTarget t = byId.get(c.targetId());
             Verdict v = t == null ? Verdict.GONE : BoardRules.verdict(t, now);
             boolean early1 = t != null && BoardRules.showEarly(t, now, early);
+            if (c.kept() && (t == null || v == Verdict.PAUSED)) {
+                // Held when the contract was paused or ended: the lock stands as it was, then ends
+                // without counting as a no-show.
+                if (c.expiresAt() != null && !c.expiresAt().isAfter(now)) {
+                    claims.close(c.id(), "RELEASED");
+                    continue;
+                }
+                open.put(c.targetId(), c);
+                continue;
+            }
             if (v != Verdict.SHOW && v != Verdict.NOT_YET) {
                 claims.close(c.id(), "RELEASED");
                 continue;
@@ -267,7 +277,7 @@ public class ClaimService {
                     start = now;
                 }
                 if (c.lockStartsAt() == null || Duration.between(c.lockStartsAt(), start).abs().getSeconds() > 1) {
-                    c = new OpenClaim(c.id(), c.targetId(), c.mercId(), c.mercName(), c.claimedAt(), start, start.plus(lock));
+                    c = new OpenClaim(c.id(), c.targetId(), c.mercId(), c.mercName(), c.claimedAt(), start, start.plus(lock), c.kept());
                     claims.setLock(c.id(), c.lockStartsAt(), c.expiresAt());
                 }
             } else {

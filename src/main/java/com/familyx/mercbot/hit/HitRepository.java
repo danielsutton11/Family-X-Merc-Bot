@@ -124,6 +124,23 @@ public class HitRepository {
                 .query((rs, n) -> new ClaimAt(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4))).optional();
     }
 
+    /**
+     * The attacker's own claim on this row, kept through a pause or end, covers the attack start
+     * (from when they claimed until their lock ends, plus the grace).
+     */
+    public boolean keptClaimCovers(long targetRowId, Instant started, Long attackerId) {
+        if (attackerId == null) {
+            return false;
+        }
+        return jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM claim
+                        WHERE contract_target_id = ? AND merc_id = ? AND kept_after_stop AND claimed_at <= ?
+                          AND (expires_at IS NULL OR expires_at + make_interval(secs => ?) >= ?)
+                          AND (outcome IS NULL OR outcome IN ('EXPIRED', 'RELEASED', 'HIT')))""")
+                .params(targetRowId, attackerId, ts(started), (double) CLAIM_GRACE.toSeconds(), ts(started))
+                .query(Boolean.class).single();
+    }
+
     /** Settles a claim: HIT (claimer took part) or NOSHOW. */
     public void judge(long claimId, String outcome, boolean claimerJoined) {
         jdbc.sql("UPDATE claim SET outcome = ?, claimer_joined = ?, judged = TRUE WHERE id = ?")

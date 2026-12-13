@@ -185,6 +185,21 @@ public class HitService {
         return true;
     }
 
+    /** Where an attack start sits against the contract's pause or end. */
+    enum Stop { NONE, PAUSE_GRACE, END_GRACE, STOPPED }
+
+    Stop stopAt(Contract c, Instant started) {
+        Duration grace = Duration.ofSeconds(settings.claimLockSeconds());
+        Optional<Instant> paused = contracts.pauseStartedFor(c, started);
+        if (paused.isPresent()) {
+            return paused.get() != Instant.MIN && started.isBefore(paused.get().plus(grace)) ? Stop.PAUSE_GRACE : Stop.STOPPED;
+        }
+        if (c.endedAt() != null && !c.endedAt().isAfter(started)) {
+            return started.isBefore(c.endedAt().plus(grace)) ? Stop.END_GRACE : Stop.STOPPED;
+        }
+        return Stop.NONE;
+    }
+
     /** Why this attack doesn't count towards this row, or null if it does (scope doc 7.2, 7.3). */
     String check(BoardTarget r, Contract c, TornAttack f) {
         boolean wantHosp = c.attack() == Attack.HOSPITALIZE;
@@ -195,14 +210,20 @@ public class HitService {
                 || (c.endsAt() != null && !c.endsAt().isAfter(f.started()))) {
             return "outside the contract window";
         }
-        if ("PAUSED".equals(c.status())
-                || (c.endedAt() != null && !c.endedAt().isAfter(f.started()))) {
+        // A claim the attacker already held when the contract was paused or ended still counts
+        // until its lock runs out; everyone else is judged by when the attack started.
+        // Anyone else gets the claim lock's length after the pause or end (they may be mid-attack).
+        boolean keptClaim = hits.keptClaimCovers(r.id(), f.started(), f.attackerId());
+        Stop stop = stopAt(c, f.started());
+        if (stop == Stop.STOPPED && !keptClaim) {
             return "contract paused or ended";
         }
+        boolean stoppedButCounts = stop != Stop.NONE;
         if (r.hitsRequired() != null && r.hitsDone() >= r.hitsRequired()) {
             return "no hits left on that target";
         }
-        Optional<com.familyx.mercbot.board.BoardRules.Verdict> at = boards.verdictAt(r.id(), f.started());
+        Optional<com.familyx.mercbot.board.BoardRules.Verdict> at = stoppedButCounts ? Optional.empty()
+                : boards.verdictAt(r.id(), f.started());
         if (at.isPresent()) {
             return HitRules.rejectReason(at, r.hasOverride());
         }
@@ -340,7 +361,8 @@ public class HitService {
                 + (joiners == 0 ? "" : " + " + joiners + (joiners == 1 ? " joiner" : " joiners"))
                 + "\n-# " + billed.name() + (downgrade == null ? "" : " (" + downgrade + ")")
                 + (hosp == null ? "" : " · " + duration(hosp) + " in hospital")
-                + (n > 1 ? " · " + progress.targetsHit() + " of " + n + " targets hit" : ""));
+                + (n > 1 ? " · " + progress.targetsHit() + " of " + n + " targets hit" : "")
+                + stopNote(c, row, f));
         panels.refresh(c.id());
     }
 
@@ -384,6 +406,19 @@ public class HitService {
                 .addField("", "-# Pending until the requester pays · [Attack log ↗](" + ATTACK_LOG + f.code() + ")",
                         false);
         return eb.build();
+    }
+
+    /** " · within the pause grace", " · claimed before the end" and so on; "" for an ordinary hit. */
+    private String stopNote(Contract c, BoardTarget row, TornAttack f) {
+        Stop stop = stopAt(c, f.started());
+        if (stop == Stop.NONE) {
+            return "";
+        }
+        boolean pause = stop == Stop.PAUSE_GRACE || stop == Stop.STOPPED && contracts.pausedAt(c, f.started());
+        if (stop == Stop.STOPPED) { // only accepted through a claim kept from before the stop
+            return " · claimed before the " + (pause ? "pause" : "end");
+        }
+        return " · within the " + (pause ? "pause" : "end") + " grace";
     }
 
     // ------------------------------------------------------------------ rejected

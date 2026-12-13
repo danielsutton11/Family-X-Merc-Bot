@@ -99,6 +99,9 @@ public class LeaderContractsHandler implements InteractionHandler {
         return Access.Level.MERC_MANAGER;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.board.ContractStops stops;
+
     // ------------------------------------------------------------------ clicks
 
     @Override
@@ -109,14 +112,18 @@ public class LeaderContractsHandler implements InteractionHandler {
             case "list" -> list(LeaderFilter.valueOf(id.arg(0)), null).show(event);
             case "open" -> withContract(event, id, c -> contract(c, null).show(event));
             case "pause" -> withContract(event, id, c -> {
+                stops.beforeStop(c.id());
                 if (contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")) {
-                    acted(c, user, "⏸️", "paused by a leader", "off the boards until resumed", "CONTRACT_PAUSED",
+                    String live = stops.afterStop(c, false, "a leader");
+                    acted(c, user, "⏸️", "paused by a leader", "off the boards until resumed"
+                            + (live.isEmpty() ? "" : " · " + live), "CONTRACT_PAUSED",
                             "A leader paused your contract. Its targets are off the boards until it's resumed.");
                 }
                 contract(reload(c), "⏸️ Paused.").show(event);
             });
             case "resume" -> withContract(event, id, c -> {
                 if (contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE")) {
+                    stops.resumed(c.id());
                     acted(c, user, "▶️", "resumed by a leader", "back on the boards", "CONTRACT_RESUMED",
                             "A leader resumed your contract. Its targets are back on the boards.");
                 }
@@ -126,8 +133,11 @@ public class LeaderContractsHandler implements InteractionHandler {
             case "cancel" -> withContract(event, id, c -> confirm(c, "cancel").show(event));
             case "endyes" -> withContract(event, id, c -> {
                 InteractionHook hook = Screen.deferInPlace(event);
+                stops.beforeStop(c.id());
                 if (contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "ENDED")) {
-                    acted(c, user, "⏹️", "ended by a leader", feed.hitsLanded(c), "CONTRACT_ENDED",
+                    String live = stops.afterStop(c, true, "a leader");
+                    acted(c, user, "⏹️", "ended by a leader", feed.hitsLanded(c) + (live.isEmpty() ? "" : " · " + live),
+                            "CONTRACT_ENDED",
                             "A leader ended your contract. No more hits will count; you'll get the invoice for the "
                                     + "hits made.");
                     invoices.getObject().contractEnded(reload(c));

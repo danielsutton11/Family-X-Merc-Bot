@@ -1,0 +1,193 @@
+package com.familyx.mercbot.e2e;
+
+import com.familyx.mercbot.board.ClaimService;
+import com.familyx.mercbot.board.ContractStops;
+import com.familyx.mercbot.request.ContractRepository.Contract;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+
+/** Pausing and ending: claims already held stay live, pings are withdrawn, hits are judged by start time. */
+class PauseAndEndTest extends E2eTest {
+
+    static final long REQ = 2000001, REQ_D = 7000001;
+    static final long VEXA = 2100001, VEXA_D = 7100001;   // Gold
+    static final long SHADE = 2100002, SHADE_D = 7100002; // Gold
+    static final long TAMSIN = 2200001, GRIMLY = 2200002;
+
+    @Autowired ContractStops stops;
+
+    @BeforeEach
+    void world() {
+        requester(REQ, REQ_D, "Requester", MEDX);
+        merc(VEXA, VEXA_D, "Vexa", CAPX);
+        merc(SHADE, SHADE_D, "Shade", MEDX);
+        target(TAMSIN, "Tamsin", null);
+        target(GRIMLY, "Gr1mly", null);
+    }
+
+    private Contract comingUp(long... targets) {
+        Contract c = placeHits(REQ_D, "Gold", 1, targets);
+        for (long t : targets) {
+            torn.status(t, "Hospital", Instant.now().plus(Duration.ofSeconds(90)), null);
+        }
+        watch();
+        return c;
+    }
+
+    private String pause(Contract c) {
+        stops.beforeStop(c.id());
+        assertThat(contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")).isTrue();
+        return stops.afterStop(reload(c), false, "the requester");
+    }
+
+    private String end(Contract c) {
+        stops.beforeStop(c.id());
+        assertThat(contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "ENDED")).isTrue();
+        String live = stops.afterStop(reload(c), true, "the requester");
+        invoices.contractEnded(reload(c));
+        return live;
+    }
+
+    /** Puts the claim and the pause where a test wants them in time. */
+    private void claimTimes(Instant claimed, Instant lockStart, Instant expires) {
+        jdbc.sql("UPDATE claim SET claimed_at = ?, lock_starts_at = ?, expires_at = ?")
+                .params(Timestamp.from(claimed), Timestamp.from(lockStart), Timestamp.from(expires)).update();
+    }
+
+    @Test
+    void claimHeldWhenPausedStaysLiveAndOnlyTheClaimersHitCounts() {
+        Contract c = comingUp(TAMSIN, GRIMLY);
+        placedAgo(c, Duration.ofMinutes(30));
+        assertThat(claims.claim(VEXA_D, rowId(c, TAMSIN)).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+
+        String live = pause(c);
+        assertThat(live).startsWith("1 claim still live until");
+        boards.refresh();
+        assertThat(count("SELECT count(*) FROM claim WHERE outcome IS NULL AND kept_after_stop")).as("kept").isEqualTo(1);
+        assertThat(dms.to(VEXA_D, "still stands")).hasSize(1);
+        verify(pings).withdraw(c.id());
+        verify(pings).stopped(any(), eq(c.ref()), any(), eq(false), any(), contains("1 claim still live"));
+
+        // Paused 90 s before both attacks (past the grace); Vexa is inside her lock, Shade has no claim.
+        Instant start = Instant.now().minusSeconds(60);
+        claimTimes(start.minusSeconds(90), start.minusSeconds(5), start.plusSeconds(55));
+        jdbc.sql("UPDATE contract_pause SET paused_at = ?").param(Timestamp.from(start.minusSeconds(90))).update();
+        hosp(VEXA, CAPX, TAMSIN, start);
+        hosp(SHADE, MEDX, GRIMLY, start);
+        pollAttacks();
+
+        assertThat(rows("SELECT h.attacker_id, h.accepted, h.reject_reason FROM hit h ORDER BY h.attacker_id"))
+                .satisfiesExactly(
+                        v -> assertThat(v).containsEntry("attacker_id", VEXA).containsEntry("accepted", true),
+                        s -> assertThat(s).containsEntry("attacker_id", SHADE).containsEntry("accepted", false)
+                                .containsEntry("reject_reason", "contract paused or ended"));
+        moneyAddsUp();
+    }
+
+    @Test
+    void keptClaimEndsQuietlyWhenItsLockRunsOut() {
+        Contract c = comingUp(TAMSIN);
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        pause(c);
+        claimTimes(Instant.now().minusSeconds(300), Instant.now().minusSeconds(200), Instant.now().minusSeconds(80));
+        boards.refresh();
+        assertThat(one("SELECT outcome FROM claim", String.class)).as("no no-show for a paused contract")
+                .isEqualTo("RELEASED");
+        hitService.judgeClaims(Instant.now().plusSeconds(120));
+        assertThat(count("SELECT count(*) FROM claim_noshow")).isZero();
+    }
+
+    @Test
+    void resumingPutsClaimsBackToNormal() {
+        Contract c = comingUp(TAMSIN);
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        pause(c);
+        assertThat(contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE")).isTrue();
+        stops.resumed(c.id());
+        assertThat(count("SELECT count(*) FROM claim WHERE kept_after_stop")).isZero();
+        assertThat(count("SELECT count(*) FROM contract_pause WHERE resumed_at IS NOT NULL")).isEqualTo(1);
+    }
+
+    @Test
+    void hitStartedBeforeThePauseCountsEvenWhenReadDuringIt() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        Instant start = Instant.now().minusSeconds(60);
+        pause(c);
+        jdbc.sql("UPDATE contract_pause SET paused_at = ?").param(Timestamp.from(start.plusSeconds(20))).update();
+        hosp(VEXA, CAPX, TAMSIN, start);
+        pollAttacks();
+        assertThat(rows("SELECT accepted FROM hit")).singleElement()
+                .satisfies(h -> assertThat(h).containsEntry("accepted", true));
+        moneyAddsUp();
+    }
+
+    @Test
+    void endWithALiveClaimHoldsTheInvoiceUntilTheLockIsOverAndTheHitCounts() {
+        Contract c = comingUp(TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        assertThat(end(c)).startsWith("1 claim still live");
+        assertThat(dms.to(VEXA_D, "still stands")).hasSize(1);
+
+        // Ended 12 minutes ago; Vexa hit inside her lock, a minute after the end.
+        endedAgo(c, Duration.ofMinutes(12));
+        Instant start = Instant.now().minus(Duration.ofMinutes(11));
+        claimTimes(start.minusSeconds(120), start.minusSeconds(10), Instant.now().plusSeconds(90)); // lock still running
+        hosp(VEXA, CAPX, TAMSIN, start);
+        pollAttacks();
+        assertThat(rows("SELECT accepted FROM hit")).singleElement()
+                .satisfies(h -> assertThat(h).containsEntry("accepted", true));
+        assertThat(count("SELECT count(*) FROM invoice")).as("held while the claim's lock runs").isZero();
+
+        // The lock is well over: the final invoice goes out with the hit.
+        jdbc.sql("UPDATE claim SET expires_at = ?").param(Timestamp.from(start.plusSeconds(110))).update();
+        pollAttacks();
+        assertThat(count("SELECT count(*) FROM invoice")).isEqualTo(1);
+        moneyAddsUp();
+    }
+
+    @Test
+    void unclaimedHitInsideTheGraceAfterAPauseCountsAndAfterItDoesnt() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN, GRIMLY);
+        placedAgo(c, Duration.ofMinutes(30));
+        pause(c);
+        Instant paused = Instant.now().minusSeconds(200);
+        jdbc.sql("UPDATE contract_pause SET paused_at = ?").param(Timestamp.from(paused)).update();
+        long lock = settings.claimLockSeconds();
+        hosp(VEXA, CAPX, TAMSIN, paused.plusSeconds(lock - 10));  // inside the grace
+        hosp(SHADE, MEDX, GRIMLY, paused.plusSeconds(lock + 10)); // just after it
+        pollAttacks();
+        assertThat(rows("SELECT attacker_id, accepted FROM hit ORDER BY attacker_id")).satisfiesExactly(
+                v -> assertThat(v).containsEntry("attacker_id", VEXA).containsEntry("accepted", true),
+                s -> assertThat(s).containsEntry("attacker_id", SHADE).containsEntry("accepted", false));
+        moneyAddsUp();
+    }
+
+    @Test
+    void unclaimedHitInsideTheGraceAfterTheEndCountsAndIsInvoiced() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        end(c);
+        endedAgo(c, Duration.ofMinutes(12));
+        Instant ended = reload(c).endedAt();
+        hosp(VEXA, CAPX, TAMSIN, ended.plusSeconds(settings.claimLockSeconds() - 10));
+        pollAttacks();
+        assertThat(rows("SELECT accepted FROM hit")).singleElement()
+                .satisfies(h -> assertThat(h).containsEntry("accepted", true));
+        assertThat(count("SELECT count(*) FROM invoice")).isEqualTo(1);
+        moneyAddsUp();
+    }
+}

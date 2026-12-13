@@ -319,13 +319,18 @@ public class OutsideService {
 
     // ------------------------------------------------------------------ leader actions on the card
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.board.ContractStops stops;
+
     /** Pause contract: off the boards, a merc-results line, and a DM to the requester explaining why. */
     public boolean pause(Contract c, long leader, long cardMessageId) {
+        stops.beforeStop(c.id());
         if (!contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")) {
             return false;
         }
         Contract now = contracts.find(c.id()).orElse(c);
-        feed.contract(now, "⏸️", "paused by a leader", "possible defensive merc service");
+        String live = stops.afterStop(now, false, "a leader");
+        feed.contract(now, "⏸️", "paused by a leader", "possible defensive merc service" + (live.isEmpty() ? "" : " · " + live));
         audit.log(leader, "CONTRACT_PAUSED", "contract:" + c.id(), null, Map.of("reason", "defensive"),
                 "Paused **" + c.ref() + "** (possible defensive merc service)");
         threads.getObject().send(c.id(), new EmbedBuilder()

@@ -241,10 +241,18 @@ public class ContractRepository {
     }
 
     /** Ended contracts waiting for their final invoice, whose attacks have all finished by {@code readThrough}. */
-    public List<Contract> finalsReady(java.time.Instant lastFightEndsBy) {
+    public List<Contract> finalsReady(java.time.Instant lastFightEndsBy, java.time.Duration grace) {
         return jdbc.sql("""
-                        SELECT * FROM contract WHERE final_pending AND ended_at IS NOT NULL AND ended_at <= ?""")
-                .param(java.sql.Timestamp.from(lastFightEndsBy)).query(this::map).list();
+                        SELECT * FROM contract c WHERE final_pending AND ended_at IS NOT NULL
+                          AND ended_at + make_interval(secs => ?) <= ?
+                          AND NOT EXISTS (
+                              -- a claim kept live past the end: wait until its lock (and grace) is in the logs too
+                              SELECT 1 FROM claim cl JOIN contract_target ct ON ct.id = cl.contract_target_id
+                              WHERE ct.contract_id = c.id AND cl.kept_after_stop
+                                AND (cl.outcome IS NULL OR cl.expires_at + interval '60 seconds' > ?))""")
+                .params((double) grace.toSeconds(), java.sql.Timestamp.from(lastFightEndsBy),
+                        java.sql.Timestamp.from(lastFightEndsBy))
+                .query(this::map).list();
     }
 
     /** Takes the contract off the waiting list; false if another pass already did. */
@@ -278,11 +286,54 @@ public class ContractRepository {
     /** Moves a contract between statuses; returns false if it wasn't in one of {@code from}. */
     public boolean setStatus(long id, List<String> from, String to) {
         boolean ending = List.of("COMPLETED", "ENDED", "CANCELLED").contains(to);
-        return jdbc.sql("UPDATE contract SET status = ?, updated_at = now()"
+        boolean changed = jdbc.sql("UPDATE contract SET status = ?, updated_at = now()"
                         + (ending ? ", ended_at = now()" : "") + " WHERE id = ? AND status IN ("
                         + String.join(",", from.stream().map(f -> "'" + f.replaceAll("[^A-Z_]", "") + "'").toList())
                         + ")")
                 .params(to, id).update() == 1;
+        if (changed) {
+            // Pause windows: opened on pause, closed by anything that moves it on (resume, end, cancel).
+            jdbc.sql("UPDATE contract_pause SET resumed_at = now() WHERE contract_id = ? AND resumed_at IS NULL")
+                    .param(id).update();
+            if ("PAUSED".equals(to)) {
+                jdbc.sql("INSERT INTO contract_pause (contract_id) VALUES (?)").param(id).update();
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Was the contract paused when an attack started? Paused before pause windows were recorded
+     * (no window on file) counts as paused while it still is.
+     */
+    /**
+     * When the pause covering this moment began; empty if it wasn't paused then, or {@code at}
+     * itself when the pause began before pause windows were recorded (no grace for those).
+     */
+    public java.util.Optional<java.time.Instant> pauseStartedFor(Contract c, java.time.Instant at) {
+        java.util.Optional<java.time.Instant> start = jdbc.sql("""
+                        SELECT paused_at FROM contract_pause WHERE contract_id = ? AND paused_at <= ?
+                          AND (resumed_at IS NULL OR resumed_at > ?) ORDER BY paused_at DESC LIMIT 1""")
+                .params(c.id(), java.sql.Timestamp.from(at), java.sql.Timestamp.from(at))
+                .query(java.sql.Timestamp.class).optional().map(java.sql.Timestamp::toInstant);
+        if (start.isPresent()) {
+            return start;
+        }
+        return pausedAt(c, at) ? java.util.Optional.of(java.time.Instant.MIN) : java.util.Optional.empty();
+    }
+
+    public boolean pausedAt(Contract c, java.time.Instant at) {
+        boolean inWindow = jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM contract_pause WHERE contract_id = ? AND paused_at <= ?
+                                         AND (resumed_at IS NULL OR resumed_at > ?))""")
+                .params(c.id(), java.sql.Timestamp.from(at), java.sql.Timestamp.from(at))
+                .query(Boolean.class).single();
+        if (inWindow) {
+            return true;
+        }
+        return "PAUSED".equals(c.status()) && !jdbc.sql(
+                        "SELECT EXISTS (SELECT 1 FROM contract_pause WHERE contract_id = ? AND resumed_at IS NULL)")
+                .param(c.id()).query(Boolean.class).single();
     }
 
     public void setDmPanel(long id, long channelId, long messageId) {
@@ -369,7 +420,7 @@ public class ContractRepository {
                           AND status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED')""").query(this::map).list();
     }
 
-    /** Cards for #merc-contracts: open contracts without one, and finished ones that still have one. */
+    /** Cards for #active-contracts: open contracts without one, and finished ones that still have one. */
     public List<Contract> contractsCardsToSync() {
         return jdbc.sql("""
                         SELECT * FROM contract WHERE
