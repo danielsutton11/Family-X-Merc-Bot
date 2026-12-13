@@ -27,9 +27,14 @@ public class BotStarter {
     private final LeaderPanelService leaderPanel;
     private final MemberLeaveListener leaves;
     private final ThreadActivity threadActivity;
+    private final com.familyx.mercbot.tier.TierRepository tiers;
+    private final com.familyx.mercbot.board.BoardService boards;
 
     public BotStarter(JDA jda, InteractionRouter router, BotProperties props, LeaderPanelService leaderPanel,
-                      MemberLeaveListener leaves, ThreadActivity threadActivity) {
+                      MemberLeaveListener leaves, ThreadActivity threadActivity,
+                      com.familyx.mercbot.tier.TierRepository tiers, com.familyx.mercbot.board.BoardService boards) {
+        this.tiers = tiers;
+        this.boards = boards;
         this.leaves = leaves;
         this.threadActivity = threadActivity;
         this.jda = jda;
@@ -56,6 +61,32 @@ public class BotStarter {
                         e -> log.error("Couldn't register commands: {}", e.getMessage()));
 
         leaderPanel.refresh();
+        Thread.ofVirtual().start(this::checkBoards);
         log.info("Merc Bot ready in {}", guild.getName());
+    }
+
+    /**
+     * Each tier's board and its page messages, in order (posted again as one block if they aren't,
+     * for example the first start after page messages were added).
+     */
+    private void checkBoards() {
+        for (var tier : tiers.findActive()) {
+            if (tier.channelId() == null) {
+                continue;
+            }
+            try {
+                var channel = jda.getTextChannelById(tier.channelId());
+                if (channel == null) {
+                    continue;
+                }
+                long id = boards.ensureBoard(channel, tier);
+                if (tier.boardMessageId() == null || id != tier.boardMessageId()) {
+                    tiers.setDiscordIds(tier.id(), tier.roleId(), tier.channelId(), id);
+                }
+            } catch (Exception e) {
+                log.warn("Couldn't check the {} board: {}", tier.name(), e.getMessage());
+            }
+        }
+        boards.refresh();
     }
 }

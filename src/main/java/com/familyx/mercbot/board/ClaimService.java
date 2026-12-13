@@ -95,14 +95,17 @@ public class ClaimService {
         if (m == null) {
             return Result.refused("You're not signed up as a merc", "Sign up in the merc sign-up channel first.");
         }
-        BoardTarget t = targets.running().stream().filter(x -> x.id() == targetId).findFirst().orElse(null);
+        BoardTarget t = targets.running().stream().filter(x -> x.id() == targetId).findFirst()
+                .or(() -> targets.startingWithin(BoardRules.PRE_START).stream().filter(x -> x.id() == targetId).findFirst())
+                .orElse(null);
         Tier tier = t == null ? null : tiers.find(t.tierId()).orElse(null);
         Duration early = Duration.ofMinutes(settings.claimShowEarlyMinutes());
-        if (t == null || tier == null
-                || BoardRules.verdict(t, now) != Verdict.SHOW && !BoardRules.showEarly(t, now, early)) {
+        boolean beforeStart = t != null && BoardRules.notStartedYet(t, now);
+        if (t == null || tier == null || (beforeStart ? !BoardRules.preStart(t, now)
+                : BoardRules.verdict(t, now) != Verdict.SHOW && !BoardRules.showEarly(t, now, early))) {
             return Result.refused("That target isn't on the board any more", "The board will catch up in a few seconds.");
         }
-        if (BoardRules.verdict(t, now) == Verdict.SHOW) {
+        if (!beforeStart && BoardRules.verdict(t, now) == Verdict.SHOW) {
             return Result.refused("They're already hittable", "Claims are for targets that are coming up. Attack from the board.");
         }
         List<Tier> active = tiers.findActive();
@@ -145,7 +148,7 @@ public class ClaimService {
             return Result.refused("You're holding " + holding + (holding == 1 ? " claim" : " claims"),
                     "That's the limit. One frees up when its lock ends or the target is hit.");
         }
-        Instant start = BoardRules.hittableAt(t, now);
+        Instant start = BoardRules.lockStartsAt(t, now);
         if (start.isBefore(now)) {
             start = now;
         }
@@ -155,8 +158,8 @@ public class ClaimService {
             return Result.refused("Already claimed", "Someone claimed " + targetName(t) + " a moment before you.");
         }
         String text = (start.isAfter(now)
-                ? "Your " + settings.claimLockSeconds() + "s lock starts when they're hittable (<t:"
-                + start.getEpochSecond() + ":R>)."
+                ? "Your " + settings.claimLockSeconds() + "s lock starts when " + (beforeStart && !start.isAfter(t.startsAt())
+                ? "the contract starts" : "they're hittable") + " (<t:" + start.getEpochSecond() + ":R>)."
                 : "Your lock ends <t:" + ends.getEpochSecond() + ":R>.")
                 + " Attack from the board.\n-# You hold " + (holding + 1) + " of " + max + " claims.";
         return new Result(Kind.CLAIMED, "🔒  You've claimed " + targetName(t), text, strickenWarnings(m, t, tier));
@@ -244,6 +247,14 @@ public class ClaimService {
      * (RELEASED; phase 4 tells hits apart). Returns the claims still open, by target row.
      */
     public Sweep sweep(List<BoardTarget> running, Instant now) {
+        return sweep(running, List.of(), now);
+    }
+
+    /**
+     * As above, with the targets of contracts about to start: a claim on one stays (its lock lined up
+     * with the start) while the target will still be hittable at the start, and is released otherwise.
+     */
+    public Sweep sweep(List<BoardTarget> running, List<BoardTarget> starting, Instant now) {
         if (!settings.claimsOn()) {
             claims.closeAll();
             return new Sweep(Map.of(), Set.of());
@@ -251,6 +262,7 @@ public class ClaimService {
         Set<Long> expired = new java.util.HashSet<>();
         Map<Long, BoardTarget> byId = new java.util.HashMap<>();
         running.forEach(t -> byId.put(t.id(), t));
+        starting.forEach(t -> byId.putIfAbsent(t.id(), t));
         Duration lock = Duration.ofSeconds(settings.claimLockSeconds());
         Duration early = Duration.ofMinutes(settings.claimShowEarlyMinutes());
         Map<Long, OpenClaim> open = new java.util.HashMap<>();
@@ -268,14 +280,20 @@ public class ClaimService {
                 open.put(c.targetId(), c);
                 continue;
             }
+            boolean beforeStart = t != null && BoardRules.notStartedYet(t, now);
+            if (beforeStart && !BoardRules.preStart(t, now)) {
+                claims.close(c.id(), "RELEASED"); // won't be hittable when the contract starts after all
+                continue;
+            }
             if (v != Verdict.SHOW && v != Verdict.NOT_YET) {
                 claims.close(c.id(), "RELEASED");
                 continue;
             }
             if (!c.started(now)) {
-                // Waiting for the target: keep the lock lined up with when they come out.
-                Instant start = v == Verdict.SHOW ? now : BoardRules.hittableAt(t, now);
-                if (v == Verdict.NOT_YET && !early1 && start.isAfter(now.plus(early))) {
+                // Waiting for the target: keep the lock lined up with when they come out (or the start).
+                Instant start = beforeStart ? BoardRules.lockStartsAt(t, now)
+                        : v == Verdict.SHOW ? now : BoardRules.hittableAt(t, now);
+                if (!beforeStart && v == Verdict.NOT_YET && !early1 && start.isAfter(now.plus(early))) {
                     claims.close(c.id(), "RELEASED"); // back in for longer, or no longer meets the conditions
                     continue;
                 }

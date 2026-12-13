@@ -209,6 +209,40 @@ public final class BoardRules {
         return ready;
     }
 
+    /**
+     * How long before a contract starts its targets show on the board, claimable. The same 15
+     * minutes as the "starting soon" ping, which tells mercs they're there.
+     */
+    public static final Duration PRE_START = Duration.ofMinutes(15);
+
+    /**
+     * A target of a contract starting within {@link #PRE_START} that, as last read, will be hittable
+     * when the contract starts (out of hospital or jail by then and meeting its conditions). Not
+     * yet read by the target watcher: not shown, as nothing is known about them.
+     */
+    public static boolean preStart(BoardTarget t, Instant now) {
+        if (t.startsAt() == null || !t.startsAt().isAfter(now) || t.startsAt().isAfter(now.plus(PRE_START))
+                || t.lastState() == null) {
+            return false;
+        }
+        Instant ready = readyAt(t, now);
+        return ready != null && !ready.isAfter(t.startsAt());
+    }
+
+    /** The target's contract hasn't started yet. */
+    public static boolean notStartedYet(BoardTarget t, Instant now) {
+        return t.startsAt() != null && t.startsAt().isAfter(now);
+    }
+
+    /** When a claim's lock starts: once the target can be hit, and never before its contract starts. */
+    public static Instant lockStartsAt(BoardTarget t, Instant now) {
+        Instant at = hittableAt(t, now);
+        if (t.startsAt() != null && t.startsAt().isAfter(at)) {
+            at = t.startsAt();
+        }
+        return at;
+    }
+
     /** "Online now", or "Away 42m" / "Away 3h 5m" since the last action. */
     public static String activity(BoardTarget t, Instant now) {
         if ("Online".equalsIgnoreCase(t.lastActionStatus())) {

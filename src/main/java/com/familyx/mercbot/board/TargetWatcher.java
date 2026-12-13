@@ -78,7 +78,11 @@ public class TargetWatcher {
         BoardRules.warLock(Duration.ofSeconds(settings.warLockSeconds()));
         boolean busy = monitor.getObject().busy();
         int reads = syncRosters(now);
-        List<BoardTarget> running = targets.running();
+        // Running targets, plus those of contracts starting within 15 minutes: they go on the board
+        // early (claimable) if they'll be hittable at the start, so their status is needed now.
+        List<BoardTarget> running = new ArrayList<>(targets.running());
+        java.util.Set<Long> seen = new java.util.HashSet<>(running.stream().map(BoardTarget::id).toList());
+        targets.startingWithin(BoardRules.PRE_START).stream().filter(t -> seen.add(t.id())).forEach(running::add);
 
         // Group by the faction to read (one members call covers everyone in it); no faction → profile call.
         Map<Long, List<BoardTarget>> byFaction = new HashMap<>();
@@ -178,6 +182,9 @@ public class TargetWatcher {
 
     /** Phase 5a: who put a target in hospital, to spot other merc services (scope doc 7.8). */
     private void wentIntoHospital(BoardTarget before, TornState now, Instant at) {
+        if (BoardRules.notStartedYet(before, at)) {
+            return; // the contract hasn't started: watched only to show it early on the board
+        }
         if ("Hospital".equals(now.state()) && before.lastState() != null && !"Hospital".equals(before.lastState())) {
             outside.getObject().hospitalised(before, now.details(), at);
         }

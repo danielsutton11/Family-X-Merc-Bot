@@ -51,6 +51,14 @@ public class BoardService {
 
     /** Rows per board while claims are on (each row still has one button, so the same as without). */
     public static final int MAX_ROWS_CLAIMS = MAX_ROWS; // one button per row, so claims don't cost rows
+    /**
+     * Messages a board takes in its channel: the board itself and fixed page messages directly under
+     * it (rows 11-20, 21-30). They're never moved or re-posted while running, so pings always come
+     * below the whole board. Rows past these are on the private "See all" pages.
+     */
+    public static final int CHANNEL_MESSAGES = 3;
+    /** A page message with nothing on it: a near-invisible line (Discord won't send an empty message). */
+    static final String EMPTY_PAGE = "\u200B";
 
     /**
      * One row as drawn on a board. {@code early}: shown before it's hittable so it can be
@@ -82,6 +90,8 @@ public class BoardService {
     private final PingService pings;
     private final ClaimService claims;
     private final com.familyx.mercbot.settings.BotSettings settings;
+    /** Each tier's page message ids, top to bottom, as last saved (loaded on first use). */
+    private final Map<Integer, List<Long>> pageIds = new ConcurrentHashMap<>();
     /** Open claims by target row, as of the last refresh. */
     private volatile Map<Long, ClaimRepository.OpenClaim> openClaims = Map.of();
     /** Each target's recent verdicts, so a hit can be judged on how the target stood when it started. */
@@ -154,7 +164,7 @@ public class BoardService {
     public synchronized void refresh() {
         Instant now = Instant.now();
         List<BoardTarget> running = targets.running();
-        ClaimService.Sweep sweep = claims.sweep(running, now);
+        ClaimService.Sweep sweep = claims.sweep(running, targets.startingWithin(BoardRules.PRE_START), now);
         openClaims = sweep.open();
         List<Tier> active = tiers.findActive();
         Map<Integer, List<BoardTarget>> byTier = byTier(running, active);
@@ -220,9 +230,17 @@ public class BoardService {
             }
             updateOpenPages(board, now);
             if (tier.channelId() != null && tier.boardMessageId() != null) {
-                MessageEditData data = editData(board);
+                List<Long> pages = pageIdsOf(tier.id());
+                int inChannel = 1 + pages.size();
+                MessageEditData data = editData(board, inChannel);
                 updater.request("board:" + tier.id(), () -> Optional.of(
                         new MessageUpdater.Edit(tier.channelId(), tier.boardMessageId(), data)));
+                for (int i = 0; i < pages.size(); i++) {
+                    long pageId = pages.get(i);
+                    MessageEditData pageData = pageEditData(board, i + 2);
+                    updater.request("board:" + tier.id() + ":" + (i + 2), () -> Optional.of(
+                            new MessageUpdater.Edit(tier.channelId(), pageId, pageData)));
+                }
             }
         }
     }
@@ -250,10 +268,15 @@ public class BoardService {
         java.util.Set<Long> early = new java.util.HashSet<>();
         Map<Verdict, Integer> hidden = new EnumMap<>(Verdict.class);
         java.util.Set<Long> comingOut = new java.util.HashSet<>(); // target players, once each
-        // Contracts starting soon count too (their targets aren't on the board yet).
+        // Contracts starting soon count too. With claims on, their targets who'll be hittable at the
+        // start are on the board already, claimable, so mercs can line up for the start.
         for (BoardTarget t : startingSoon(tier)) {
             if (BoardRules.comingOut(t, now, COMING_OUT)) {
                 comingOut.add(t.tornId());
+            }
+            if (claimsOn && BoardRules.preStart(t, now)) {
+                shown.add(t);
+                early.add(t.id());
             }
         }
         for (BoardTarget t : list) {
@@ -275,7 +298,9 @@ public class BoardService {
         Map<Long, ClaimRepository.OpenClaim> held = claimsOn ? openClaims : Map.of();
         List<Row> all = new ArrayList<>(shown.stream().map(t -> new Row(t, estimates.get(t.tornId()),
                 early.contains(t.id()), held.get(t.id()))).toList());
-        all.sort(Comparator.comparingInt((Row r) -> r.target().priority()).reversed()
+        // Targets of contracts that haven't started go after everything that's running.
+        all.sort(Comparator.comparing((Row r) -> notStarted(r.target(), now))
+                .thenComparing(Comparator.comparingInt((Row r) -> r.target().priority()).reversed())
                 .thenComparing(Row::bsp, Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(r -> r.target().contractCreated(), Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(r -> r.target().name() == null ? "" : r.target().name().toLowerCase()));
@@ -294,10 +319,45 @@ public class BoardService {
     // ------------------------------------------------------------------ drawing
 
     public static MessageEditData editData(Board b) {
-        return new MessageEditBuilder().useComponentsV2().setComponents(draw(b)).build();
+        return editData(b, 1);
+    }
+
+    /** The board message when {@code inChannel} messages (board + pages) show rows in the channel. */
+    public static MessageEditData editData(Board b, int inChannel) {
+        return new MessageEditBuilder().useComponentsV2().setComponents(draw(b, inChannel)).build();
+    }
+
+    /** Page message {@code page} (2 = rows 11-20) under the board. */
+    public static MessageEditData pageEditData(Board b, int page) {
+        return new MessageEditBuilder().useComponentsV2().setComponents(drawChannelPage(b, page)).build();
+    }
+
+    /**
+     * A page message under the board: the next 10 rows in the tier's colour, or a near-invisible
+     * line when the board doesn't reach it. It stays in place either way, so nothing below moves.
+     */
+    static List<MessageTopLevelComponent> drawChannelPage(Board b, int page) {
+        int from = (page - 1) * b.perPage();
+        if (from >= b.all().size()) {
+            return List.of(TextDisplay.of(EMPTY_PAGE));
+        }
+        List<Row> rows = b.all().subList(from, Math.min(from + b.perPage(), b.all().size()));
+        List<ContainerChildComponent> parts = new ArrayList<>();
+        parts.add(TextDisplay.of("-# **" + b.tier().name().toUpperCase() + " CONTRACTS · " + (from + 1) + "–"
+                + (from + rows.size()) + " OF " + b.all().size() + "**"));
+        parts.add(Separator.createDivider(Separator.Spacing.SMALL));
+        Instant now = Instant.now();
+        for (Row r : rows) {
+            addRow(parts, b, r, now);
+        }
+        return List.of(Container.of(parts).withAccentColor(b.tier().colour()));
     }
 
     static List<MessageTopLevelComponent> draw(Board b) {
+        return draw(b, 1);
+    }
+
+    static List<MessageTopLevelComponent> draw(Board b, int inChannel) {
         Tier tier = b.tier();
         List<ContainerChildComponent> parts = new ArrayList<>();
         int n = b.rows().size() + b.more();
@@ -317,9 +377,13 @@ public class BoardService {
                 addRow(parts, b, r, now);
             }
         }
-        if (b.more() > 0) {
-            parts.add(ActionRow.of(Button.secondary(CustomId.of("board", "page", tier.id(), 2),
-                    "See all " + n + " (page 2 of " + b.pages() + ") ▶").withEmoji(Emoji.fromUnicode("📄"))));
+        int inChannelRows = b.perPage() * Math.max(1, inChannel);
+        if (n > inChannelRows) {
+            // The rest, past the page messages below, on the private pages.
+            int first = inChannel + 1;
+            parts.add(ActionRow.of(Button.secondary(CustomId.of("board", "page", tier.id(), first),
+                    (inChannel == 1 ? "See all " + n : "See the other " + (n - inChannelRows))
+                            + " (page " + first + " of " + b.pages() + ") ▶").withEmoji(Emoji.fromUnicode("📄"))));
         }
         return List.of(Container.of(parts).withAccentColor(tier.colour()));
     }
@@ -357,7 +421,7 @@ public class BoardService {
         return s.length() <= max ? s : s.substring(0, Math.max(1, max - 1)) + "…";
     }
 
-    static String rowText(Board b, Row r, Instant now) {
+    public static String rowText(Board b, Row r, Instant now) {
         Tier tier = b.tier();
         BoardTarget t = r.target();
         String borrowedFrom = b.borrowed().get(t.id());
@@ -388,7 +452,9 @@ public class BoardService {
             what.add("🥇 **" + borrowedFrom + " contract · billed at " + tier.name() + "**");
         }
         List<String> when = new ArrayList<>();
-        if (r.early()) {
+        if (r.early() && notStarted(t, now)) {
+            when.add("⏰ contract starts <t:" + t.startsAt().getEpochSecond() + ":R>");
+        } else if (r.early()) {
             if ("Traveling".equals(t.lastState())) {
                 when.add("✈️ " + (t.statusDetails() == null ? "Flying" : t.statusDetails()) + ", lands <t:"
                         + BoardRules.hittableAt(t, now).getEpochSecond() + ":R>");
@@ -461,12 +527,17 @@ public class BoardService {
         return t.targetCount() <= 1 ? "Single-target contract" : t.targetCount() + "-player contract";
     }
 
+    /** Targets of contracts starting within 15 minutes that show on this tier's board (as running ones do). */
     private List<BoardTarget> startingSoon(Tier tier) {
         try {
-            return targets.startingWithin(COMING_OUT).stream().filter(t -> t.tierId() == tier.id()).toList();
+            return byTier(targets.startingWithin(COMING_OUT), tiers.findActive()).getOrDefault(tier.id(), List.of());
         } catch (Exception e) {
             return List.of();
         }
+    }
+
+    static boolean notStarted(BoardTarget t, Instant now) {
+        return t.startsAt() != null && t.startsAt().isAfter(now);
     }
 
     /** How far ahead the board's "coming out" line looks. */
@@ -582,29 +653,72 @@ public class BoardService {
 
     // ------------------------------------------------------------------ setup
 
+    private List<Long> pageIdsOf(int tierId) {
+        return pageIds.computeIfAbsent(tierId, tiers::boardPageIds);
+    }
+
     /**
-     * Makes sure the tier channel has a board message in the newer layout. Boards posted before
-     * the layout change are replaced, because Discord can't switch an old message over.
+     * Makes sure the tier channel has its board and page messages, in the newer layout, as one block:
+     * the board, then each page message straight after it. If anything is missing, out of date or out of
+     * order (say a ping slipped in between), the whole block is posted again at the bottom and the old
+     * one deleted, once. Returns the board message's id; the page ids are saved with the tier.
      */
     public long ensureBoard(TextChannel channel, Tier tier) {
         Board empty = new Board(tier, List.of(), List.of(), 0, Map.of(), settings.claimsOn(), Map.of(), 0);
+        List<Long> pages = tiers.boardPageIds(tier.id());
+        if (tier.boardMessageId() != null && blockInPlace(channel, tier.boardMessageId(), pages)) {
+            pageIds.put(tier.id(), pages);
+            return tier.boardMessageId();
+        }
+        // Rebuild: the old messages go, a fresh block goes at the bottom.
+        java.util.List<Long> old = new ArrayList<>(pages);
         if (tier.boardMessageId() != null) {
+            old.add(0, tier.boardMessageId());
+        }
+        for (long id : old) {
             try {
-                Message m = channel.retrieveMessageById(tier.boardMessageId()).complete();
-                if (m.isUsingComponentsV2()) {
-                    return m.getIdLong();
-                }
-                m.delete().complete();
+                channel.deleteMessageById(id).complete();
             } catch (ErrorResponseException e) {
                 if (e.getErrorResponse() != ErrorResponse.UNKNOWN_MESSAGE) {
                     throw e;
                 }
             }
         }
-        MessageEditData data = editData(empty);
-        long id = channel.sendMessage(new MessageCreateBuilder().useComponentsV2().setComponents(draw(empty)).build())
-                .complete().getIdLong();
+        MessageEditData data = editData(empty, CHANNEL_MESSAGES);
+        long id = channel.sendMessage(new MessageCreateBuilder().useComponentsV2()
+                .setComponents(draw(empty, CHANNEL_MESSAGES)).build()).complete().getIdLong();
         hashes.remember(id, data);
+        List<Long> fresh = new ArrayList<>();
+        for (int page = 2; page <= CHANNEL_MESSAGES; page++) {
+            MessageEditData pageData = pageEditData(empty, page);
+            long pageId = channel.sendMessage(new MessageCreateBuilder().useComponentsV2()
+                    .setComponents(drawChannelPage(empty, page)).build()).complete().getIdLong();
+            hashes.remember(pageId, pageData);
+            fresh.add(pageId);
+        }
+        tiers.setBoardPageIds(tier.id(), fresh);
+        pageIds.put(tier.id(), List.copyOf(fresh));
         return id;
+    }
+
+    /** The board exists in the newer layout and the right number of page messages follow it, in order. */
+    private boolean blockInPlace(TextChannel channel, long boardId, List<Long> pages) {
+        if (pages.size() != CHANNEL_MESSAGES - 1) {
+            return false;
+        }
+        try {
+            Message m = channel.retrieveMessageById(boardId).complete();
+            if (!m.isUsingComponentsV2()) {
+                return false;
+            }
+            List<Long> after = channel.getHistoryAfter(boardId, pages.size()).complete().getRetrievedHistory()
+                    .stream().map(Message::getIdLong).sorted().toList();
+            return after.equals(pages.stream().sorted().toList()) && after.equals(pages);
+        } catch (ErrorResponseException e) {
+            if (e.getErrorResponse() == ErrorResponse.UNKNOWN_MESSAGE) {
+                return false;
+            }
+            throw e;
+        }
     }
 }

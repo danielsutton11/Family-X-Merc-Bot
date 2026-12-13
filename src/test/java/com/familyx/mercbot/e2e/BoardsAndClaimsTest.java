@@ -384,4 +384,61 @@ class BoardsAndClaimsTest extends E2eTest {
         assertThat(claims.claim(VEXA_D, row).title()).as("Vexa is in Capacity X").isEqualTo("That's your own faction");
         assertThat(claims.claim(SHADE_D, row).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
     }
+
+    // ------------------------------------------------------------------ contracts about to start
+
+    private Contract startingIn(Duration in, long... targets) {
+        Contract c = gold(targets);
+        jdbc.sql("UPDATE contract SET starts_at = now() + make_interval(secs => ?) WHERE id = ?")
+                .params((double) in.toSeconds(), c.id()).update();
+        return reload(c);
+    }
+
+    @Test
+    void targetsHittableAtTheStartAreOnTheBoardAndClaimableBeforeIt() {
+        Contract c = startingIn(Duration.ofMinutes(10), TAMSIN, GRIMLY);
+        torn.status(GRIMLY, "Hospital", Instant.now().plus(Duration.ofMinutes(30)), null); // still in at the start
+        watch();
+
+        BoardService.Board b = board("Gold");
+        assertThat(rowsOn("Gold")).containsExactly(TAMSIN);
+        BoardService.Row r = b.all().get(0);
+        assertThat(r.early()).as("Claim, Attack greyed out").isTrue();
+        assertThat(BoardService.rowText(b, r, Instant.now())).contains("⏰ contract starts <t:" + c.startsAt().getEpochSecond());
+
+        ClaimService.Result claimed = claims.claim(VEXA_D, rowId(c, TAMSIN));
+        assertThat(claimed.kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+        assertThat(claimed.text()).contains("lock starts when the contract starts");
+        assertThat(one("SELECT lock_starts_at FROM claim WHERE outcome IS NULL", java.sql.Timestamp.class).toInstant())
+                .as("lock lined up with the start").isEqualTo(c.startsAt());
+
+        watch(); // the board's claim sweep keeps it
+        assertThat(count("SELECT count(*) FROM claim WHERE outcome IS NULL")).isEqualTo(1);
+
+        torn.status(TAMSIN, "Hospital", c.startsAt().plus(Duration.ofMinutes(20)), null); // now in past the start
+        watch();
+        assertThat(rowsOn("Gold")).isEmpty();
+        assertThat(count("SELECT count(*) FROM claim WHERE outcome IS NULL")).as("released").isZero();
+    }
+
+    @Test
+    void contractsStartingLaterThanFifteenMinutesOrWithClaimsOffAreNotShownEarly() {
+        Contract later = startingIn(Duration.ofMinutes(20), TAMSIN);
+        watch();
+        assertThat(rowsOn("Gold")).isEmpty();
+        assertThat(claims.claim(VEXA_D, rowId(later, TAMSIN)).title()).isEqualTo("That target isn't on the board any more");
+
+        startingIn(Duration.ofMinutes(5), GRIMLY);
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.CLAIMS_ON, false, null);
+        watch();
+        assertThat(rowsOn("Gold")).isEmpty();
+    }
+
+    @Test
+    void startingSoonRowsComeAfterRunningOnes() {
+        startingIn(Duration.ofMinutes(5), TAMSIN);
+        gold(GRIMLY);
+        watch();
+        assertThat(rowsOn("Gold")).containsExactly(GRIMLY, TAMSIN);
+    }
 }

@@ -37,11 +37,14 @@ public class ContractClock {
     private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices;
     private final com.familyx.mercbot.board.TargetRepository targets;
     private final ContractThreads threads;
+    private final com.familyx.mercbot.settings.BotSettings settings;
 
     public ContractClock(ContractRepository contracts, TierRepository tiers, ResultsFeed feed, PingService pings,
                          ControlPanelService panels, BoardService boards,
                          org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices,
-                         com.familyx.mercbot.board.TargetRepository targets, ContractThreads threads) {
+                         com.familyx.mercbot.board.TargetRepository targets, ContractThreads threads,
+                         com.familyx.mercbot.settings.BotSettings settings) {
+        this.settings = settings;
         this.targets = targets;
         this.threads = threads;
         this.invoices = invoices;
@@ -113,7 +116,7 @@ public class ContractClock {
     }
 
     /** How long before a contract starts its mercs are pinged. */
-    static final java.time.Duration START_WARNING = java.time.Duration.ofMinutes(15);
+    static final java.time.Duration START_WARNING = com.familyx.mercbot.board.BoardRules.PRE_START; // same 15 min
 
     private void warnStart(Contract c) {
         Tier tier = tiers.find(c.tierId()).orElse(null);
@@ -124,7 +127,9 @@ public class ContractClock {
         long epoch = c.startsAt().getEpochSecond();
         pings.startsSoon(tier, c.ref(), feed.targetName(c, n), "Starts <t:" + epoch + ":R> · " + SHOW.format(c.startsAt())
                 + " TCT · " + n + (n == 1 ? " target" : " targets") + " · " + c.attack().label
-                + (c.mercMe() ? "" : " · " + c.conditions().statusLabel()),
+                + (c.mercMe() ? "" : " · " + c.conditions().statusLabel())
+                + (settings.claimsOn() && !c.mercMe()
+                ? "\n🔒 Targets who'll be hittable at the start are on the board now, ready to claim." : ""),
                 java.time.Duration.between(java.time.Instant.now(), c.startsAt()).toSeconds());
     }
 

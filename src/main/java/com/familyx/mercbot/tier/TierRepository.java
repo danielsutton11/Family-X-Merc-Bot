@@ -112,7 +112,7 @@ public class TierRepository {
 
     /** Retires a tier: it leaves every list, and its Discord ids are cleared. History keeps it. */
     public void retire(int tierId) {
-        jdbc.sql("UPDATE tier SET active = FALSE, role_id = NULL, channel_id = NULL, board_message_id = NULL "
+        jdbc.sql("UPDATE tier SET active = FALSE, role_id = NULL, channel_id = NULL, board_message_id = NULL, board_page_ids = NULL "
                 + "WHERE id = ?").param(tierId).update();
     }
 
@@ -161,6 +161,21 @@ public class TierRepository {
                         rs.getObject("effective_from", java.time.OffsetDateTime.class).toInstant(),
                         nullableLong(rs, "created_by")))
                 .list();
+    }
+
+    /** The extra board messages under a tier's board, top to bottom (empty if not set up yet). */
+    public java.util.List<Long> boardPageIds(int tierId) {
+        Long[] ids = jdbc.sql("SELECT board_page_ids FROM tier WHERE id = ?").param(tierId)
+                .query((rs, n) -> {
+                    java.sql.Array a = rs.getArray(1);
+                    return a == null ? null : (Long[]) a.getArray();
+                }).optional().orElse(null);
+        return ids == null ? java.util.List.of() : java.util.List.of(ids);
+    }
+
+    public void setBoardPageIds(int tierId, java.util.List<Long> ids) {
+        jdbc.sql("UPDATE tier SET board_page_ids = ? WHERE id = ?")
+                .params(ids == null ? null : ids.toArray(new Long[0]), tierId).update();
     }
 
     public void setDiscordIds(int tierId, Long roleId, Long channelId, Long boardMessageId) {
