@@ -824,4 +824,69 @@ class MoneyFlowTest extends E2eTest {
                 .containsExactly(invA, invB);
         assertThat(invoiceRepo.openNearest(2_500_000, 1)).hasSize(1);
     }
+
+    // ------------------------------------------------------------------ hits on the merc's own faction
+
+    /** Makes the contract one on a whole faction (as a My faction request on Capacity X would be). */
+    private Contract onFaction(Contract c, long faction, String name) {
+        jdbc.sql("UPDATE contract SET target_kind = 'FACTION', target_faction_id = ?, target_faction_name = ? WHERE id = ?")
+                .params(faction, name, c.id()).update();
+        return reload(c);
+    }
+
+    @Test
+    void aMercHittingTheFactionTheContractIsOnIsNotBilled() {
+        Contract c = onFaction(gold(1, TAMSIN), CAPX, "Capacity X");
+        hosp(VEXA, CAPX, TAMSIN, T20); // Vexa is in Capacity X
+        pollAttacks();
+
+        assertThat(rows("SELECT accepted, reject_reason FROM hit").get(0))
+                .containsEntry("accepted", false).containsEntry("reject_reason", "own faction member");
+        assertThat(count("SELECT count(*) FROM hit_share")).isZero();
+        assertThat(one("SELECT hits_done FROM contract_target WHERE id = ?", Integer.class, rowId(c, TAMSIN))).isZero();
+        assertThat(dms.to(VEXA_D, "Capacity X")).as("told why").hasSize(1);
+    }
+
+    @Test
+    void onAContractOnPlayersTheSameFactionIsBilledAsUsual() {
+        gold(1, TAMSIN);
+        torn.player(TAMSIN, "Tamsin", CAPX, null); // the target is (now) in Vexa's faction
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        assertThat(one("SELECT accepted FROM hit", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void aMercInTheTargetFactionWhoJoinsIsLeftOutOfTheSplit() {
+        onFaction(gold(1, TAMSIN), MEDX, "Med X");
+        torn.attack(CAPX, VEXA, TAMSIN, "Hospitalized", T20, T20.plusSeconds(40), true, "fightA");
+        torn.attack(MEDX, SHADE, TAMSIN, "Assist", T20.plusSeconds(5), T20.plusSeconds(40), true, "fightB"); // Shade: Med X
+        pollAttacks();
+
+        assertThat(one("SELECT accepted FROM hit", Boolean.class)).isTrue();
+        assertThat(rows("SELECT merc_id, amount FROM hit_share")).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("merc_id", VEXA).containsEntry("amount", 2_871_000L)); // all of it, after the cut
+        moneyAddsUp();
+    }
+
+    @Test
+    void ownFactionHitsAreListedOnTheNextInvoiceOnce() {
+        Contract c = onFaction(gold(1, TAMSIN, GRIMLY), CAPX, "Capacity X");
+        hosp(VEXA, CAPX, TAMSIN, T20);                 // own faction: not billed
+        hosp(SHADE, MEDX, GRIMLY, T20.plusSeconds(60)); // billed
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long id = ((Number) inv.get("id")).longValue();
+
+        assertThat(((Number) inv.get("total")).longValue()).as("only Shade's hit is billed").isEqualTo(2_900_000L);
+        assertThat(invoiceRepo.ownFactionLines(id)).singleElement().satisfies(l -> {
+            assertThat(l.targetId()).isEqualTo(TAMSIN);
+            assertThat(l.merc()).isEqualTo("Vexa");
+            assertThat(l.billed()).isZero();
+        });
+        assertThat(invoiceRepo.lines(id)).extracting(l -> l.targetId()).containsExactly(GRIMLY);
+        assertThat(dms.fileNames).as("sent with both files").containsExactly(
+                List.of(c.ref() + "-invoice.csv", c.ref() + "-own-faction-hits.csv"));
+        assertThat(dms.to(REQ_D).stream().filter(RecordingDms.Sent::withFile).toList()).hasSize(1);
+    }
 }

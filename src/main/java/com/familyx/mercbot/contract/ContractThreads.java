@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 /**
  * Each contract's private thread in #merc-contract-threads: the requester and Merc Managers talk
@@ -131,7 +132,7 @@ public class ContractThreads {
      */
     public void send(long contractId, MessageEmbed embed, net.dv8tion.jda.api.utils.FileUpload file,
                      java.util.function.Consumer<Boolean> done, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
-        send(contractId, false, null, embed, file, done, rows);
+        send(contractId, false, null, embed, file == null ? List.of() : List.of(file), done, rows);
     }
 
     /**
@@ -141,11 +142,17 @@ public class ContractThreads {
      */
     public void sendTagged(long contractId, String line, MessageEmbed embed, net.dv8tion.jda.api.utils.FileUpload file,
                            java.util.function.Consumer<Boolean> done, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
-        send(contractId, true, line, embed, file, done, rows);
+        send(contractId, true, line, embed, file == null ? List.of() : List.of(file), done, rows);
+    }
+
+    /** As above, with several files (an invoice and its own-faction hits). */
+    public void sendTaggedFiles(long contractId, String line, MessageEmbed embed, List<net.dv8tion.jda.api.utils.FileUpload> files,
+                           java.util.function.Consumer<Boolean> done, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
+        send(contractId, true, line, embed, files, done, rows);
     }
 
     private void send(long contractId, boolean tag, String line, MessageEmbed embed,
-                      net.dv8tion.jda.api.utils.FileUpload file, java.util.function.Consumer<Boolean> done,
+                      List<net.dv8tion.jda.api.utils.FileUpload> files, java.util.function.Consumer<Boolean> done,
                       net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
         Contract c = contracts.find(contractId).orElse(null);
         if (c != null && c.mercMe()) {
@@ -165,8 +172,8 @@ public class ContractThreads {
                 }
                 return;
             }
-            if (file != null) {
-                dms.send(requester, embed, file, done == null ? ok -> { } : done, rows);
+            if (!files.isEmpty()) {
+                dms.send(requester, embed, files, done == null ? ok -> { } : done, rows);
             } else {
                 dms.send(requester, (com.familyx.mercbot.discord.Dms.Clean) null, embed, done == null ? ok -> { } : done, rows);
             }
@@ -183,8 +190,8 @@ public class ContractThreads {
                         net.dv8tion.jda.api.entities.Message.MentionType.USER));
             }
         }
-        if (file != null) {
-            msg.setFiles(file);
+        if (!files.isEmpty()) {
+            msg.setFiles(files);
         }
         thread.sendMessage(msg.build()).queue(m -> {
             panels.moveToBottomSoon(contractId);

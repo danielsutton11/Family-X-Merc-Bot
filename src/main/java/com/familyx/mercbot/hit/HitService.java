@@ -202,6 +202,10 @@ public class HitService {
 
     /** Why this attack doesn't count towards this row, or null if it does (scope doc 7.2, 7.3). */
     String check(BoardTarget r, Contract c, TornAttack f) {
+        // The attacker's faction as the attack log had it when they attacked.
+        if (HitRules.ownFaction(c.factionTarget(), c.targetFactionId(), f.attackerFactionId())) {
+            return HitRules.OWN_FACTION;
+        }
         boolean wantHosp = c.attack() == Attack.HOSPITALIZE;
         if (wantHosp ? !"Hospitalized".equalsIgnoreCase(f.result()) : !"Mugged".equalsIgnoreCase(f.result())) {
             return "wrong result for the attack type";
@@ -266,6 +270,9 @@ public class HitService {
                     others++;
                 }
                 continue;
+            }
+            if (HitRules.ownFaction(c.factionTarget(), c.targetFactionId(), a.attackerFactionId())) {
+                continue; // a merc in the target faction joined: left out, the others share their part
             }
             if (mercs.findByTorn(a.attackerId()).filter(Merc::active).isPresent()) {
                 mercJoiners.add(a.attackerId());
@@ -445,6 +452,9 @@ public class HitService {
             case "outside the contract window" -> "The attack started **outside the contract's time window**.";
             case "contract paused or ended" -> "The contract was **paused or had ended** when you attacked.";
             case "no hits left on that target" -> "That target had **no hits left** on this contract.";
+            case HitRules.OWN_FACTION -> "You were in **" + c.targetFactionName() + "** when you attacked, and this "
+                    + "contract is on " + c.targetFactionName() + ", so the hit isn't billed or paid. Hits on your own "
+                    + "faction don't count; they're listed on the requester's invoice so it can be settled inside the faction.";
             default -> capitalise(reason) + ".";
         };
     }

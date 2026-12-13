@@ -15,6 +15,7 @@ import com.familyx.mercbot.torn.TornClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 
+import com.familyx.mercbot.hit.HitRules;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -113,6 +114,11 @@ public class ClaimService {
                 return Result.refused("That's not your tier", "You can only claim targets on boards for tiers you hold.");
             }
             tier = lower.get();
+        }
+        if (t.factionTarget() && HitRules.ownFaction(true, targets.targetFaction(t.contractId()).orElse(null),
+                m.factionId())) {
+            return Result.refused("That's your own faction", "You're in " + t.targetFactionName() + ", so hits on this "
+                    + "contract aren't billed or paid for you.");
         }
         Blocks b = claims.blocks(m.tornId());
         if (b.suspendedUntil() != null && b.suspendedUntil().isAfter(now)) {

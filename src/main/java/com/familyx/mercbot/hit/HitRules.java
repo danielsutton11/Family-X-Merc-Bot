@@ -154,4 +154,16 @@ public final class HitRules {
     private static BigDecimal hundred() {
         return BigDecimal.valueOf(100);
     }
+
+    /** Why a hit by a merc in the contract's target faction isn't billed. */
+    public static final String OWN_FACTION = "own faction member";
+
+    /**
+     * A merc in the faction a contract targets isn't billed or paid for hitting it: they settle that
+     * inside their faction. Only for contracts on a whole faction; contracts on players (Hit Me included)
+     * are never affected.
+     */
+    public static boolean ownFaction(boolean factionTarget, Long targetFactionId, Long mercFactionId) {
+        return factionTarget && targetFactionId != null && targetFactionId.equals(mercFactionId);
+    }
 }

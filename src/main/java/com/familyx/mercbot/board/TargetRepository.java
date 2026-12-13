@@ -296,4 +296,10 @@ public class TargetRepository {
                 rs.getBoolean("has_override"), rs.getBoolean("in_ranked_war"), instant(rs, "last_checked_at"),
                 rs.getBoolean("hospital_abroad"));
     }
+
+    /** The faction a contract targets, when it targets a whole faction (not players). */
+    public java.util.Optional<Long> targetFaction(long contractId) {
+        return jdbc.sql("SELECT target_faction_id FROM contract WHERE id = ? AND target_kind = 'FACTION'")
+                .param(contractId).query(Long.class).optional();
+    }
 }

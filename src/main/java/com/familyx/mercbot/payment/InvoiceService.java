@@ -211,7 +211,7 @@ public class InvoiceService {
         panels.refresh(c.id());
     }
 
-    private MessageEmbed invoiceEmbed(Contract c, Invoice inv, List<Line> lines) {
+    private MessageEmbed invoiceEmbed(Contract c, Invoice inv, List<Line> lines, List<Line> own) {
         Map<String, Long> byTier = new java.util.LinkedHashMap<>();
         lines.forEach(l -> byTier.merge(l.tier() == null ? "?" : l.tier(), 1L, Long::sum));
         String tiers = byTier.entrySet().stream().map(e -> e.getValue() + " " + e.getKey())
@@ -240,6 +240,11 @@ public class InvoiceService {
                         + Panels.GAP, true)
                 .addField("💸  How to pay", how + "\n-# Exact amounts are matched automatically.", false)
                 .addField("", preview.toString(), false);
+        if (!own.isEmpty()) {
+            eb.addField("🤝  Own-faction hits · not billed", own.size() + (own.size() == 1 ? " hit" : " hits")
+                    + " by mercs in " + c.targetFactionName() + " on their own faction. They're listed in the "
+                    + "own-faction file below if you want to settle them inside your faction.", false);
+        }
         return eb.build();
     }
 
@@ -270,6 +275,20 @@ public class InvoiceService {
         return sb.toString();
     }
 
+    /** Own-faction hits on the invoice, for settling inside the faction. */
+    static String ownFactionCsv(List<Line> lines) {
+        StringBuilder sb = new StringBuilder("Time (TCT),Target,Target ID,Hospital time,Merc,Attack log\n");
+        for (Line l : lines) {
+            sb.append(cell(CSV_TIME.format(l.started()))).append(',')
+                    .append(cell(l.target())).append(',')
+                    .append(l.targetId()).append(',')
+                    .append(cell(l.hospSeconds() == null ? "" : hosp(l.hospSeconds()))).append(',')
+                    .append(cell(l.merc())).append(',')
+                    .append(cell(l.attackCode() == null ? "" : ATTACK_LOG + l.attackCode())).append('\n');
+        }
+        return sb.toString();
+    }
+
     private static String cell(String v) {
         if (v == null) {
             return "";
@@ -290,15 +309,21 @@ public class InvoiceService {
             return;
         }
         List<Line> lines = invoices.lines(inv.id());
-        MessageEmbed embed = invoiceEmbed(c, inv, lines);
-        FileUpload file = FileUpload.fromData(csv(lines).getBytes(StandardCharsets.UTF_8),
-                c.ref() + ("INTERIM".equals(inv.kind()) ? "-interim-" + inv.id() : "") + "-invoice.csv");
+        List<Line> own = invoices.ownFactionLines(inv.id());
+        MessageEmbed embed = invoiceEmbed(c, inv, lines, own);
+        String name = c.ref() + ("INTERIM".equals(inv.kind()) ? "-interim-" + inv.id() : "");
+        List<FileUpload> files = new java.util.ArrayList<>(List.of(
+                FileUpload.fromData(csv(lines).getBytes(StandardCharsets.UTF_8), name + "-invoice.csv")));
+        if (!own.isEmpty()) {
+            files.add(FileUpload.fromData(ownFactionCsv(own).getBytes(StandardCharsets.UTF_8),
+                    name + "-own-faction-hits.csv"));
+        }
         List<Button> buttons = new java.util.ArrayList<>();
         if (inv.payeeTornId() != null) {
             buttons.add(Button.link(TRADE + inv.payeeTornId(), "Start trade with " + inv.payeeName() + " ↗")
                     .withEmoji(Emoji.fromUnicode("💸")));
         }
-        threads.getObject().sendTagged(c.id(), line, embed, file, done,
+        threads.getObject().sendTaggedFiles(c.id(), line, embed, files, done,
                 buttons.isEmpty() ? new ActionRow[0] : new ActionRow[] {ActionRow.of(buttons)});
     }
 

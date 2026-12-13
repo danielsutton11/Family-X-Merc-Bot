@@ -76,6 +76,12 @@ public class InvoiceRepository {
                 .params(contractId, kind, ts(periodStart), ts(periodEnd), total, discount, payeeId, payeeName, ts(dueAt))
                 .query(Long.class).single();
         jdbc.sql("UPDATE hit SET invoice_id = ? WHERE id = ANY(?)").params(id, hitIds.toArray(new Long[0])).update();
+        // Own-faction hits since the last invoice go on this one's list (never billed).
+        jdbc.sql("""
+                        UPDATE hit h SET listed_invoice_id = ? FROM contract_target ct
+                        WHERE ct.id = h.contract_target_id AND ct.contract_id = ? AND NOT h.accepted
+                          AND h.reject_reason = ? AND h.listed_invoice_id IS NULL""")
+                .params(id, contractId, com.familyx.mercbot.hit.HitRules.OWN_FACTION).update();
         return id;
     }
 
@@ -236,7 +242,20 @@ public class InvoiceRepository {
                 .list();
     }
 
-    /** Running contracts with no end that have hits not yet invoiced (for interim invoices). */
+    /** Hits by mercs in the target faction listed on this invoice: not billed, for settling inside the faction. */
+    public List<Line> ownFactionLines(long invoiceId) {
+        return jdbc.sql("""
+                        SELECT h.started, coalesce(ct.target_name, ct.target_torn_id::text) AS target, ct.target_torn_id,
+                               h.hosp_seconds, coalesce(m.name, h.attacker_id::text) AS merc, h.attack_code
+                        FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
+                        LEFT JOIN merc m ON m.torn_id = h.attacker_id
+                        WHERE h.listed_invoice_id = ? ORDER BY h.started""")
+                .param(invoiceId)
+                .query((rs, n) -> new Line(instant(rs, "started"), rs.getString("target"), rs.getLong("target_torn_id"),
+                        null, null, integer(rs, "hosp_seconds"), rs.getString("merc"), 0, rs.getString("attack_code")))
+                .list();
+    }
+
     /** Running contracts with no end that have accepted, uninvoiced hits started before {@code before}. */
     public List<Long> openEndedWithUninvoiced(Instant before) {
         return jdbc.sql("""

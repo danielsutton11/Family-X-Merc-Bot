@@ -116,6 +116,20 @@ public class Dms {
     }
 
     /** The embed, then its file straight after (both kept); {@code done} as above. */
+    /** As below, with several files after the message. */
+    public void send(long discordId, MessageEmbed embed, List<net.dv8tion.jda.api.utils.FileUpload> files,
+                     java.util.function.Consumer<Boolean> done, ActionRow... rows) {
+        jda.retrieveUserById(discordId)
+                .flatMap(user -> user.openPrivateChannel())
+                .flatMap(dm -> dm.sendMessage(new MessageCreateBuilder().setEmbeds(embed)
+                                .setComponents(List.of(rows)).build())
+                        .flatMap(sent -> dm.sendFiles(files)))
+                .queue(m -> later(done, true), e -> {
+                    log.info("Couldn't DM {}: {}", discordId, e.getMessage());
+                    later(done, false);
+                });
+    }
+
     public void send(long discordId, MessageEmbed embed, net.dv8tion.jda.api.utils.FileUpload file,
                      java.util.function.Consumer<Boolean> done, ActionRow... rows) {
         jda.retrieveUserById(discordId)

@@ -374,4 +374,14 @@ class BoardsAndClaimsTest extends E2eTest {
         assertThat(board("Gold").all()).as("not on the board yet").isEmpty();
         assertThat(board("Gold").comingOut()).isEqualTo(1);
     }
+
+    @Test
+    void aMercCantClaimOnAContractOnTheirOwnFaction() {
+        Contract c = comingUp(TAMSIN);
+        jdbc.sql("UPDATE contract SET target_kind = 'FACTION', target_faction_id = ?, target_faction_name = 'Capacity X' "
+                + "WHERE id = ?").params(CAPX, c.id()).update();
+        long row = rowId(c, TAMSIN);
+        assertThat(claims.claim(VEXA_D, row).title()).as("Vexa is in Capacity X").isEqualTo("That's your own faction");
+        assertThat(claims.claim(SHADE_D, row).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+    }
 }

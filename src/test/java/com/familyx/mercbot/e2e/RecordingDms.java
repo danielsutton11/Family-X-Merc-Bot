@@ -44,6 +44,7 @@ public class RecordingDms extends Dms {
     }
 
     public void reset() {
+        fileNames.clear();
         sent.clear();
         closed.clear();
     }
@@ -107,6 +108,19 @@ public class RecordingDms extends Dms {
     @Override
     public void send(long discordId, MessageEmbed embed, FileUpload file, Consumer<Boolean> done, ActionRow... rows) {
         done.accept(record(discordId, null, embed, null, true, rows.length));
+    }
+
+    /** File names of every DM sent with files, in order (an invoice and its own-faction list). */
+    public final List<List<String>> fileNames = Collections.synchronizedList(new ArrayList<>());
+
+    @Override
+    public void send(long discordId, MessageEmbed embed, List<FileUpload> files, Consumer<Boolean> done,
+                     ActionRow... rows) {
+        boolean ok = record(discordId, null, embed, null, true, rows.length);
+        if (ok) {
+            fileNames.add(files.stream().map(FileUpload::getName).toList());
+        }
+        done.accept(ok);
     }
 
     @Override
