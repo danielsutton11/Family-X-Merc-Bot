@@ -33,6 +33,8 @@ mercbot:
   bsp-version: ${BSP_VERSION:9.4.7}
   # Torn allows 100 calls per minute per key; stay under it.
   calls-per-key-per-minute: ${CALLS_PER_KEY_PER_MINUTE:90}
+  # Set to false on the live bot so Settings → Hard reset can't wipe real data.
+  hard-reset-enabled: ${HARD_RESET_ENABLED:true}
 
 logging:
   level:

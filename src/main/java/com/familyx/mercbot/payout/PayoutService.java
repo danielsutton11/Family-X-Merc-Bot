@@ -43,8 +43,12 @@ import java.util.Optional;
 public class PayoutService {
 
     private static final Logger log = LoggerFactory.getLogger(PayoutService.class);
-    /** Credits in faction news are only matched from shortly before the string was generated. */
-    private static final long NEWS_SLACK_SECONDS = 120;
+    /**
+     * Credits in faction news are only matched from shortly before the string was generated, to allow
+     * for Torn's clock and ours differing a little. Kept short so an unrelated credit made just before
+     * generating isn't taken as one of the string's lines.
+     */
+    private static final long NEWS_SLACK_SECONDS = 30;
 
     private final PayoutRepository repo;
     private final PayoutEmbeds embeds;
@@ -78,14 +82,21 @@ public class PayoutService {
 
     // ------------------------------------------------------------------ payout strings
 
-    /** The faction's open payout string, or a new one from everything ready. Empty when nothing is owed. */
-    @Transactional
+    /**
+     * The faction's open payout string, or a new one from everything ready. Empty when nothing is owed.
+     * If another leader generates one at the same moment, theirs is returned (one open string per faction).
+     */
     public Optional<Payout> generate(long faction, long by) {
         Optional<Payout> open = repo.openPayout(faction);
         if (open.isPresent()) {
             return open;
         }
-        Optional<Payout> made = repo.createPayout(faction, pool(), by);
+        Optional<Payout> made;
+        try {
+            made = repo.createPayout(faction, pool(), by); // its own transaction
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            return repo.openPayout(faction); // someone else's string won the race: show that one
+        }
         made.ifPresent(p -> audit.log(by, "PAYOUT_GENERATED", "payout:" + p.id(), null, Map.of("total", p.total()),
                 "Generated payout #" + p.id() + " for **" + embeds.name(faction) + "**: " + Money.full(p.total())));
         refresh(faction);

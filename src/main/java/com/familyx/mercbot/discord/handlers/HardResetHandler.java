@@ -42,9 +42,22 @@ public class HardResetHandler implements InteractionHandler {
     private static final Set<Group> DEFAULT = EnumSet.of(Group.CONTRACTS, Group.REQUESTERS, Group.DMS);
 
     private final HardResetService service;
+    private final com.familyx.mercbot.config.BotProperties props;
 
-    public HardResetHandler(HardResetService service) {
+    public HardResetHandler(HardResetService service, com.familyx.mercbot.config.BotProperties props) {
         this.service = service;
+        this.props = props;
+    }
+
+    /** Refuses when hard reset is switched off for this deployment. */
+    private boolean switchedOff(net.dv8tion.jda.api.interactions.callbacks.IReplyCallback event) {
+        if (props.hardResetAllowed()) {
+            return false;
+        }
+        event.reply("🔒 Hard reset is switched off on this bot (HARD_RESET_ENABLED=false in Railway).")
+                .setEphemeral(true).queue(h -> com.familyx.mercbot.discord.AutoDismiss.after(h,
+                        com.familyx.mercbot.discord.AutoDismiss.SHORT));
+        return true;
     }
 
     @Override
@@ -59,6 +72,9 @@ public class HardResetHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        if (switchedOff(event)) {
+            return;
+        }
         switch (id.sub()) {
             case "view" -> slow(event, () -> preview(DEFAULT, null));
             case "go" -> {
@@ -80,6 +96,9 @@ public class HardResetHandler implements InteractionHandler {
 
     @Override
     public void stringSelect(StringSelectInteractionEvent event, CustomId id) {
+        if (switchedOff(event)) {
+            return;
+        }
         Set<Group> picked = event.getValues().stream().map(Group::valueOf)
                 .collect(Collectors.toCollection(() -> EnumSet.noneOf(Group.class)));
         slow(event, () -> preview(picked, null));
@@ -87,6 +106,9 @@ public class HardResetHandler implements InteractionHandler {
 
     @Override
     public void modal(ModalInteractionEvent event, CustomId id) {
+        if (switchedOff(event)) {
+            return;
+        }
         InteractionHook hook = Screen.deferInPlace(event);
         Set<Group> groups = HardResetService.normalise(decode(id.arg(0)));
         boolean money = service.preview(groups).money();

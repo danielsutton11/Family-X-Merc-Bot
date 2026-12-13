@@ -1,17 +1,29 @@
 package com.familyx.mercbot.e2e;
 
+import com.familyx.mercbot.payment.InvoiceService.PayOutcome;
+import com.familyx.mercbot.payment.InvoiceService.PayResult;
 import com.familyx.mercbot.payout.PayoutRepository;
 import com.familyx.mercbot.request.ContractRepository.Contract;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import com.familyx.mercbot.hit.HitRepository;
+import com.familyx.mercbot.hit.TornAttack;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Phase 2: money end to end, from request to credited share. Gold is $2.9m a hit, Silver $2.4m,
@@ -24,6 +36,9 @@ class MoneyFlowTest extends E2eTest {
     static final long SHADE = 2100002, SHADE_D = 7100002; // Med X merc
     static final long TAMSIN = 2200001, GRIMLY = 2200002;
     static final Instant T20 = Instant.now().minus(Duration.ofMinutes(20));
+
+    @Autowired HitRepository hitRepo;
+    @Autowired com.familyx.mercbot.payment.InvoiceRepository invoiceRepo;
 
     @BeforeEach
     void world() {
@@ -190,6 +205,18 @@ class MoneyFlowTest extends E2eTest {
 
         assertThat(one("SELECT healthy FROM api_key WHERE faction_id = ? AND kind = 'LEADER'", Boolean.class, MEDX))
                 .as("the failing key is marked unhealthy").isFalse();
+
+        // Leaders hear about it once the hold has lasted a while, and aren't told again every pass.
+        org.mockito.Mockito.verify(keyAlerts, org.mockito.Mockito.never()).finalsHeld(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+        @SuppressWarnings("unchecked")
+        Map<Long, Instant> blocked = (Map<Long, Instant>) org.springframework.test.util.ReflectionTestUtils
+                .getField(attackPoller, "blockedSince");
+        blocked.put(MEDX, Instant.now().minus(Duration.ofHours(1)));
+        pollAttacks();
+        pollAttacks();
+        org.mockito.Mockito.verify(keyAlerts, org.mockito.Mockito.times(1)).finalsHeld(
+                org.mockito.ArgumentMatchers.argThat(f -> f.tornFactionId() == MEDX), org.mockito.ArgumentMatchers.any());
 
         torn.failingFactions.clear(); // Med X adds a working key
         addKey(3_100_000 + MEDX, 8_100_000 + MEDX, MEDX, "LEADER");
@@ -539,5 +566,262 @@ class MoneyFlowTest extends E2eTest {
                 + "WHERE id = ?").param(one.id()).update();
         assertThat(controlPanels.mercCard(reload(one)).getUrl())
                 .isEqualTo("https://www.torn.com/factions.php?step=profile&ID=44092");
+    }
+
+    // ------------------------------------------------------------------ the same money never counts twice
+
+    /** Runs the same call on two threads released together, like a double-click or two leaders at once. */
+    private List<PayResult> twice(Callable<PayResult> call) throws Exception {
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<PayResult> gated = () -> {
+                go.await();
+                return call.call();
+            };
+            Future<PayResult> a = pool.submit(gated);
+            Future<PayResult> b = pool.submit(gated);
+            go.countDown();
+            return List.of(a.get(), b.get());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void confirmingTheSameDepositTwiceAtOnceCountsItOnce() throws Exception {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        long id = ((Number) endAndInvoice(c).get("id")).longValue();
+
+        // A part payment: the case where counting it twice would wrongly mark the invoice paid.
+        String newsId = torn.deposit(CAPX, REQ, POOL_ACCOUNT, 1_500_000);
+        news.tick();
+        List<PayResult> results = twice(() -> invoices.confirmDeposit(newsId, id, 1_500_000, LEADER_DISCORD));
+
+        assertThat(results).extracting(PayResult::outcome)
+                .containsExactlyInAnyOrder(PayOutcome.RECORDED, PayOutcome.DEPOSIT_ALREADY_HANDLED);
+        assertThat(rows("SELECT status, amount_paid FROM invoice WHERE id = ?", id).get(0))
+                .containsEntry("status", "PARTIAL").containsEntry("amount_paid", 1_500_000L);
+        assertThat(one("SELECT state FROM hit_share", String.class)).as("shares stay pending").isEqualTo("PENDING");
+        assertThat(one("SELECT outcome FROM faction_news_seen WHERE news_id = ?", String.class, newsId))
+                .isEqualTo("CONFIRMED");
+        assertThat(dms.to(REQ_D, "Part payment received")).hasSize(1);
+    }
+
+    @Test
+    void aNewsEntryIsNeverCountedTwiceEvenThroughPay() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        long id = ((Number) endAndInvoice(c).get("id")).longValue();
+        String n1 = torn.deposit(CAPX, REQ, POOL_ACCOUNT, 1_000_000);
+        news.tick();
+
+        assertThat(invoices.pay(id, 1_000_000, n1, LEADER_DISCORD).recorded()).isTrue();
+        assertThat(invoices.pay(id, 1_000_000, n1, LEADER_DISCORD).outcome()).isEqualTo(PayOutcome.INVOICE_ALREADY_PAID);
+        assertThat(one("SELECT amount_paid FROM invoice WHERE id = ?", Long.class, id)).isEqualTo(1_000_000L);
+    }
+
+    @Test
+    void markingPaidByHandAfterItWasPaidChangesNothing() throws Exception {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long id = ((Number) inv.get("id")).longValue();
+        long total = ((Number) inv.get("total")).longValue();
+
+        // Two leaders submit "mark paid" for the full amount at the same moment.
+        List<PayResult> results = twice(() -> invoices.payByHand(id, total, LEADER_DISCORD));
+        assertThat(results).extracting(PayResult::outcome)
+                .containsExactlyInAnyOrder(PayOutcome.RECORDED, PayOutcome.INVOICE_ALREADY_PAID);
+        assertThat(rows("SELECT status, amount_paid FROM invoice WHERE id = ?", id).get(0))
+                .containsEntry("status", "PAID").containsEntry("amount_paid", total);
+        assertThat(dms.to(REQ_D, "Paid in full")).as("requester told once").hasSize(1);
+        moneyAddsUp();
+    }
+
+    @Test
+    void aDepositConfirmedAgainstAPaidInvoiceStaysFreeForAnother() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long id = ((Number) inv.get("id")).longValue();
+        long total = ((Number) inv.get("total")).longValue();
+        String newsId = torn.deposit(CAPX, REQ, POOL_ACCOUNT, total);
+        news.tick();
+        invoices.payByHand(id, total, LEADER_DISCORD); // someone marked it paid first
+
+        assertThat(invoices.confirmDeposit(newsId, id, total, LEADER_DISCORD).outcome())
+                .isEqualTo(PayOutcome.INVOICE_ALREADY_PAID);
+        assertThat(one("SELECT amount_paid FROM invoice WHERE id = ?", Long.class, id)).isEqualTo(total);
+        assertThat(one("SELECT outcome FROM faction_news_seen WHERE news_id = ?", String.class, newsId))
+                .as("rolled back, so it can still be put against another invoice").isNull();
+    }
+
+    @Test
+    void aHitIsNeverStoredWithoutItsShares() {
+        Contract c = gold(1, TAMSIN);
+        long row = rowId(c, TAMSIN);
+        TornAttack a = new TornAttack(99_000_001L, "code", T20, T20.plusSeconds(60), VEXA, "Vexa", CAPX, TAMSIN,
+                "Tamsin", "Hospitalized", false, null);
+        // The second share breaks a database rule, so the whole hit must be undone.
+        List<HitRepository.NewShare> shares = List.of(
+                new HitRepository.NewShare(VEXA, CAPX, "STARTER", a.id(), BigDecimal.valueOf(100), 2_871_000),
+                new HitRepository.NewShare(SHADE, MEDX, "NOT_A_ROLE", null, BigDecimal.ZERO, 0));
+
+        assertThatThrownBy(() -> hitRepo.recordAccepted(row, a, tierId("Gold"), 2_900_000, null, null, 0, shares,
+                false, false)).isInstanceOf(Exception.class);
+        assertThat(count("SELECT count(*) FROM hit")).isZero();
+        assertThat(count("SELECT count(*) FROM hit_share")).isZero();
+        assertThat(one("SELECT hits_done FROM contract_target WHERE id = ?", Integer.class, row)).isZero();
+    }
+
+    @Test
+    void aHitOnACancelledContractIsNotStoredAndAHitBlocksCancelling() {
+        Contract c = gold(1, TAMSIN);
+        long row = rowId(c, TAMSIN);
+        TornAttack a = new TornAttack(99_000_002L, "code", T20, T20.plusSeconds(60), VEXA, "Vexa", CAPX, TAMSIN,
+                "Tamsin", "Hospitalized", false, null);
+        List<HitRepository.NewShare> shares = List.of(
+                new HitRepository.NewShare(VEXA, CAPX, "STARTER", a.id(), BigDecimal.valueOf(100), 2_871_000));
+
+        assertThat(hitRepo.recordAccepted(row, a, tierId("Gold"), 2_900_000, null, null, 0, shares, false, false))
+                .isPresent();
+        assertThat(contracts.cancelIfNoAcceptedHits(c.id(), List.of("ACTIVE", "PAUSED"))).as("hit already in").isFalse();
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
+
+        Contract other = gold(1, GRIMLY);
+        assertThat(contracts.cancelIfNoAcceptedHits(other.id(), List.of("ACTIVE", "PAUSED"))).isTrue();
+        TornAttack late = new TornAttack(99_000_003L, "code", T20, T20.plusSeconds(60), VEXA, "Vexa", CAPX, GRIMLY,
+                "Gr1mly", "Hospitalized", false, null);
+        assertThat(hitRepo.recordAccepted(rowId(other, GRIMLY), late, tierId("Gold"), 2_900_000, null, null, 0,
+                List.of(new HitRepository.NewShare(VEXA, CAPX, "STARTER", late.id(), BigDecimal.valueOf(100), 2_871_000)),
+                false, false)).as("cancelled first, so the hit isn't billed").isEmpty();
+        assertThat(count("SELECT count(*) FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id "
+                + "WHERE ct.contract_id = ?", other.id())).isZero();
+    }
+
+    @Test
+    void interimInvoicesCatchUpAndNeverRepeat() {
+        Contract c = gold(1, TAMSIN);
+        jdbc.sql("UPDATE contract SET ends_at = NULL, hits_per_target = NULL WHERE id = ?").param(c.id()).update();
+        jdbc.sql("UPDATE contract_target SET hits_required = NULL WHERE contract_id = ?").param(c.id()).update();
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
+
+        // The hit is in the current period: nothing to bill yet, however often the job runs.
+        Instant hitAt = one("SELECT started FROM hit", java.sql.Timestamp.class).toInstant();
+        invoices.periodClose(hitAt);
+        assertThat(count("SELECT count(*) FROM invoice")).isZero();
+
+        // Past the next boundary (even if the 00:05 run was missed), the hourly run bills it once.
+        Instant later = hitAt.plus(Duration.ofDays(8));
+        invoices.periodClose(later);
+        invoices.periodClose(later.plus(Duration.ofHours(1)));
+        assertThat(rows("SELECT kind, total FROM invoice")).singleElement().satisfies(i -> assertThat(i)
+                .containsEntry("kind", "INTERIM").containsEntry("total", 2_900_000L));
+    }
+
+    @Test
+    void aPaymentBuriedUnderABusyNewsFeedIsStillSpotted() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long total = ((Number) inv.get("total")).longValue();
+
+        // The requester pays, then 150 other money entries land before the next 5-minute read.
+        Instant paidAt = Instant.now().minus(Duration.ofMinutes(4));
+        String newsId = torn.deposit(CAPX, REQ, POOL_ACCOUNT, total, paidAt);
+        for (int i = 1; i <= 150; i++) {
+            torn.deposit(CAPX, VEXA, VEXA, 1_000 + i, paidAt.plusSeconds(i));
+        }
+        news.tick();
+        assertThat(one("SELECT invoice_id FROM faction_news_seen WHERE news_id = ?", Long.class, newsId))
+                .as("matched though it's not in the newest 100").isEqualTo(((Number) inv.get("id")).longValue());
+    }
+
+    @Test
+    void aPaymentSharingASecondWithAPageBreakIsStillSpotted() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long total = ((Number) inv.get("total")).longValue();
+
+        // 99 entries, then a busy second holding the 100th entry and the payment: the first page ends
+        // inside that second, and "from" only returns entries after it.
+        Instant start = Instant.now().minus(Duration.ofMinutes(4));
+        for (int i = 1; i <= 99; i++) {
+            torn.deposit(CAPX, VEXA, VEXA, 1_000 + i, start.plusSeconds(i));
+        }
+        Instant busy = start.plusSeconds(100);
+        torn.deposit(CAPX, VEXA, VEXA, 5_000, busy);
+        String newsId = torn.deposit(CAPX, REQ, POOL_ACCOUNT, total, busy);
+        news.tick();
+        assertThat(one("SELECT invoice_id FROM faction_news_seen WHERE news_id = ?", Long.class, newsId))
+                .isEqualTo(((Number) inv.get("id")).longValue());
+    }
+
+    @Test
+    void aHitInABusySecondPastAPageBreakIsStillCounted() {
+        Contract c = gold(1, TAMSIN);
+        // 120 other attacks in Capacity X's log in the same second, then the merc's hit: the first
+        // page (100) ends inside that second, so the rest only arrives by paging on attack id.
+        for (int i = 0; i < 120; i++) {
+            torn.attack(CAPX, GRIMLY, 2_300_000L + i, "Mugged", T20, T20.plusSeconds(30), true, null);
+        }
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
+    }
+
+    @Test
+    void twoLeadersGeneratingAPayoutAtOnceGetTheSameString() throws Exception {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        payInFull(endAndInvoice(c));
+
+        for (int round = 0; round < 5; round++) { // a race is timing-dependent: try it a few times
+            CountDownLatch go = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                Callable<Long> generate = () -> {
+                    go.await();
+                    return payouts.generate(CAPX, LEADER_DISCORD).map(PayoutRepository.Payout::id).orElse(-1L);
+                };
+                Future<Long> a = pool.submit(generate);
+                Future<Long> b = pool.submit(generate);
+                go.countDown();
+                assertThat(a.get()).as("both see a string").isPositive().isEqualTo(b.get());
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(count("SELECT count(*) FROM payout WHERE status = 'OPEN'")).isEqualTo(1);
+            payouts.cancel(payoutRepo.openPayout(CAPX).orElseThrow(), LEADER_DISCORD);
+        }
+    }
+
+    @Test
+    void anUnmatchedDepositListsTheNearestInvoicesFirst() {
+        Contract a = gold(1, TAMSIN);
+        Contract b = gold(1, GRIMLY);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        hosp(VEXA, CAPX, GRIMLY, T20.plusSeconds(60));
+        pollAttacks();
+        long invA = ((Number) endAndInvoice(a).get("id")).longValue();
+        long invB = ((Number) endAndInvoice(b).get("id")).longValue();
+        invoices.payByHand(invB, 1_000_000, LEADER_DISCORD); // B: 1.9m still due; A: 2.9m due
+
+        assertThat(invoiceRepo.openNearest(1_500_000, 25)).extracting(i -> i.id()).containsExactly(invB, invA);
+        assertThat(invoiceRepo.openNearest(2_500_000, 25)).as("only A could take 2.5m").extracting(i -> i.id())
+                .containsExactly(invA, invB);
+        assertThat(invoiceRepo.openNearest(2_500_000, 1)).hasSize(1);
     }
 }

@@ -2,6 +2,7 @@ package com.familyx.mercbot.hit;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -68,6 +69,43 @@ public class HitRepository {
                         a.stricken() ? (a.strickenValue() == null ? 1 : a.strickenValue()) : null, hospSeconds,
                         tierId, amount, claimId, accepted, reason, downgrade, a.attackerId(), joiners)
                 .query(Long.class).optional();
+    }
+
+    /** One merc's cut of an accepted hit, ready to store. */
+    public record NewShare(long mercId, Long factionId, String role, Long attackId, BigDecimal pct, long amount) { }
+
+    /**
+     * Stores an accepted hit with its shares, counts it against the target and uses up any override,
+     * all or nothing: a hit is never billed without the shares that pay the mercs. Empty if this
+     * attack was already recorded (two family factions saw it), or the contract was cancelled.
+     */
+    @Transactional
+    public Optional<Long> recordAccepted(long targetRowId, TornAttack a, int tierId, long amount, Long claimId,
+                                         String downgrade, int joiners, List<NewShare> shares, boolean override,
+                                         boolean direct) {
+        // Shares the contract's lock with other hits; waits for (and then sees) a cancel in progress.
+        String status = jdbc.sql("""
+                        SELECT c.status FROM contract c JOIN contract_target ct ON ct.contract_id = c.id
+                        WHERE ct.id = ? FOR SHARE OF c""")
+                .param(targetRowId).query(String.class).optional().orElse(null);
+        if ("CANCELLED".equals(status)) {
+            return Optional.empty(); // cancelled before any hit counted: nothing is billed
+        }
+        Optional<Long> hitId = insert(targetRowId, a, null, tierId, amount, claimId, true, null, downgrade, joiners);
+        if (hitId.isEmpty()) {
+            return hitId;
+        }
+        for (NewShare s : shares) {
+            addShare(hitId.get(), s.mercId(), s.factionId(), s.role(), s.attackId(), s.pct(), s.amount());
+        }
+        countHit(targetRowId);
+        if (override) {
+            useOverride(targetRowId, hitId.get());
+        }
+        if (direct) {
+            markDirect(hitId.get());
+        }
+        return hitId;
     }
 
     public void setHospSeconds(long hitId, int seconds) {

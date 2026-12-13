@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
@@ -57,6 +58,8 @@ public class InvoiceService {
     private static final String TRADE = "https://www.torn.com/trade.php#step=start&userID=";
     private static final String ATTACK_LOG = "https://www.torn.com/page.php?sid=attackLog&ID=";
     private static final int LINES_SHOWN = 3;
+    /** Most options a Discord select menu can hold. */
+    private static final int PICK_MAX = 25;
 
     private final InvoiceRepository invoices;
     private final ContractRepository contracts;
@@ -76,12 +79,15 @@ public class InvoiceService {
     @org.springframework.beans.factory.annotation.Autowired
     private PayeeChooser payeeChooser;
     private final ObjectProvider<com.familyx.mercbot.reputation.ReputationService> reputation;
+    private final TransactionTemplate tx;
 
     public InvoiceService(InvoiceRepository invoices, ContractRepository contracts, RequestRepositories requesters,
                           MercRepository mercs, BotSettings settings, Dms dms, ResultsFeed feed,
                           ControlPanelService panels, AuditService audit, Layout layout, ObjectProvider<JDA> jda,
                           ObjectProvider<com.familyx.mercbot.payout.PayoutService> payouts,
-                          ObjectProvider<com.familyx.mercbot.reputation.ReputationService> reputation) {
+                          ObjectProvider<com.familyx.mercbot.reputation.ReputationService> reputation,
+                          TransactionTemplate tx) {
+        this.tx = tx;
         this.reputation = reputation;
         this.payouts = payouts;
         this.invoices = invoices;
@@ -143,20 +149,37 @@ public class InvoiceService {
         }
     }
 
-    /** Interim invoices for contracts with no end, at the close of each settlement period (scope doc 4.6). */
-    @Scheduled(cron = "0 5 0 * * *", zone = "UTC")
+    /**
+     * Interim invoices for contracts with no end, at the close of each settlement period (scope doc 4.6).
+     * Runs hourly and only bills contracts with hits from before the latest period boundary that aren't
+     * on an invoice yet, so it is safe to repeat and a run missed during a restart is caught up.
+     */
+    @Scheduled(cron = "0 5 * * * *", zone = "UTC")
     public void periodClose() {
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        boolean close = "MONTHLY".equals(settings.settlementPeriod()) ? today.getDayOfMonth() == 1
-                : today.getDayOfWeek() == DayOfWeek.MONDAY;
-        if (!close) {
-            return;
+        periodClose(Instant.now());
+    }
+
+    public void periodClose(Instant now) {
+        boolean monthly = "MONTHLY".equals(settings.settlementPeriod());
+        Instant boundary = lastPeriodStart(monthly, now);
+        Instant periodStart = monthly
+                ? boundary.atZone(ZoneOffset.UTC).minusMonths(1).toInstant()
+                : boundary.minus(Duration.ofDays(7));
+        for (long id : invoices.openEndedWithUninvoiced(boundary)) {
+            try {
+                contracts.find(id).ifPresent(c -> issue(c, "INTERIM", periodStart, now));
+            } catch (Exception e) {
+                log.warn("Interim invoice for contract {} failed: {}", id, e.getMessage());
+            }
         }
-        Instant now = Instant.now();
-        for (long id : invoices.openEndedWithUninvoiced()) {
-            contracts.find(id).ifPresent(c -> issue(c, "INTERIM", now.minus(Duration.ofDays(
-                    "MONTHLY".equals(settings.settlementPeriod()) ? 31 : 7)), now));
-        }
+    }
+
+    /** Midnight UTC on the latest Monday (weekly) or 1st of the month (monthly) at or before {@code now}. */
+    static Instant lastPeriodStart(boolean monthly, Instant now) {
+        LocalDate today = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        LocalDate start = monthly ? today.withDayOfMonth(1)
+                : today.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        return start.atStartOfDay(ZoneOffset.UTC).toInstant();
     }
 
     private synchronized void issue(Contract c, String kind, Instant periodStart, Instant periodEnd) {
@@ -419,20 +442,23 @@ public class InvoiceService {
 
     /** The "pick the contract" card over every open invoice; null when nothing is owed. */
     public Card otherInvoices(String newsId, long amount, String by) {
-        List<Invoice> open = invoices.open(25);
+        List<Invoice> open = invoices.openNearest(amount, PICK_MAX);
         if (open.isEmpty()) {
             return null; // nothing is owed, so it isn't an invoice payment
         }
+        int all = invoices.openCount();
         return pickCard(newsId, amount, open, "DEPOSIT TO MATCH", (by == null ? "" : by + " ")
                 + "It doesn't match an open invoice exactly. Pick the contract it's for: the requester was asked "
-                + "to put the reference in the trade description.");
+                + "to put the reference in the trade description."
+                + (all > open.size() ? "\n-# Showing the " + open.size() + " of " + all + " open invoices nearest this "
+                + "amount. If it's for another, record it from **Invoices → Mark paid** and set this one aside." : ""));
     }
 
     private Card pickCard(String newsId, long amount, List<Invoice> list, String author, String text) {
         net.dv8tion.jda.api.components.selections.StringSelectMenu.Builder pick =
                 net.dv8tion.jda.api.components.selections.StringSelectMenu.create(CustomId.of("pay", "pick", newsId))
                         .setPlaceholder("Pick the contract it's for…");
-        for (Invoice inv : list) {
+        for (Invoice inv : list.subList(0, Math.min(list.size(), PICK_MAX))) { // Discord allows 25 options
             contracts.find(inv.contractId()).ifPresent(c -> pick.addOption(
                     trim(c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())), 100),
                     Long.toString(inv.id()),
@@ -479,10 +505,63 @@ public class InvoiceService {
         return inv;
     }
 
-    /** Records a payment (from a spotted deposit or typed in by a leader). */
-    public synchronized Invoice pay(long invoiceId, long amount, String newsId, long leader) {
+    /** What happened when a leader tried to record a payment. */
+    public enum PayOutcome {
+        RECORDED,
+        /** Someone else already confirmed or set aside this deposit. */
+        DEPOSIT_ALREADY_HANDLED,
+        /** The invoice was paid in full before this payment could be recorded. */
+        INVOICE_ALREADY_PAID
+    }
+
+    public record PayResult(PayOutcome outcome, Invoice invoice) {
+        public boolean recorded() {
+            return outcome == PayOutcome.RECORDED;
+        }
+    }
+
+    /**
+     * A Capacity X leader confirmed a spotted deposit against an invoice. Claiming the deposit and
+     * adding the payment happen together: if either has already happened, nothing changes.
+     */
+    public PayResult confirmDeposit(String newsId, long invoiceId, long amount, long leader) {
         Invoice before = invoices.find(invoiceId).orElseThrow();
-        Invoice inv = invoices.pay(invoiceId, amount, newsId, leader);
+        PayResult result = tx.execute(status -> {
+            if (!invoices.claimDeposit(newsId, "CONFIRMED", invoiceId)) {
+                return new PayResult(PayOutcome.DEPOSIT_ALREADY_HANDLED, null);
+            }
+            Optional<Invoice> paid = invoices.pay(invoiceId, amount, newsId, leader);
+            if (paid.isEmpty()) {
+                status.setRollbackOnly(); // leave the deposit unhandled so it can go to another invoice
+                return new PayResult(PayOutcome.INVOICE_ALREADY_PAID, invoices.find(invoiceId).orElse(null));
+            }
+            return new PayResult(PayOutcome.RECORDED, paid.get());
+        });
+        if (result.recorded()) {
+            announcePayment(before, result.invoice(), amount, leader);
+        }
+        return result;
+    }
+
+    /** A leader typed in a payment by hand (no news entry behind it). */
+    public PayResult payByHand(long invoiceId, long amount, long leader) {
+        return pay(invoiceId, amount, null, leader);
+    }
+
+    /** Records a payment; refused, with nothing changed, if the invoice is already paid or the news entry already counted. */
+    public PayResult pay(long invoiceId, long amount, String newsId, long leader) {
+        Invoice before = invoices.find(invoiceId).orElseThrow();
+        Optional<Invoice> paid = invoices.pay(invoiceId, amount, newsId, leader);
+        if (paid.isEmpty()) {
+            return new PayResult(PayOutcome.INVOICE_ALREADY_PAID, invoices.find(invoiceId).orElse(null));
+        }
+        announcePayment(before, paid.get(), amount, leader);
+        return new PayResult(PayOutcome.RECORDED, paid.get());
+    }
+
+    /** Audit, thread message, reputation, shares Pending → Owed and card tidy-up after a recorded payment. */
+    private void announcePayment(Invoice before, Invoice inv, long amount, long leader) {
+        long invoiceId = inv.id();
         Contract c = contracts.find(inv.contractId()).orElseThrow();
         audit.log(leader, "PAYMENT_RECORDED", "invoice:" + invoiceId, Map.of("paid", before.amountPaid()),
                 Map.of("paid", inv.amountPaid(), "status", inv.status()),
@@ -496,9 +575,8 @@ public class InvoiceService {
                         + Money.full(inv.due()) + "** still to pay" + (inv.payeeName() == null ? "."
                         : " to " + inv.payeeName() + " [" + inv.payeeTornId() + "].")).build(), null, null);
         if ("PAID".equals(inv.status())) {
-            if (!"PAID".equals(before.status())) {
-                reputation.getObject().paid(c, inv);
-            }
+            // The guarded update means only one caller ever moves an invoice to PAID.
+            reputation.getObject().paid(c, inv);
             sharesNowOwed(c, inv);
             if (inv.overdueCardId() != null) {
                 deleteCard(inv.overdueCardId());
@@ -506,7 +584,6 @@ public class InvoiceService {
             clearUndelivered(inv.id());
         }
         panels.refresh(c.id());
-        return inv;
     }
 
     private void sharesNowOwed(Contract c, Invoice inv) {

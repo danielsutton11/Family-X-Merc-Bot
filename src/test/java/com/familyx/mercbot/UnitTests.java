@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class UnitTests {
 
     private static BotProperties props(String master) {
-        return new BotProperties("t", 1, 1, 1, 1, 1, master, "9.4.7", 90);
+        return new BotProperties("t", 1, 1, 1, 1, 1, master, "9.4.7", 90, null);
     }
 
     private static String newMaster() {

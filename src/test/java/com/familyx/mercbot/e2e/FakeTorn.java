@@ -63,6 +63,8 @@ public class FakeTorn extends TornClient {
     /** Real-looking (16-character) keys and whose they are, for sign-up. */
     public final Map<String, Long> keyOwners = new ConcurrentHashMap<>();
     public final List<String> calls = Collections.synchronizedList(new ArrayList<>());
+    /** Torn error codes returned for any call made with this player's keys (e.g. 10: owner in jail). */
+    public final Map<Long, Integer> ownerErrors = new ConcurrentHashMap<>();
 
     public FakeTorn(ObjectMapper json) {
         super(json);
@@ -80,6 +82,7 @@ public class FakeTorn extends TornClient {
         stricken.clear();
         failing.clear();
         failingFactions.clear();
+        ownerErrors.clear();
         keyOwners.clear();
         calls.clear();
     }
@@ -167,9 +170,14 @@ public class FakeTorn extends TornClient {
 
     /** "actor increased account's money balance by $amount" in a faction's news. Returns the news id. */
     public String deposit(long newsFaction, long actorId, long accountId, long amount) {
+        return deposit(newsFaction, actorId, accountId, amount, Instant.now());
+    }
+
+    /** The same, at a given time (for filling a faction's news with a backlog). */
+    public String deposit(long newsFaction, long actorId, long accountId, long amount, Instant at) {
         String id = "N" + ids.incrementAndGet();
         ObjectNode n = json.createObjectNode();
-        n.put("id", id).put("timestamp", Instant.now().getEpochSecond());
+        n.put("id", id).put("timestamp", at.getEpochSecond());
         n.put("text", "<a href = \"http://www.torn.com/profiles.php?XID=" + actorId + "\">" + name(actorId) + "</a>"
                 + " increased <a href = \"http://www.torn.com/profiles.php?XID=" + accountId + "\">" + name(accountId)
                 + "</a>'s money balance by $" + String.format("%,d", amount) + " from $0 to $"
@@ -195,6 +203,10 @@ public class FakeTorn extends TornClient {
         calls.add(path);
         if (failing.contains(path) || failing.contains("*")) {
             throw new TornApiException(9, "API disabled (fake)");
+        }
+        Integer ownerError = ownerErrors.get(keyOwner(apiKey));
+        if (ownerError != null) {
+            throw new TornApiException(ownerError, "Error " + ownerError + " (fake)");
         }
         long keyFaction = keyFaction(apiKey);
         if ((path.equals("/faction/attacks") || path.equals("/faction/news")) && failingFactions.contains(keyFaction)) {
@@ -297,9 +309,11 @@ public class FakeTorn extends TornClient {
                 synchronized (attacks) {
                     log = new ArrayList<>(attacks.getOrDefault(keyFaction, List.of()));
                 }
-                log.stream().filter(a -> a.path("started").asLong() >= from)
-                        .sorted(java.util.Comparator.comparingLong(a -> a.path("started").asLong()))
-                        .limit(limit).forEach(arr::add);
+                // Like Torn: attacks strictly after "from", by start time, or by attack id with sortby=id.
+                String field = "id".equals(params.get("sortby")) ? "id" : "started";
+                log.stream().filter(a -> a.path(field).asLong() > from)
+                        .sorted(java.util.Comparator.comparingLong(a -> a.path(field).asLong()))
+                        .limit(Math.min(100, limit)).forEach(arr::add);
                 return out;
             }
             if (path.equals("/faction/upgrades")) {
@@ -309,7 +323,18 @@ public class FakeTorn extends TornClient {
             if (path.equals("/faction/news")) {
                 ObjectNode out = json.createObjectNode();
                 ArrayNode arr = out.putArray("news");
-                news.getOrDefault(keyFaction, List.of()).forEach(arr::add);
+                // Like Torn: entries after "from" and up to and including "to", sorted by time, 100 a page at most.
+                long from = Long.parseLong(params.getOrDefault("from", "0"));
+                long to = Long.parseLong(params.getOrDefault("to", Long.toString(Long.MAX_VALUE)));
+                int limit = Math.min(100, Integer.parseInt(params.getOrDefault("limit", "100")));
+                java.util.Comparator<ObjectNode> byTime = java.util.Comparator.comparingLong(n -> n.path("timestamp").asLong());
+                List<ObjectNode> entries;
+                synchronized (news) {
+                    entries = new ArrayList<>(news.getOrDefault(keyFaction, List.of()));
+                }
+                entries.stream().filter(n -> n.path("timestamp").asLong() > from && n.path("timestamp").asLong() <= to)
+                        .sorted("ASC".equalsIgnoreCase(params.get("sort")) ? byTime : byTime.reversed())
+                        .limit(limit).forEach(arr::add);
                 return out;
             }
             if (path.equals("/user/merits") || path.equals("/user")) {

@@ -31,6 +31,8 @@ public class TornKeyPool {
     private static final Logger log = LoggerFactory.getLogger(TornKeyPool.class);
     private static final long WINDOW_MS = 60_000;
     private static final int MAX_ATTEMPTS = 3;
+    /** How long a key in jail or over its daily limit is left alone before it's tried again. */
+    static final long REST_MS = 60 * 60_000;
 
     /** Which keys a call may use. */
     public sealed interface Scope permits Scope.AnyKey, Scope.FactionLeader, Scope.BspLeader {
@@ -57,6 +59,8 @@ public class TornKeyPool {
     private final int perMinute;
 
     private final Map<Long, Deque<Long>> usage = new ConcurrentHashMap<>();
+    /** Keys resting until this time (epoch ms): usable, just not right now. */
+    private final Map<Long, Long> restingUntil = new ConcurrentHashMap<>();
     private volatile List<StoredKey> cache;
 
     public TornKeyPool(ApiKeyRepository repo, KeyCipher cipher, TornClient torn,
@@ -77,9 +81,8 @@ public class TornKeyPool {
             throws TornApiException, PoolExhaustedException {
         TornApiException last = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            StoredKey key = pick(scope);
+            StoredKey key = pickAndRecord(scope);
             String plain = cipher.decrypt(key.keyEnc());
-            record(key.id());
             try {
                 return torn.get(path, params, plain);
             } catch (TornApiException e) {
@@ -90,7 +93,10 @@ public class TornKeyPool {
                     markUnhealthy(key, "No faction API access: " + e.getMessage());
                 } else if (e.code() == TornApiException.TOO_MANY_REQUESTS) {
                     saturate(key.id());
-                } else {
+                } else if (e.keyResting()) {
+                    log.info("Key {} (owner {}) resting for an hour: {}", key.id(), key.ownerTornId(), e.getMessage());
+                    restingUntil.put(key.id(), System.currentTimeMillis() + REST_MS);
+                } else if (!e.transientError()) {
                     throw e; // A genuine error about the request itself; another key won't help.
                 }
             }
@@ -100,8 +106,7 @@ public class TornKeyPool {
 
     /** Hands out a decrypted BSP-active leader key for a BSP API call, counting it against the key's budget. */
     public LeasedKey leaseBspKey() throws PoolExhaustedException {
-        StoredKey key = pick(Scope.bsp());
-        record(key.id());
+        StoredKey key = pickAndRecord(Scope.bsp());
         return new LeasedKey(key.id(), cipher.decrypt(key.keyEnc()));
     }
 
@@ -125,6 +130,16 @@ public class TornKeyPool {
         return perMinute;
     }
 
+    /**
+     * Picks the least-used eligible key and counts the call against it in one step, so callers on
+     * other threads can't both take a key's last spare call and push it over Torn's limit.
+     */
+    private synchronized StoredKey pickAndRecord(Scope scope) throws PoolExhaustedException {
+        StoredKey key = pick(scope);
+        record(key.id());
+        return key;
+    }
+
     private StoredKey pick(Scope scope) throws PoolExhaustedException {
         Predicate<StoredKey> eligible = switch (scope) {
             case Scope.AnyKey a -> k -> true;
@@ -134,6 +149,7 @@ public class TornKeyPool {
         long now = System.currentTimeMillis();
         return keys().stream()
                 .filter(StoredKey::healthy)
+                .filter(k -> restingUntil.getOrDefault(k.id(), 0L) <= now)
                 .filter(eligible)
                 .filter(k -> recent(k.id(), now) < perMinute)
                 .min(Comparator.comparingInt(k -> recent(k.id(), now)))

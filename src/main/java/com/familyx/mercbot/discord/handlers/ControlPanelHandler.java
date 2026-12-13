@@ -191,12 +191,8 @@ public class ControlPanelHandler implements InteractionHandler {
                 }
             }
             case "cancelyes" -> {
-                if (contracts.hitStats(c.id()).accepted() > 0) {
-                    closing(event, "A hit has already been accepted, so this contract can't be cancelled. Use End now.");
-                    return;
-                }
                 boolean wasPending = "PENDING_APPROVAL".equals(c.status());
-                if (contracts.setStatus(c.id(), List.of("PENDING_APPROVAL", "ACTIVE", "PAUSED"), "CANCELLED")) {
+                if (contracts.cancelIfNoAcceptedHits(c.id(), List.of("PENDING_APPROVAL", "ACTIVE", "PAUSED"))) {
                     if (wasPending) {
                         removeApprovalCard(c);
                     } else {
@@ -205,6 +201,8 @@ public class ControlPanelHandler implements InteractionHandler {
                     }
                     changed(c.id());
                     closing(event, "✖️ **" + c.ref() + "** is cancelled. Nothing is billed.");
+                } else if (contracts.hitStats(c.id()).accepted() > 0) {
+                    closing(event, "A hit has already been accepted, so this contract can't be cancelled. Use End now.");
                 } else {
                     closing(event, "That contract can't be cancelled now.");
                 }

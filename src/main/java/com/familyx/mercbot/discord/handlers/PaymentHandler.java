@@ -104,8 +104,19 @@ public class PaymentHandler implements InteractionHandler {
                     return;
                 }
                 event.deferReply(true).queue();
-                invoices.depositOutcome(newsId, "CONFIRMED");
-                Invoice inv = service.pay(dep.invoiceId(), dep.amount(), newsId, user);
+                InvoiceService.PayResult result = service.confirmDeposit(newsId, dep.invoiceId(), dep.amount(), user);
+                if (result.outcome() == InvoiceService.PayOutcome.DEPOSIT_ALREADY_HANDLED) {
+                    event.getHook().editOriginal("This payment has already been handled.")
+                            .queue(h -> AutoDismiss.after(event.getHook(), AutoDismiss.SHORT));
+                    return;
+                }
+                if (result.outcome() == InvoiceService.PayOutcome.INVOICE_ALREADY_PAID) {
+                    event.getHook().editOriginal("That invoice was already paid in full, so nothing was recorded. "
+                                    + "Press **Not this invoice** to put this deposit against another one.")
+                            .queue(h -> AutoDismiss.after(event.getHook(), AutoDismiss.SHORT));
+                    return;
+                }
+                Invoice inv = result.invoice();
                 event.getMessage().delete().queue(null, ignored -> { });
                 event.getHook().editOriginal("✅ Recorded " + Money.full(dep.amount()) + " against "
                                 + ref(inv) + ". It's " + ("PAID".equals(inv.status()) ? "paid in full." : "part paid: "
@@ -130,7 +141,11 @@ public class PaymentHandler implements InteractionHandler {
             }
             case "not" -> {
                 String newsId = id.arg(0);
-                invoices.depositOutcome(newsId, "SET_ASIDE");
+                if (!invoices.claimDeposit(newsId, "SET_ASIDE", null)) {
+                    event.getMessage().delete().queue(null, ignored -> { });
+                    done(event, "This payment has already been handled.");
+                    return;
+                }
                 audit.log(user, "PAYMENT_SET_ASIDE", "news:" + newsId, null, null,
                         "Set aside a deposit that matched an invoice amount");
                 event.getMessage().delete().queue(null, ignored -> { });
@@ -190,9 +205,16 @@ public class PaymentHandler implements InteractionHandler {
             return;
         }
         event.deferReply(true).queue();
-        invoices.depositOutcome(newsId, "CONFIRMED");
-        invoices.linkDeposit(newsId, invoiceId, dep.cardId());
-        Invoice inv = service.pay(invoiceId, dep.amount(), newsId, event.getUser().getIdLong());
+        InvoiceService.PayResult result = service.confirmDeposit(newsId, invoiceId, dep.amount(),
+                event.getUser().getIdLong());
+        if (!result.recorded()) {
+            event.getHook().editOriginal(result.outcome() == InvoiceService.PayOutcome.DEPOSIT_ALREADY_HANDLED
+                            ? "This deposit has already been handled."
+                            : "That invoice was paid in full in the meantime, so nothing was recorded. Pick another.")
+                    .queue(h -> AutoDismiss.after(event.getHook(), AutoDismiss.SHORT));
+            return;
+        }
+        Invoice inv = result.invoice();
         event.getMessage().delete().queue(null, ignored -> { });
         event.getHook().editOriginal("✅ Recorded " + Money.full(dep.amount()) + " against " + ref(inv) + ". "
                         + ("PAID".equals(inv.status()) ? "It's paid in full." : Money.full(inv.due()) + " still due."))
@@ -214,7 +236,18 @@ public class PaymentHandler implements InteractionHandler {
             return;
         }
         event.deferReply(true).queue();
-        Invoice inv = service.pay(invoiceId, amount, null, event.getUser().getIdLong());
+        InvoiceService.PayResult result = service.payByHand(invoiceId, amount, event.getUser().getIdLong());
+        if (!result.recorded()) {
+            if (event.getMessage() != null) {
+                event.getMessage().delete().queue(null, ignored -> { });
+            } else if (cardId > 0) {
+                service.deleteCard(cardId);
+            }
+            event.getHook().editOriginal("That invoice was already paid in full, so nothing was recorded.")
+                    .queue(h -> AutoDismiss.after(event.getHook(), AutoDismiss.SHORT));
+            return;
+        }
+        Invoice inv = result.invoice();
         if ("PAID".equals(inv.status()) && event.getMessage() != null) {
             event.getMessage().delete().queue(null, ignored -> { });
         } else if ("PAID".equals(inv.status()) && cardId > 0) {

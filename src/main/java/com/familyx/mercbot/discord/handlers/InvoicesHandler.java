@@ -225,7 +225,12 @@ public class InvoicesHandler implements InteractionHandler {
             list(LeaderList.OPEN, "That invoice is already paid.").show(hook);
             return;
         }
-        Invoice inv = service.pay(invoiceId, amount, null, event.getUser().getIdLong());
+        InvoiceService.PayResult result = service.payByHand(invoiceId, amount, event.getUser().getIdLong());
+        if (!result.recorded()) {
+            list(LeaderList.OPEN, "That invoice was paid in full in the meantime, so nothing was recorded.").show(hook);
+            return;
+        }
+        Invoice inv = result.invoice();
         if (!note.isEmpty()) {
             audit.log(event.getUser().getIdLong(), "PAYMENT_NOTE", "invoice:" + invoiceId, null, Map.of("note", note),
                     "Note on **" + ref(inv) + "** payment: " + note);

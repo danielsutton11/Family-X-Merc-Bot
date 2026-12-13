@@ -69,6 +69,7 @@ public abstract class E2eTest {
 
     @Autowired protected JdbcClient jdbc;
     @Autowired protected FakeTorn torn;
+    @Autowired protected FakeBsp bsp;
     @Autowired protected com.familyx.mercbot.request.TornLookups lookups;
     @Autowired protected RecordingDms dms;
     @Autowired protected KeyCipher cipher;
@@ -124,6 +125,7 @@ public abstract class E2eTest {
             }
         }
         torn.reset();
+        bsp.reset();
         dms.reset();
         // Beans that remember things between passes start each test fresh.
         forget(attackPoller, "readThrough");
@@ -131,6 +133,9 @@ public abstract class E2eTest {
         forget(attackPoller, "lastStallWarned");
         // Each test gets the keys' full per-minute allowance: earlier tests' calls mustn't use it up.
         forget(keyPool, "usage");
+        forget(keyPool, "restingUntil");
+        forget(attackPoller, "blockedSince");
+        forget(attackPoller, "lastHeldAlert");
         keyPool.invalidate();
         forget(watcher, "lastFetch");
         forget(requests, "identities");

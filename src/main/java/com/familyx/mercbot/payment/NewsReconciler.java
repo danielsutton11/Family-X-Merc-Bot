@@ -2,8 +2,6 @@ package com.familyx.mercbot.payment;
 
 import com.familyx.mercbot.payment.InvoiceRepository.Deposit;
 import com.familyx.mercbot.settings.BotSettings;
-import com.familyx.mercbot.torn.TornKeyPool;
-import com.familyx.mercbot.torn.TornKeyPool.Scope;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,7 +9,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,18 +28,18 @@ public class NewsReconciler {
                     + "<a href\\s*=\\s*\"[^\"]*XID=(\\d+)\"[^>]*>([^<]+)</a>'s money balance by \\$([\\d,]+)"
                     + "(?: from \\$(-?[\\d,]+) to \\$(-?[\\d,]+))?");
 
-    private final TornKeyPool pool;
     private final InvoiceRepository invoices;
     private final InvoiceService service;
     private final BotSettings settings;
     private Instant lastWarned;
 
     private final com.familyx.mercbot.payout.PayoutService payouts;
+    private final FactionNewsReader reader;
 
-    public NewsReconciler(TornKeyPool pool, InvoiceRepository invoices, InvoiceService service, BotSettings settings,
-                          com.familyx.mercbot.payout.PayoutService payouts) {
+    public NewsReconciler(InvoiceRepository invoices, InvoiceService service, BotSettings settings,
+                          com.familyx.mercbot.payout.PayoutService payouts, FactionNewsReader reader) {
+        this.reader = reader;
         this.payouts = payouts;
-        this.pool = pool;
         this.invoices = invoices;
         this.service = service;
         this.settings = settings;
@@ -53,8 +50,7 @@ public class NewsReconciler {
         long faction = settings.paymentFactionId();
         JsonNode news;
         try {
-            news = pool.call(Scope.faction(faction), "/faction/news",
-                    Map.of("cat", "depositFunds", "striptags", "false", "limit", "100", "sort", "DESC"));
+            news = reader.read(faction);
         } catch (Exception e) {
             if (lastWarned == null || lastWarned.isBefore(Instant.now().minusSeconds(3600))) {
                 lastWarned = Instant.now();
@@ -102,8 +98,7 @@ public class NewsReconciler {
                 continue;
             }
             try {
-                JsonNode news = pool.call(Scope.faction(p.factionId()), "/faction/news",
-                        Map.of("cat", "depositFunds", "striptags", "false", "limit", "100", "sort", "DESC"));
+                JsonNode news = reader.read(p.factionId());
                 payouts.creditFromNews(p.factionId(), news);
             } catch (Exception e) {
                 log.warn("Couldn't read faction news for {} to match payout credits (needs a leader key with "

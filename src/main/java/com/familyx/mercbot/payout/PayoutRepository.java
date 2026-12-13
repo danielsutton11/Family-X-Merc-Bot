@@ -2,6 +2,7 @@ package com.familyx.mercbot.payout;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -84,6 +85,7 @@ public class PayoutRepository {
      * Freezes everything ready into a new payout string. Shares are tagged first and the lines
      * summed from them, so a share owed in the meantime can't end up half in. Empty → no payout.
      */
+    @Transactional
     public Optional<Payout> createPayout(long faction, long pool, long by) {
         long id = jdbc.sql("INSERT INTO payout (faction_id, total, created_by) VALUES (:f, 0, :by) RETURNING id")
                 .param("f", faction).param("by", by).query(Long.class).single();
@@ -108,6 +110,7 @@ public class PayoutRepository {
     }
 
     /** Uncredited lines go back to Owed; the string closes (Done if some lines were credited). */
+    @Transactional
     public void cancel(long payoutId) {
         jdbc.sql("UPDATE hit_share SET payout_id = NULL, updated_at = now() WHERE payout_id = :p AND state = 'OWED'")
                 .param("p", payoutId).update();
@@ -122,6 +125,7 @@ public class PayoutRepository {
     }
 
     /** Marks one merc's line credited. False if it already was. Closes the string once every line is. */
+    @Transactional
     public boolean credit(long payoutId, long mercId, String newsId, Long by) {
         int n = jdbc.sql("""
                         UPDATE payout_line SET credited_at = now(), credited_news_id = :news, credited_by = :by
@@ -224,6 +228,7 @@ public class PayoutRepository {
     }
 
     /** Puts a faction's unsettled owed shares (owed before the end) into one settlement. Empty → none. */
+    @Transactional
     public Optional<Long> settlePeriod(long faction, Instant start, Instant end) {
         boolean any = jdbc.sql("""
                         SELECT EXISTS (SELECT 1 FROM hit_share WHERE state = 'OWED' AND settlement_id IS NULL
@@ -241,6 +246,7 @@ public class PayoutRepository {
     }
 
     /** Per-contract settlement: a faction's unsettled owed shares from one contract. */
+    @Transactional
     public Optional<Long> settleContract(long faction, long contractId, Instant start, Instant end) {
         long id = insertSettlement(faction, contractId, start, end);
         jdbc.sql("""

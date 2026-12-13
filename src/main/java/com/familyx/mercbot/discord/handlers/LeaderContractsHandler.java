@@ -145,18 +145,18 @@ public class LeaderContractsHandler implements InteractionHandler {
                 contract(reload(c), "⏹️ Ended. The invoice follows once the last hits are in Torn's log.").show(hook);
             });
             case "cancelyes" -> withContract(event, id, c -> {
-                if (contracts.hitStats(c.id()).accepted() > 0) {
-                    contract(c, "❌ A hit has been accepted, so it can't be cancelled. Use End now.").show(event);
+                boolean wasPending = "PENDING_APPROVAL".equals(c.status());
+                if (!contracts.cancelIfNoAcceptedHits(c.id(), List.of("PENDING_APPROVAL", "ACTIVE", "PAUSED"))) {
+                    contract(reload(c), contracts.hitStats(c.id()).accepted() > 0
+                            ? "❌ A hit has been accepted, so it can't be cancelled. Use End now."
+                            : "That contract can't be cancelled now.").show(event);
                     return;
                 }
-                boolean wasPending = "PENDING_APPROVAL".equals(c.status());
-                if (contracts.setStatus(c.id(), List.of("PENDING_APPROVAL", "ACTIVE", "PAUSED"), "CANCELLED")) {
-                    if (wasPending) {
-                        removeApprovalCard(c);
-                    }
-                    acted(c, user, "✖️", "cancelled by a leader", "nothing billed", "CONTRACT_CANCELLED",
-                            "A leader cancelled your contract. Nothing is billed.");
+                if (wasPending) {
+                    removeApprovalCard(c);
                 }
+                acted(c, user, "✖️", "cancelled by a leader", "nothing billed", "CONTRACT_CANCELLED",
+                        "A leader cancelled your contract. Nothing is billed.");
                 contract(reload(c), "✖️ Cancelled. Nothing is billed.").show(event);
             });
             case "approve" -> withContract(event, id, c -> {

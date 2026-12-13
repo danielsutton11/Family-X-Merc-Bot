@@ -2,6 +2,7 @@ package com.familyx.mercbot.payment;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -64,6 +65,8 @@ public class InvoiceRepository {
                 .params(hitIds.toArray(new Long[0]), contractId).query(Long.class).single();
     }
 
+    /** Creates the invoice and ties its hits to it in one go, so no hit is left half-invoiced. */
+    @Transactional
     public long create(long contractId, String kind, long total, long discount, Long payeeId, String payeeName,
                        Instant dueAt, Instant periodStart, Instant periodEnd, List<Long> hitIds) {
         long id = jdbc.sql("""
@@ -97,6 +100,22 @@ public class InvoiceRepository {
     public List<Invoice> open(int limit) {
         return jdbc.sql("SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') ORDER BY created_at LIMIT ?")
                 .param(limit).query(this::map).list();
+    }
+
+    /**
+     * Open or part-paid invoices nearest to a deposit's amount: those it could be a part payment of
+     * (due at least the amount) first, then by how close the amount due is, then oldest first.
+     */
+    public List<Invoice> openNearest(long amount, int limit) {
+        return jdbc.sql("""
+                        SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL')
+                        ORDER BY (total - amount_paid) >= ? DESC, abs((total - amount_paid) - ?), created_at
+                        LIMIT ?""")
+                .params(amount, amount, limit).query(this::map).list();
+    }
+
+    public int openCount() {
+        return jdbc.sql("SELECT count(*) FROM invoice WHERE status IN ('OPEN', 'PARTIAL')").query(Integer.class).single();
     }
 
     /** Leader panel → Invoices & payouts lists (phase 4c). */
@@ -163,18 +182,23 @@ public class InvoiceRepository {
                 .query((rs, n) -> new CardDue(rs.getLong(1), rs.getLong(2))).list();
     }
 
-    /** Adds a payment; returns the invoice as it now stands. */
-    public Invoice pay(long id, long amount, String newsId, long by) {
-        jdbc.sql("""
+    /**
+     * Adds a payment and returns the invoice as it now stands. Empty, with nothing changed, when the
+     * invoice is already paid in full or this news entry has already been counted against it, so a
+     * double-click or two leaders pressing at once can never count the same money twice.
+     */
+    public Optional<Invoice> pay(long id, long amount, String newsId, long by) {
+        int n = jdbc.sql("""
                         UPDATE invoice SET amount_paid = amount_paid + ?,
                                status = CASE WHEN amount_paid + ? >= total THEN 'PAID' ELSE 'PARTIAL' END,
                                paid_at = CASE WHEN amount_paid + ? >= total THEN now() ELSE paid_at END,
                                paid_marked_by = ?,
                                matched_news_ids = CASE WHEN ?::text IS NULL THEN matched_news_ids
                                                        ELSE array_append(matched_news_ids, ?::text) END
-                        WHERE id = ?""")
-                .params(amount, amount, amount, by, newsId, newsId, id).update();
-        return find(id).orElseThrow();
+                        WHERE id = ? AND status <> 'PAID'
+                          AND (?::text IS NULL OR NOT (?::text = ANY (matched_news_ids)))""")
+                .params(amount, amount, amount, by, newsId, newsId, id, newsId, newsId).update();
+        return n == 1 ? find(id) : Optional.empty();
     }
 
     /** Shares on this invoice's hits: Pending → Owed. Returns merc id → amount now owed. */
@@ -213,13 +237,15 @@ public class InvoiceRepository {
     }
 
     /** Running contracts with no end that have hits not yet invoiced (for interim invoices). */
-    public List<Long> openEndedWithUninvoiced() {
+    /** Running contracts with no end that have accepted, uninvoiced hits started before {@code before}. */
+    public List<Long> openEndedWithUninvoiced(Instant before) {
         return jdbc.sql("""
                         SELECT DISTINCT c.id FROM contract c JOIN contract_target ct ON ct.contract_id = c.id
                         JOIN hit h ON h.contract_target_id = ct.id
                         WHERE c.status IN ('ACTIVE', 'PAUSED') AND c.ends_at IS NULL
-                          AND h.accepted AND h.invoice_id IS NULL""")
-                .query(Long.class).list();
+                          AND h.accepted AND h.invoice_id IS NULL AND h.started < ?
+                          AND NOT EXISTS (SELECT 1 FROM hit_share s WHERE s.hit_id = h.id AND s.state = 'DIRECT')""")
+                .param(ts(before)).query(Long.class).list();
     }
 
     // ------------------------------------------------------------------ deposits
@@ -240,8 +266,15 @@ public class InvoiceRepository {
                 .params(invoiceId, cardId, newsId).update();
     }
 
-    public void depositOutcome(String newsId, String outcome) {
-        jdbc.sql("UPDATE faction_news_seen SET outcome = ? WHERE news_id = ?").params(outcome, newsId).update();
+    /**
+     * Settles what became of a deposit (CONFIRMED or SET_ASIDE), and for a confirmation which invoice
+     * it went to. Only the first caller wins: false if someone else has already handled it.
+     */
+    public boolean claimDeposit(String newsId, String outcome, Long invoiceId) {
+        return jdbc.sql("""
+                        UPDATE faction_news_seen SET outcome = ?, invoice_id = coalesce(?, invoice_id)
+                        WHERE news_id = ? AND outcome IS NULL""")
+                .params(outcome, invoiceId, newsId).update() == 1;
     }
 
     public record SeenDeposit(String newsId, Long invoiceId, long amount, String outcome, Long cardId) { }

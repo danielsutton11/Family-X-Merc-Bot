@@ -16,5 +16,11 @@ public record BotProperties(
         long requestsChannelId,
         String keyMaster,
         String bspVersion,
-        int callsPerKeyPerMinute) {
+        int callsPerKeyPerMinute,
+        Boolean hardResetEnabled) {
+
+    /** Hard reset (wiping data) is on unless HARD_RESET_ENABLED=false; switch it off on the live bot. */
+    public boolean hardResetAllowed() {
+        return hardResetEnabled == null || hardResetEnabled;
+    }
 }

@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Primary;
 
 import javax.sql.DataSource;
 
-/** Swaps the outside world for stand-ins: a real test Postgres, a pretend Torn and recorded DMs. */
+/** Swaps the outside world for stand-ins: a real test Postgres, a pretend Torn, a pretend BSP and recorded DMs. */
 @TestConfiguration
 public class E2eConfig {
 
@@ -29,6 +29,12 @@ public class E2eConfig {
     @Primary
     FakeTorn fakeTorn(ObjectMapper json) {
         return new FakeTorn(json);
+    }
+
+    @Bean
+    @Primary
+    FakeBsp fakeBsp(ObjectMapper json, com.familyx.mercbot.config.BotProperties props) {
+        return new FakeBsp(json, props);
     }
 
     @Bean

@@ -280,22 +280,19 @@ public class HitService {
         List<Share> shares = HitRules.split(amount - cut, starter.tornId(), mercJoiners, others, terms.starterPct(),
                 claimer, claimerTookPart, terms.claimerNoShowPct());
 
-        Optional<Long> hitId = hits.insert(row.id(), f, null, billed.id(), amount, claim.map(ClaimAt::id).orElse(null),
-                true, null, downgrade, fight.assists().size());
+        List<HitRepository.NewShare> toStore = new ArrayList<>();
+        for (Share s : shares) {
+            Long faction = mercs.findByTorn(s.mercId()).map(Merc::factionId).orElse(null);
+            toStore.add(new HitRepository.NewShare(s.mercId(), faction, s.role().name(), attackOf.get(s.mercId()),
+                    s.pct(), s.amount()));
+        }
+        // Hit Me: the requester pays the merc in Torn. Counted for stats, never invoiced or paid out.
+        Optional<Long> hitId = hits.recordAccepted(row.id(), f, billed.id(), amount, claim.map(ClaimAt::id).orElse(null),
+                downgrade, fight.assists().size(), toStore, row.hasOverride(), c.mercMe());
         if (hitId.isEmpty()) {
             return; // another faction's poll got it first
         }
-        for (Share s : shares) {
-            Long faction = mercs.findByTorn(s.mercId()).map(Merc::factionId).orElse(null);
-            hits.addShare(hitId.get(), s.mercId(), faction, s.role().name(), attackOf.get(s.mercId()), s.pct(), s.amount());
-        }
-        hits.countHit(row.id());
-        if (row.hasOverride()) {
-            hits.useOverride(row.id(), hitId.get());
-        }
         if (c.mercMe()) {
-            // Hit Me: the requester pays the merc in Torn. Counted for stats, never invoiced or paid out.
-            hits.markDirect(hitId.get());
             for (Share s : shares) {
                 Merc m = s.mercId() == starter.tornId() ? starter : mercs.findByTorn(s.mercId()).orElse(null);
                 if (m != null) {

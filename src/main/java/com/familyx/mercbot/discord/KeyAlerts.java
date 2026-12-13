@@ -86,4 +86,26 @@ public class KeyAlerts {
                         .setComponents(ActionRow.of(Button.primary(CustomId.of("keys", "view"), "Open Keys")))
                         .build()).queue());
     }
+
+    /**
+     * Final invoices wait until every family faction's attack log has been read, so one faction whose
+     * log can't be read holds up every final invoice. Tell that faction's leaders (or Merc Managers).
+     */
+    public void finalsHeld(FamilyFactionRepository.FamilyFaction faction, java.time.Instant since) {
+        String when = "<t:" + since.getEpochSecond() + ":R>";
+        layout.get(Layout.CH_LEADERS).map(id -> jda.getTextChannelById(id)).ifPresent((TextChannel channel) ->
+                channel.sendMessage(new MessageCreateBuilder()
+                        .setContent(faction.leaderRoleId() == null ? Tags.managers() : Tags.role(faction.leaderRoleId()))
+                        .setAllowedMentions(Tags.ROLES)
+                        .setEmbeds(new EmbedBuilder()
+                                .setColor(Panels.WARN)
+                                .setAuthor("FINAL INVOICES ON HOLD")
+                                .setTitle(faction.name() + "'s attack log can't be read")
+                                .setDescription("The bot hasn't been able to read " + faction.name() + "'s attack log since "
+                                        + when + ", so no final invoices can go out for any contract (a hit by one of "
+                                        + faction.name() + "'s mercs could be missing). Add a working leader key with "
+                                        + "faction API access from **Keys** on the merc leader panel.")
+                                .build())
+                        .build()).queue(null, e -> log.warn("Couldn't post the finals-held alert: {}", e.getMessage())));
+    }
 }

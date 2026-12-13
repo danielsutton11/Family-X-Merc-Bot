@@ -42,6 +42,14 @@ public class AttackPoller {
     private final Map<Long, Instant> lastWarned = new ConcurrentHashMap<>();
     private final Map<Long, Instant> lastStallWarned = new ConcurrentHashMap<>();
     private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    /** Per faction: when its log stopped being read in full (cleared once it is again). */
+    private final Map<Long, Instant> blockedSince = new ConcurrentHashMap<>();
+    private final Map<Long, Instant> lastHeldAlert = new ConcurrentHashMap<>();
+    /** How long a faction's log can go unread, with final invoices waiting, before leaders are told. */
+    static final java.time.Duration HELD_ALERT_AFTER = java.time.Duration.ofMinutes(30);
+    static final java.time.Duration HELD_ALERT_EVERY = java.time.Duration.ofHours(6);
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.discord.KeyAlerts> keyAlerts;
     /** Per faction: every fight that ended before this has been read and processed. */
     private final Map<Long, Instant> readThrough = new ConcurrentHashMap<>();
     private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices;
@@ -84,8 +92,18 @@ public class AttackPoller {
         hits.process(new java.util.ArrayList<>(combined.values()), settled);
         complete.forEach(f -> readThrough.put(f, settled));
         readThrough.keySet().retainAll(active.stream().map(FamilyFaction::tornFactionId).toList());
+        for (FamilyFaction f : active) {
+            if (complete.contains(f.tornFactionId())) {
+                blockedSince.remove(f.tornFactionId());
+            } else {
+                blockedSince.putIfAbsent(f.tornFactionId(), started);
+            }
+        }
+        blockedSince.keySet().retainAll(active.stream().map(FamilyFaction::tornFactionId).toList());
         Instant through = readThrough(active.size());
-        if (through != null) {
+        if (through == null) {
+            warnIfFinalsHeld(active, started);
+        } else {
             try {
                 invoices.getObject().issueReadyFinals(through);
             } catch (Exception e) {
@@ -96,6 +114,31 @@ public class AttackPoller {
             // Claims whose lock ended more than a fight-length ago are settled. A faction whose log can't be
             // read (no leader key with faction access) doesn't hold everyone else's claims up.
             hits.judgeClaims(started.minusSeconds(300)); // a fight only shows in the log once it ends
+        }
+    }
+
+    /** Tells leaders when a faction's unreadable log has been holding up final invoices for a while. */
+    private void warnIfFinalsHeld(List<FamilyFaction> active, Instant now) {
+        boolean finalsWaiting = jdbc.sql("SELECT EXISTS (SELECT 1 FROM contract WHERE final_pending)")
+                .query(Boolean.class).single();
+        if (!finalsWaiting) {
+            return;
+        }
+        for (FamilyFaction f : active) {
+            Instant since = blockedSince.get(f.tornFactionId());
+            if (since == null || since.isAfter(now.minus(HELD_ALERT_AFTER))) {
+                continue;
+            }
+            Instant last = lastHeldAlert.get(f.tornFactionId());
+            if (last != null && last.isAfter(now.minus(HELD_ALERT_EVERY))) {
+                continue;
+            }
+            lastHeldAlert.put(f.tornFactionId(), now);
+            try {
+                keyAlerts.getObject().finalsHeld(f, since);
+            } catch (Exception e) {
+                log.warn("Couldn't alert leaders that finals are held by {}: {}", f.name(), e.getMessage());
+            }
         }
     }
 
@@ -130,22 +173,41 @@ public class AttackPoller {
         long from = Math.max(floor, cursor - OVERLAP_S);
         long newest = cursor;
         boolean complete = false;
+        // The first page starts from a time. Torn's "from" returns attacks strictly after it, so later
+        // pages go by attack id instead (sortby=id): ids are unique, so a page break can never land
+        // part-way through a busy second and skip the rest of it.
+        Long afterId = null;
         for (int page = 0; page < MAX_PAGES; page++) {
-            JsonNode res = pool.call(Scope.faction(factionId), "/faction/attacks",
-                    Map.of("from", Long.toString(from), "sort", "ASC", "limit", Integer.toString(PAGE)));
+            Map<String, String> params = afterId == null
+                    ? Map.of("from", Long.toString(from), "sort", "ASC", "limit", Integer.toString(PAGE))
+                    : Map.of("sortby", "id", "from", Long.toString(afterId), "sort", "ASC",
+                    "limit", Integer.toString(PAGE));
+            JsonNode res = pool.call(Scope.faction(factionId), "/faction/attacks", params);
             List<TornAttack> batch = TornAttack.parse(res.path("attacks"));
             if (batch.isEmpty()) {
                 complete = true;
                 break;
             }
-            batch.forEach(a -> combined.putIfAbsent(a.id(), a));
-            long last = batch.stream().mapToLong(a -> a.started().getEpochSecond()).max().orElse(from);
-            newest = Math.max(newest, last);
-            if (batch.size() < PAGE || last <= from) {
+            int added = 0;
+            for (TornAttack a : batch) {
+                if (combined.putIfAbsent(a.id(), a) == null) {
+                    added++;
+                }
+            }
+            newest = Math.max(newest, batch.stream().mapToLong(a -> a.started().getEpochSecond()).max().orElse(from));
+            if (batch.size() < PAGE) {
                 complete = true;
                 break;
             }
-            from = last;
+            long maxId = batch.stream().mapToLong(TornAttack::id).max().orElseThrow();
+            if (added == 0 || (afterId != null && maxId <= afterId)) {
+                // No progress: shouldn't happen with id paging, but never loop on the same page or
+                // report the log as read in full when it may not be.
+                log.warn("Attack log for faction {} stopped moving at attack {}; some attacks may be missed",
+                        factionId, maxId);
+                break;
+            }
+            afterId = maxId;
         }
         if (complete) {
             // Read right up to now: move on even if nothing new came back, so an empty read

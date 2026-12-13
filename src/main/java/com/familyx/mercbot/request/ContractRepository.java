@@ -284,6 +284,22 @@ public class ContractRepository {
     }
 
     /** Moves a contract between statuses; returns false if it wasn't in one of {@code from}. */
+    /**
+     * Cancels the contract only if no hit on it has been accepted. The contract row is locked first,
+     * and a hit being accepted holds the same lock (HitRepository.recordAccepted), so a hit can't
+     * slip in between the check and the cancel. False if it couldn't be cancelled.
+     */
+    @Transactional
+    public boolean cancelIfNoAcceptedHits(long id, List<String> from) {
+        Optional<String> status = jdbc.sql("SELECT status FROM contract WHERE id = ? FOR UPDATE").param(id)
+                .query(String.class).optional();
+        if (status.isEmpty() || !from.contains(status.get()) || hitStats(id).accepted() > 0) {
+            return false;
+        }
+        return setStatus(id, from, "CANCELLED");
+    }
+
+    @Transactional
     public boolean setStatus(long id, List<String> from, String to) {
         boolean ending = List.of("COMPLETED", "ENDED", "CANCELLED").contains(to);
         boolean changed = jdbc.sql("UPDATE contract SET status = ?, updated_at = now()"
