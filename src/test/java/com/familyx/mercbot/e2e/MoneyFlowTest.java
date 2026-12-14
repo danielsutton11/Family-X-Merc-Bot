@@ -425,7 +425,7 @@ class MoneyFlowTest extends E2eTest {
                 .containsExactly(c.ref());
         threadCleanup.closingAt(c.id(), Instant.now().plus(Duration.ofHours(24)));
         assertThat(threadCleanup.readyToClose()).as("told once").isEmpty();
-        assertThat(threadCleanup.dueToDelete()).as("24 hours not up").isEmpty();
+        assertThat(threadCleanup.dueToDelete()).as("36 hours not up").isEmpty();
         threadCleanup.closingAt(c.id(), Instant.now().minusSeconds(1));
         assertThat(threadCleanup.dueToDelete()).extracting(com.familyx.mercbot.contract.ThreadCleanup.Closing::ref)
                 .containsExactly(c.ref());
