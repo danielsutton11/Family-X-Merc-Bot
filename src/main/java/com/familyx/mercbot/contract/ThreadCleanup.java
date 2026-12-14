@@ -22,14 +22,14 @@ import java.util.List;
 /**
  * Clears contract threads away once there's nothing left to do: the contract is over and every
  * invoice is paid (or there was nothing to pay). The bot says so in the thread, then deletes it
- * 36 hours later.
+ * 72 hours later.
  */
 @Component
 public class ThreadCleanup {
 
     private static final Logger log = LoggerFactory.getLogger(ThreadCleanup.class);
 
-    public static final Duration NOTICE = Duration.ofHours(36);
+    public static final Duration NOTICE = Duration.ofHours(72);
 
     private final ObjectProvider<JDA> jda;
     private final Layout layout;
@@ -103,7 +103,7 @@ public class ThreadCleanup {
                 .query((rs, n) -> new Closing(rs.getLong("id"), rs.getString("ref"), rs.getLong("thread_id"))).list();
     }
 
-    /** Threads whose 36 hours are up. */
+    /** Threads whose 72 hours are up. */
     public List<Closing> dueToDelete() {
         return jdbc.sql("""
                         SELECT id, ref, thread_id FROM contract
