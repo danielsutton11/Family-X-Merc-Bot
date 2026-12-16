@@ -18,11 +18,17 @@ import java.util.concurrent.ConcurrentHashMap;
  * Discord limits how fast a bot can edit messages in one channel; skipping no-op edits keeps
  * /merc-setup and panel refreshes clear of that limit. Embed timestamps are ignored when
  * comparing, so a "Last updated" time alone never counts as a change.
+ *
+ * <p>Each entry is stored as {@code hash@epochSeconds}, the last time that message was edited.
+ * Entries not edited for {@link #KEEP_FOR} are dropped (deleted messages, finished contracts),
+ * so the list doesn't grow forever; a dropped message that's edited again just gets one edit
+ * that might not have been needed.
  */
 @Component
 public class PanelHashes {
 
     private static final String SETTINGS_KEY = "discord.messageHashes";
+    static final java.time.Duration KEEP_FOR = java.time.Duration.ofDays(30);
     private static final TypeReference<Map<String, String>> TYPE = new TypeReference<>() { };
 
     private final SettingsRepository settings;
@@ -34,13 +40,17 @@ public class PanelHashes {
 
     /** True if this content differs from what was last sent to the message. */
     public boolean changed(long messageId, MessageEditData data) {
-        return !hash(data).equals(hashes().get(Long.toString(messageId)));
+        String stored = hashes().get(Long.toString(messageId));
+        return stored == null || !hash(data).equals(hashOf(stored));
     }
 
     /** Records what the message now shows. */
     public synchronized void remember(long messageId, MessageEditData data) {
+        long now = java.time.Instant.now().getEpochSecond();
+        long oldest = now - KEEP_FOR.toSeconds();
         Map<String, String> map = new HashMap<>(hashes());
-        map.put(Long.toString(messageId), hash(data));
+        map.values().removeIf(v -> editedAt(v, now) < oldest);
+        map.put(Long.toString(messageId), hash(data) + "@" + now);
         settings.put(SETTINGS_KEY, map, null);
         cache = new ConcurrentHashMap<>(map);
     }
@@ -49,9 +59,32 @@ public class PanelHashes {
         Map<String, String> c = cache;
         if (c == null) {
             c = new ConcurrentHashMap<>(settings.get(SETTINGS_KEY, TYPE).orElseGet(Map::of));
+            // Entries saved before timestamps were added: count them as edited now, so they're
+            // dropped 30 days from here unless their message is edited again.
+            String stamp = "@" + java.time.Instant.now().getEpochSecond();
+            c.replaceAll((k, v) -> v.indexOf('@') < 0 ? v + stamp : v);
             cache = c;
         }
         return c;
+    }
+
+    /** The hash part of a stored entry (entries from before timestamps were added are the hash alone). */
+    static String hashOf(String stored) {
+        int at = stored.indexOf('@');
+        return at < 0 ? stored : stored.substring(0, at);
+    }
+
+    /** When the entry was last edited (an unreadable time counts as now). */
+    static long editedAt(String stored, long now) {
+        int at = stored.indexOf('@');
+        if (at < 0) {
+            return now;
+        }
+        try {
+            return Long.parseLong(stored.substring(at + 1));
+        } catch (NumberFormatException e) {
+            return now;
+        }
     }
 
     static String hash(MessageEditData data) {

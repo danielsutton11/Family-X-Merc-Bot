@@ -300,4 +300,32 @@ class PauseAndEndTest extends E2eTest {
         assertThat(settingsStore.get("test.value", Integer.class)).contains(7);
         assertThat(settingsStore.get("test.missing", Integer.class)).isEmpty();
     }
+
+    @Autowired com.familyx.mercbot.discord.PanelHashes panelHashes;
+
+    @Test
+    void messageFingerprintsSkipNoOpEditsAndDropOnesUnusedFor30Days() {
+        Object target = org.springframework.aop.support.AopUtils.isAopProxy(panelHashes)
+                ? org.springframework.test.util.AopTestUtils.getUltimateTargetObject(panelHashes) : panelHashes;
+        long old = Instant.now().minus(Duration.ofDays(31)).getEpochSecond();
+        var a = new net.dv8tion.jda.api.utils.messages.MessageEditBuilder().setContent("a").build();
+        var b = new net.dv8tion.jda.api.utils.messages.MessageEditBuilder().setContent("b").build();
+        // An entry from before timestamps, and one not edited for 31 days.
+        panelHashes.remember(1, a);
+        @SuppressWarnings("unchecked")
+        var saved = (java.util.Map<String, String>) settingsStore.get("discord.messageHashes",
+                new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, String>>() { }).orElseThrow();
+        String bareHash = saved.get("1").substring(0, saved.get("1").indexOf('@'));
+        settingsStore.put("discord.messageHashes", java.util.Map.of("10", bareHash, "11", bareHash + "@" + old), null);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "cache", null);
+
+        assertThat(panelHashes.changed(10, a)).as("old-style entry still recognised").isFalse();
+        assertThat(panelHashes.changed(10, b)).isTrue();
+        panelHashes.remember(12, b);
+        var now = settingsStore.get("discord.messageHashes",
+                new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, String>>() { }).orElseThrow();
+        assertThat(now).containsKeys("10", "12").doesNotContainKey("11");
+        assertThat(now.get("10")).as("old-style entry now has a time").contains("@");
+        assertThat(panelHashes.changed(12, b)).isFalse();
+    }
 }

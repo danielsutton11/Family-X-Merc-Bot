@@ -712,14 +712,22 @@ class MoneyFlowTest extends E2eTest {
     @Test
     void interimInvoicesCatchUpAndNeverRepeat() {
         Contract c = gold(1, TAMSIN);
-        jdbc.sql("UPDATE contract SET ends_at = NULL, hits_per_target = NULL WHERE id = ?").param(c.id()).update();
+        // A time-window contract with no end. Mode too, not just the counts: left in hit-count mode,
+        // the contract clock the placement started in the background could see "1 of 1 hits done"
+        // and complete it, and then no interim invoice is due (this made the test flaky).
+        jdbc.sql("UPDATE contract SET mode = 'DURATION', ends_at = NULL, hits_per_target = NULL WHERE id = ?")
+                .param(c.id()).update();
         jdbc.sql("UPDATE contract_target SET hits_required = NULL WHERE contract_id = ?").param(c.id()).update();
+        clock.run(); // anything the clock would do in the background has happened: it must leave this alone
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
         hosp(VEXA, CAPX, TAMSIN, T20);
         pollAttacks();
         assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
 
         // The hit is in the current period: nothing to bill yet, however often the job runs.
         Instant hitAt = one("SELECT started FROM hit", java.sql.Timestamp.class).toInstant();
+        clock.run();
+        assertThat(reload(c).status()).as("no end and no hit count: still running").isEqualTo("ACTIVE");
         invoices.periodClose(hitAt);
         assertThat(count("SELECT count(*) FROM invoice")).isZero();
 

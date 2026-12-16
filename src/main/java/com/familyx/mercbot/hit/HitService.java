@@ -112,13 +112,18 @@ public class HitService {
         // minutes every pass, so most fights in them are already known.
         Set<Long> seen = new HashSet<>(hits.seenAmong(fights.stream()
                 .map(x -> x.finish()).filter(a -> a.attackerId() != null).map(TornAttack::id).toList()));
+        // Same for who's a merc: one read per pass, not one per fight (most fights aren't by mercs).
+        Map<Long, Merc> activeMercs = new HashMap<>();
+        for (Merc m : mercs.findActive()) {
+            activeMercs.put(m.tornId(), m);
+        }
         for (TornAttack.Fight fight : fights) {
             TornAttack fin = fight.finish();
             if (fin.ended() != null && fin.ended().isAfter(settledBefore)) {
                 continue;
             }
             try {
-                if (handle(fight, seen)) {
+                if (handle(fight, seen, activeMercs)) {
                     recorded++;
                 }
             } catch (Exception e) {
@@ -131,12 +136,12 @@ public class HitService {
         return recorded;
     }
 
-    private boolean handle(TornAttack.Fight fight, Set<Long> seen) {
+    private boolean handle(TornAttack.Fight fight, Set<Long> seen, Map<Long, Merc> activeMercs) {
         TornAttack f = fight.finish();
         if (f.attackerId() == null || !seen.add(f.id())) {
             return false; // no attacker, already recorded, or already handled in this batch
         }
-        Merc starter = mercs.findByTorn(f.attackerId()).filter(Merc::active).orElse(null);
+        Merc starter = activeMercs.get(f.attackerId());
         if (starter == null) {
             return false; // not a merc: outside the service (phase 5)
         }

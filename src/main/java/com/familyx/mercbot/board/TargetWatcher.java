@@ -93,9 +93,11 @@ public class TargetWatcher {
         int reads = syncRosters(now);
         // Running targets, plus those of contracts starting within 15 minutes: they go on the board
         // early (claimable) if they'll be hittable at the start, so their status is needed now.
-        List<BoardTarget> running = new ArrayList<>(targets.running());
+        List<BoardTarget> runningOnly = targets.running();
+        List<BoardTarget> startingSoon = targets.startingWithin(BoardRules.PRE_START);
+        List<BoardTarget> running = new ArrayList<>(runningOnly);
         java.util.Set<Long> seen = new java.util.HashSet<>(running.stream().map(BoardTarget::id).toList());
-        targets.startingWithin(BoardRules.PRE_START).stream().filter(t -> seen.add(t.id())).forEach(running::add);
+        startingSoon.stream().filter(t -> seen.add(t.id())).forEach(running::add);
         if (running.isEmpty() && reads == 0) {
             // Nothing to watch: look less often, and redraw the boards straight away on going idle
             // (so they clear) and then once a minute.
@@ -139,7 +141,11 @@ public class TargetWatcher {
         // Rows also change with time alone (coming out of hospital), so redraw at least every 2 s.
         if (reads > 0 || !lastRefresh.plus(REFRESH_AT_LEAST).isAfter(now)) {
             lastRefresh = now;
-            boards.refresh();
+            if (reads > 0) {
+                boards.refresh(); // statuses just changed: read them fresh
+            } else {
+                boards.refresh(runningOnly, startingSoon); // nothing written since these were read
+            }
         }
     }
 

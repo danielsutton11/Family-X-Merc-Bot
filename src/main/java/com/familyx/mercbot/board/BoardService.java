@@ -161,13 +161,27 @@ public class BoardService {
     }
 
     /** Recomputes every board, pings for targets that came back, and edits boards that changed. */
-    public synchronized void refresh() {
+    public void refresh() {
+        refresh(null, null);
+    }
+
+    /**
+     * As {@link #refresh()}, from target lists the caller has just read (the target watcher, when
+     * nothing was written since), so they aren't read twice. Null means read them now.
+     */
+    public synchronized void refresh(List<BoardTarget> runningNow, List<BoardTarget> startingNow) {
         Instant now = Instant.now();
-        List<BoardTarget> running = targets.running();
-        ClaimService.Sweep sweep = claims.sweep(running, targets.startingWithin(BoardRules.PRE_START), now);
+        List<BoardTarget> running = runningNow != null ? runningNow : targets.running();
+        List<BoardTarget> starting = startingNow != null ? startingNow : targets.startingWithin(BoardRules.PRE_START);
+        ClaimService.Sweep sweep = claims.sweep(running, starting, now);
         openClaims = sweep.open();
         List<Tier> active = tiers.findActive();
-        Map<Integer, List<BoardTarget>> byTier = byTier(running, active);
+        java.util.Set<Long> mercMe = targets.mercMeContracts();
+        Map<Integer, List<BoardTarget>> byTier = byTier(running, active, mercMe);
+        // The boards' "coming out" line looks as far ahead as claims open early (both 15 minutes),
+        // so the same list serves; read once for every tier instead of once per tier.
+        Map<Integer, List<BoardTarget>> soonByTier = COMING_OUT.equals(BoardRules.PRE_START)
+                ? byTier(starting, active, mercMe) : byTier(targets.startingWithin(COMING_OUT), active, mercMe);
         // Verdicts once per target: a target can sit on two boards (a Gold row billed at Silver).
         Map<Long, Verdict> verdicts = new HashMap<>();
         Map<Long, Verdict> befores = new HashMap<>();
@@ -207,7 +221,7 @@ public class BoardService {
         announcedEarly.retainAll(verdicts.keySet()); // forget targets whose contract is over
         for (Tier tier : active) {
             List<BoardTarget> list = byTier.getOrDefault(tier.id(), List.of());
-            Board board = build(tier, list, now);
+            Board board = build(tier, list, now, soonByTier.getOrDefault(tier.id(), List.of()));
             List<BoardTarget> back = new ArrayList<>();
             for (BoardTarget t : list) {
                 if (backNow.contains(t.id()) || comingUp.containsKey(t.id())) {
@@ -250,7 +264,11 @@ public class BoardService {
      * revivable Gold target is billed at (it's the same row, so one claim covers both boards).
      */
     private Map<Integer, List<BoardTarget>> byTier(List<BoardTarget> running, List<Tier> active) {
-        java.util.Set<Long> mercMe = targets.mercMeContracts();
+        return byTier(running, active, targets.mercMeContracts());
+    }
+
+    private static Map<Integer, List<BoardTarget>> byTier(List<BoardTarget> running, List<Tier> active,
+                                                          java.util.Set<Long> mercMe) {
         Map<Integer, List<BoardTarget>> byTier = new HashMap<>();
         for (BoardTarget t : running) {
             byTier.computeIfAbsent(t.tierId(), k -> new ArrayList<>()).add(t);
@@ -262,6 +280,11 @@ public class BoardService {
 
     /** The board for one tier, from its running targets. */
     public Board build(Tier tier, List<BoardTarget> list, Instant now) {
+        return build(tier, list, now, startingSoon(tier));
+    }
+
+    /** As above, with the tier's targets of contracts starting within 15 minutes already to hand. */
+    Board build(Tier tier, List<BoardTarget> list, Instant now, List<BoardTarget> soon) {
         boolean claimsOn = settings.claimsOn();
         java.time.Duration window = java.time.Duration.ofMinutes(settings.claimShowEarlyMinutes());
         List<BoardTarget> shown = new ArrayList<>();
@@ -270,7 +293,7 @@ public class BoardService {
         java.util.Set<Long> comingOut = new java.util.HashSet<>(); // target players, once each
         // Contracts starting soon count too. With claims on, their targets who'll be hittable at the
         // start are on the board already, claimable, so mercs can line up for the start.
-        for (BoardTarget t : startingSoon(tier)) {
+        for (BoardTarget t : soon) {
             if (BoardRules.comingOut(t, now, COMING_OUT)) {
                 comingOut.add(t.tornId());
             }
