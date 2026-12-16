@@ -107,13 +107,18 @@ public class HitService {
             }
         }
         int recorded = 0;
-        for (TornAttack.Fight fight : TornAttack.fights(batch)) {
+        List<TornAttack.Fight> fights = TornAttack.fights(batch);
+        // One query for the whole batch instead of one per fight: the logs re-read the last few
+        // minutes every pass, so most fights in them are already known.
+        Set<Long> seen = new HashSet<>(hits.seenAmong(fights.stream()
+                .map(x -> x.finish()).filter(a -> a.attackerId() != null).map(TornAttack::id).toList()));
+        for (TornAttack.Fight fight : fights) {
             TornAttack fin = fight.finish();
             if (fin.ended() != null && fin.ended().isAfter(settledBefore)) {
                 continue;
             }
             try {
-                if (handle(fight)) {
+                if (handle(fight, seen)) {
                     recorded++;
                 }
             } catch (Exception e) {
@@ -126,10 +131,10 @@ public class HitService {
         return recorded;
     }
 
-    private boolean handle(TornAttack.Fight fight) {
+    private boolean handle(TornAttack.Fight fight, Set<Long> seen) {
         TornAttack f = fight.finish();
-        if (f.attackerId() == null || hits.seen(f.id())) {
-            return false;
+        if (f.attackerId() == null || !seen.add(f.id())) {
+            return false; // no attacker, already recorded, or already handled in this batch
         }
         Merc starter = mercs.findByTorn(f.attackerId()).filter(Merc::active).orElse(null);
         if (starter == null) {

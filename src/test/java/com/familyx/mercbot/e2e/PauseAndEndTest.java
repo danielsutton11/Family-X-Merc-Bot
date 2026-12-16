@@ -250,4 +250,19 @@ class PauseAndEndTest extends E2eTest {
         assertThat(panels.contractHelp(c.ref()).getFields()).extracting(f -> f.getValue())
                 .anyMatch(v -> v.contains("due in 1 hour."));
     }
+
+    @Autowired com.familyx.mercbot.hit.HitRepository hitRepo;
+
+    @Test
+    void reReadingTheAttackLogChecksRecordedHitsInOneQueryAndNeverDoubleCounts() {
+        Contract c = placeHits(REQ_D, "Gold", 2, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        hosp(VEXA, CAPX, TAMSIN, Instant.now().minusSeconds(400));
+        pollAttacks();
+        pollAttacks(); // the overlap re-reads the same fight
+        assertThat(count("SELECT count(*) FROM hit")).isEqualTo(1);
+        long recorded = jdbc.sql("SELECT starter_attack_id FROM hit").query(Long.class).single();
+        assertThat(hitRepo.seenAmong(List.of(recorded, 999999999L))).containsExactly(recorded);
+        assertThat(hitRepo.seenAmong(List.of())).isEmpty();
+    }
 }

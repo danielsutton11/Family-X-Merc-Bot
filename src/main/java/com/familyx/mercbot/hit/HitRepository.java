@@ -33,9 +33,13 @@ public class HitRepository {
         this.jdbc = jdbc;
     }
 
-    public boolean seen(long attackId) {
-        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM hit WHERE starter_attack_id = ?)").param(attackId)
-                .query(Boolean.class).single();
+    /** Which of these attack ids already have a hit recorded. One query for a whole batch. */
+    public List<Long> seenAmong(java.util.Collection<Long> attackIds) {
+        if (attackIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("SELECT starter_attack_id FROM hit WHERE starter_attack_id = ANY(?)")
+                .param(attackIds.toArray(new Long[0])).query(Long.class).list();
     }
 
     public Terms terms(long contractId) {
