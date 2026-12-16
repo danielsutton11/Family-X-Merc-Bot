@@ -265,4 +265,39 @@ class PauseAndEndTest extends E2eTest {
         assertThat(hitRepo.seenAmong(List.of(recorded, 999999999L))).containsExactly(recorded);
         assertThat(hitRepo.seenAmong(List.of())).isEmpty();
     }
+
+    @Test
+    void attackLogsArentReadWhenNothingCouldCount() {
+        torn.calls.clear();
+        pollAttacks();
+        assertThat(torn.calls).as("no contracts at all").noneMatch(p -> p.contains("/attacks"));
+
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        pollAttacks();
+        assertThat(torn.calls).as("a live contract").anyMatch(p -> p.contains("/attacks"));
+
+        end(c);
+        endedAgo(c, Duration.ofMinutes(45));
+        jdbc.sql("UPDATE contract SET final_pending = FALSE").update();
+        torn.calls.clear();
+        pollAttacks();
+        assertThat(torn.calls).as("ended 45 minutes ago, invoice out").noneMatch(p -> p.contains("/attacks"));
+    }
+
+    @Autowired com.familyx.mercbot.settings.SettingsRepository settingsStore;
+
+    @Test
+    void settingsAreKeptInMemoryButWritesApplyAtOnce() {
+        settingsStore.put("test.value", 5, null);
+        assertThat(settingsStore.get("test.value", Integer.class)).contains(5);
+        settingsStore.put("test.value", 6, null);
+        assertThat(settingsStore.get("test.value", Integer.class)).as("a write through the bot").contains(6);
+        jdbc.sql("UPDATE settings SET value = '7'::jsonb WHERE key = 'test.value'").update();
+        assertThat(settingsStore.get("test.value", Integer.class)).as("a hand edit waits for the copy to run out")
+                .contains(6);
+        settingsStore.clearCache();
+        assertThat(settingsStore.get("test.value", Integer.class)).contains(7);
+        assertThat(settingsStore.get("test.missing", Integer.class)).isEmpty();
+    }
 }

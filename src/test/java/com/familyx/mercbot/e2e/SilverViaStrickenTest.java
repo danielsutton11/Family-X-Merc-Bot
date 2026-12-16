@@ -185,6 +185,7 @@ class SilverViaStrickenTest extends E2eTest {
         jdbc.sql("INSERT INTO settings (key, value) VALUES (?, to_jsonb(?::bigint)) "
                 + "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").params("attacks.cursor." + MEDX, weeksAgo).update();
         jdbc.sql("UPDATE settings SET value = to_jsonb(?::bigint) WHERE key LIKE 'attacks.cursor.%'").param(weeksAgo).update();
+        settingsRepo.clearCache();
         torn.attack(MEDX, SHADE, TAMSIN, "Hospitalized", T20, T20.plusSeconds(30), true, null);
         pollAttacks();
         assertThat(rows("SELECT id FROM hit")).hasSize(1);
@@ -195,9 +196,11 @@ class SilverViaStrickenTest extends E2eTest {
 
     @Test
     void anEmptyReadStillMovesTheCursorOn() {
+        silver(false); // a live contract, so the logs are read at all
         long weeksAgo = Instant.now().minus(Duration.ofDays(25)).getEpochSecond();
         jdbc.sql("INSERT INTO settings (key, value) VALUES (?, to_jsonb(?::bigint)) "
                 + "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").params("attacks.cursor." + MEDX, weeksAgo).update();
+        settingsRepo.clearCache();
         pollAttacks();
         long cursor = jdbc.sql("SELECT value::text::bigint FROM settings WHERE key = ?").param("attacks.cursor." + MEDX)
                 .query(Long.class).single();

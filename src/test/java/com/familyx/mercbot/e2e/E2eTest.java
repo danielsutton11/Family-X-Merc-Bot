@@ -124,6 +124,7 @@ public abstract class E2eTest {
                 jdbc.sql(statement).update();
             }
         }
+        settingsRepo.clearCache(); // the tables were wiped and re-seeded directly
         torn.reset();
         bsp.reset();
         dms.reset();
@@ -316,10 +317,19 @@ public abstract class E2eTest {
 
     /** One target-watcher pass, reading every target again (as if its check interval had passed). */
     protected void watch() {
+        wakeWatcher();
         forget(watcher, "lastFetch");
         forget(requests, "identities");
         watcher.tick();
         boards.refresh();
+    }
+
+    /** Takes the watcher out of its idle slow-down, so the next tick looks straight away. */
+    protected void wakeWatcher() {
+        Object target = org.springframework.aop.support.AopUtils.isAopProxy(watcher)
+                ? org.springframework.test.util.AopTestUtils.getUltimateTargetObject(watcher) : watcher;
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "idle", false);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "nextIdleLook", null);
     }
 
     /** The board for a tier as it stands now. */

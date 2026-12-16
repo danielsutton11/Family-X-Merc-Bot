@@ -67,6 +67,9 @@ public class AttackPoller {
 
     @Scheduled(fixedDelay = 30_000, initialDelay = 45_000)
     public void tick() {
+        if (!needed()) {
+            return; // nothing a hit could count towards: no Torn calls (the read floor covers the gap)
+        }
         Instant started = Instant.now();
         boolean anyRead = false;
         Map<Long, TornAttack> combined = new java.util.LinkedHashMap<>();
@@ -115,6 +118,21 @@ public class AttackPoller {
             // read (no leader key with faction access) doesn't hold everyone else's claims up.
             hits.judgeClaims(started.minusSeconds(300)); // a fight only shows in the log once it ends
         }
+    }
+
+    /**
+     * Whether the attack logs need reading: a contract is live or paused, or starts within 15 minutes
+     * (claims open early), a final invoice is waiting, a contract ended in the last 30 minutes
+     * (grace, kept claims and the 5-minute re-read), or a claim is still waiting to be judged.
+     */
+    public boolean needed() {
+        return jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM contract WHERE status IN ('ACTIVE', 'PAUSED')
+                                         AND (starts_at IS NULL OR starts_at <= now() + interval '15 minutes'))
+                            OR EXISTS (SELECT 1 FROM contract WHERE final_pending)
+                            OR EXISTS (SELECT 1 FROM contract WHERE ended_at > now() - interval '30 minutes')
+                            OR EXISTS (SELECT 1 FROM claim WHERE outcome IS NULL)""")
+                .query(Boolean.class).single();
     }
 
     /** Tells leaders when a faction's unreadable log has been holding up final invoices for a while. */

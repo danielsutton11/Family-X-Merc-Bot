@@ -34,6 +34,11 @@ public class TargetWatcher {
     /** While the key pool is busy, single players on the boards are checked no faster than this. */
     static final Duration BUSY_FAST = Duration.ofSeconds(20);
     private static final Duration REFRESH_AT_LEAST = Duration.ofSeconds(2);
+    /** With nothing running or starting soon: look every 5 s and redraw the (empty) boards once a minute. */
+    static final Duration IDLE_LOOK = Duration.ofSeconds(5);
+    static final Duration IDLE_REFRESH = Duration.ofMinutes(1);
+    /** A war contract's faction roster is locked once the war is matched: re-read only this often. */
+    static final Duration LOCKED_ROSTER = Duration.ofHours(1);
 
     private final TargetRepository targets;
     private final TornKeyPool pool;
@@ -71,8 +76,16 @@ public class TargetWatcher {
         }
     }
 
+    private Instant nextIdleLook;
+    private boolean idle;
+    /** War contracts whose roster has been read since they started. */
+    private final Set<Long> rosterReadAfterStart = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private void run() {
         Instant now = Instant.now();
+        if (idle && nextIdleLook != null && now.isBefore(nextIdleLook)) {
+            return;
+        }
         fast = Duration.ofSeconds(settings.boardFastSeconds());
         slow = Duration.ofSeconds(settings.boardSlowSeconds());
         BoardRules.warLock(Duration.ofSeconds(settings.warLockSeconds()));
@@ -83,6 +96,20 @@ public class TargetWatcher {
         List<BoardTarget> running = new ArrayList<>(targets.running());
         java.util.Set<Long> seen = new java.util.HashSet<>(running.stream().map(BoardTarget::id).toList());
         targets.startingWithin(BoardRules.PRE_START).stream().filter(t -> seen.add(t.id())).forEach(running::add);
+        if (running.isEmpty() && reads == 0) {
+            // Nothing to watch: look less often, and redraw the boards straight away on going idle
+            // (so they clear) and then once a minute.
+            boolean justIdle = !idle;
+            idle = true;
+            nextIdleLook = now.plus(IDLE_LOOK);
+            if (justIdle || !lastRefresh.plus(IDLE_REFRESH).isAfter(now)) {
+                lastRefresh = now;
+                boards.refresh();
+            }
+            return;
+        }
+        idle = false;
+        nextIdleLook = null;
 
         // Group by the faction to read (one members call covers everyone in it); no faction → profile call.
         Map<Long, List<BoardTarget>> byFaction = new HashMap<>();
@@ -209,8 +236,23 @@ public class TargetWatcher {
     /** "All members" contracts follow the faction: joiners are added, leavers dropped. */
     private int syncRosters(Instant now) {
         int reads = 0;
-        for (RosterContract rc : targets.allMemberContracts()) {
-            if (!due("r" + rc.contractId(), List.of(), now, fast)) {
+        List<RosterContract> rosters = targets.allMemberContracts();
+        rosterReadAfterStart.retainAll(rosters.stream().map(RosterContract::contractId).toList());
+        for (RosterContract rc : rosters) {
+            if (rc.warLocked()) {
+                // Matched for a ranked war: nobody can join or leave. Read it once when set up, once
+                // more when it starts, then hourly in case the contract runs past the war's end.
+                boolean started = rc.startsAt() == null || !rc.startsAt().isAfter(now);
+                Instant last = lastFetch.get("r" + rc.contractId());
+                boolean needStartRead = started && !rosterReadAfterStart.contains(rc.contractId());
+                if (last != null && !needStartRead && last.plus(LOCKED_ROSTER).isAfter(now)) {
+                    continue;
+                }
+                lastFetch.put("r" + rc.contractId(), now);
+                if (started) {
+                    rosterReadAfterStart.add(rc.contractId());
+                }
+            } else if (!due("r" + rc.contractId(), List.of(), now, fast)) {
                 continue;
             }
             reads++;

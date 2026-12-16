@@ -148,16 +148,27 @@ public class TargetRepository {
     }
 
     /** A running "All members" faction contract, whose roster follows the faction. */
-    public record RosterContract(long contractId, long factionId, Integer hitsPerTarget) { }
+    public record RosterContract(long contractId, long factionId, Integer hitsPerTarget, Instant startsAt,
+                                 boolean warLocked) { }
+
+    /**
+     * Scenarios where the target faction is in a ranked war (scheduled or active), so its roster
+     * is locked: A (your own faction at war), B (your war enemy), G (at war with someone else),
+     * WAR_ACTIVE.
+     */
+    static final java.util.Set<String> WAR_SCENARIOS = java.util.Set.of("A", "B", "G", "WAR_ACTIVE");
 
     public List<RosterContract> allMemberContracts() {
         return jdbc.sql("""
-                        SELECT id, target_faction_id, hits_per_target FROM contract
+                        SELECT id, target_faction_id, hits_per_target, starts_at, scenario FROM contract
                         WHERE status IN ('ACTIVE', 'PAUSED') AND target_kind = 'FACTION' AND member_selection = 'ALL'
                           AND target_faction_id IS NOT NULL AND (ends_at IS NULL OR ends_at > now())""")
                 .query((rs, n) -> {
                     int h = rs.getInt("hits_per_target");
-                    return new RosterContract(rs.getLong("id"), rs.getLong("target_faction_id"), rs.wasNull() ? null : h);
+                    Integer hits = rs.wasNull() ? null : h;
+                    java.sql.Timestamp start = rs.getTimestamp("starts_at");
+                    return new RosterContract(rs.getLong("id"), rs.getLong("target_faction_id"), hits,
+                            start == null ? null : start.toInstant(), WAR_SCENARIOS.contains(rs.getString("scenario")));
                 })
                 .list();
     }

@@ -99,6 +99,52 @@ class ContractChangesTest extends E2eTest {
     }
 
     @Test
+    void aWarContractsLockedRosterIsntReReadFromTornEveryPass() {
+        Instant warStart = Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS);
+        Contract c = warSwitchContract(warStart);
+        jdbc.sql("UPDATE contract SET all_members_at = now() - interval '1 minute' WHERE id = ?").param(c.id()).update();
+        clock.run();
+        assertThat(reload(c).allMembers()).isTrue();
+
+        watch(); // first read
+        java.util.function.Supplier<Long> rosterCalls = () -> torn.calls.stream()
+                .filter(p -> p.equals("/faction/" + BC + "/members")).count();
+        long before = rosterCalls.get();
+        target(D, "Dave", BC);
+        lastRosterRead(c, Duration.ofMinutes(2)); // past the normal 60 s, well inside the hour
+        wakeWatcher();
+        watcher.tick();
+        assertThat(rosterCalls.get()).as("locked for the war: not read again").isEqualTo(before);
+        assertThat(activeTargets(c)).doesNotContain(D);
+
+        lastRosterRead(c, Duration.ofMinutes(61));
+        wakeWatcher();
+        watcher.tick();
+        assertThat(rosterCalls.get()).as("hourly safety read").isEqualTo(before + 1);
+    }
+
+    @Test
+    void aNonWarAllMembersContractStillFollowsItsRosterEveryMinute() {
+        Contract c = factionContract();
+        watch();
+        target(D, "Dave", BC);
+        lastRosterRead(c, Duration.ofMinutes(2));
+        wakeWatcher();
+        watcher.tick();
+        assertThat(activeTargets(c)).contains(D);
+    }
+
+    /** Pretends the watcher last read this contract's roster {@code ago}. */
+    @SuppressWarnings("unchecked")
+    private void lastRosterRead(Contract c, Duration ago) {
+        Object target = org.springframework.aop.support.AopUtils.isAopProxy(watcher)
+                ? org.springframework.test.util.AopTestUtils.getUltimateTargetObject(watcher) : watcher;
+        var map = (java.util.Map<String, Instant>) org.springframework.test.util.ReflectionTestUtils
+                .getField(target, "lastFetch");
+        map.put("r" + c.id(), Instant.now().minus(ago));
+    }
+
+    @Test
     void choosingMembersStopsTheSwitchAtWarStart() {
         Contract c = warSwitchContract(Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
         targetRepo.chooseMembers(c.id(), List.of(A, B));
