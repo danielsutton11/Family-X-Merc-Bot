@@ -84,8 +84,8 @@ public class BspService {
         if (tornIds.isEmpty()) {
             return out;
         }
-        String in = String.join(",", tornIds.stream().map(String::valueOf).toList());
-        jdbc.sql("SELECT target_torn_id, tbs FROM bsp_prediction WHERE tbs > 0 AND target_torn_id IN (" + in + ")")
+        jdbc.sql("SELECT target_torn_id, tbs FROM bsp_prediction WHERE tbs > 0 AND target_torn_id = ANY(?)")
+                .param(tornIds.toArray(new Long[0]))
                 .query((org.springframework.jdbc.core.RowCallbackHandler) rs ->
                         out.put(rs.getLong("target_torn_id"), rs.getLong("tbs")));
         return out;

@@ -262,7 +262,12 @@ public class ControlPanelService {
 
     /** The read-only card mercs see: no requester, price, bill or buttons. */
     public net.dv8tion.jda.api.entities.MessageEmbed mercCard(Contract c) {
-        var panel = render(c).getEmbeds().get(0);
+        return mercCard(c, render(c));
+    }
+
+    /** As above, from the panel already drawn for this refresh. */
+    net.dv8tion.jda.api.entities.MessageEmbed mercCard(Contract c, MessageEditData drawn) {
+        var panel = drawn.getEmbeds().get(0);
         Tier tier = tiers.find(c.tierId()).orElse(null);
         String tierName = tier == null ? "Tier" : tier.name();
         EmbedBuilder eb = new EmbedBuilder().setColor(tier == null ? Panels.PRIVATE : new Color(tier.colour()));
@@ -316,8 +321,8 @@ public class ControlPanelService {
                 return;
             }
             Contract c = found.get();
-            refreshContractsCard(api, c);
-            MessageEditData data = render(c);
+            MessageEditData data = render(c); // drawn once: the #active-contracts card is built from it
+            refreshContractsCard(api, c, data);
             if (c.panelMessageId() != null) {
                 ThreadChannel thread = c.threadId() == null ? null : api.getThreadChannelById(c.threadId());
                 if (thread != null && hashes.changed(c.panelMessageId(), data)) {
@@ -343,12 +348,12 @@ public class ControlPanelService {
         }
     }
 
-    private void refreshContractsCard(JDA api, Contract c) {
+    private void refreshContractsCard(JDA api, Contract c, MessageEditData panel) {
         if (c.contractsCardId() == null || !c.open()) {
             return;
         }
         TextChannel ch = contractsChannel(api);
-        MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c)).build();
+        MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c, panel)).build();
         if (ch != null && hashes.changed(c.contractsCardId(), data)) {
             ch.editMessageById(c.contractsCardId(), data).queue(m -> hashes.remember(c.contractsCardId(), data),
                     e -> log.info("Couldn't update the #active-contracts card for {}: {}", c.ref(), e.getMessage()));

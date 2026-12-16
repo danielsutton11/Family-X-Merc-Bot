@@ -328,4 +328,17 @@ public class ReportRepository {
         Timestamp t = rs.getTimestamp(col);
         return t == null ? null : t.toInstant();
     }
+
+    /**
+     * Changes whenever anything the leaderboard shows could have: a hit recorded or its verdict
+     * changed (accepting a rejected hit), hospital times filled in, or a merc's name or status.
+     */
+    public String leaderboardFingerprint() {
+        return jdbc.sql("""
+                        SELECT (SELECT count(*) FILTER (WHERE accepted) || ':' || coalesce(max(id), 0) || ':'
+                                       || coalesce(sum(hosp_seconds) FILTER (WHERE accepted), 0) FROM hit)
+                               || ':' || (SELECT coalesce(md5(string_agg(torn_id || '/' || coalesce(name, '') || '/' || status,
+                                                                    ',' ORDER BY torn_id)), '') FROM merc)""")
+                .query(String.class).single();
+    }
 }

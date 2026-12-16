@@ -94,22 +94,45 @@ public class BoardService {
     private final Map<Integer, List<Long>> pageIds = new ConcurrentHashMap<>();
     /** Open claims by target row, as of the last refresh. */
     private volatile Map<Long, ClaimRepository.OpenClaim> openClaims = Map.of();
-    /** Each target's recent verdicts, so a hit can be judged on how the target stood when it started. */
-    private final Map<Long, java.util.Deque<java.util.Map.Entry<Instant, Verdict>>> history = new ConcurrentHashMap<>();
-    private static final java.time.Duration HISTORY = java.time.Duration.ofMinutes(5);
-
     /**
-     * How the target stood at {@code at}: the last verdict recorded at or before it, or empty if
-     * the bot has no record that far back (just restarted, or the attack is too old).
+     * Each target's recent verdicts, so a hit can be judged on how the target stood when it started.
+     * Only changes are stored (a verdict holds until the next one), plus when the board last saw it.
      */
-    public Optional<Verdict> verdictAt(long targetId, Instant at) {
-        java.util.Deque<java.util.Map.Entry<Instant, Verdict>> h = history.get(targetId);
-        if (h == null) {
-            return Optional.empty();
+    private final Map<Long, VerdictHistory> history = new ConcurrentHashMap<>();
+    private static final java.time.Duration HISTORY = java.time.Duration.ofMinutes(5);
+    /** How long a finished target's history is kept, for hits judged late (an attack log held up). */
+    private static final java.time.Duration KEEP_HISTORY = java.time.Duration.ofHours(24);
+
+    /** One target's verdicts over the last {@link #HISTORY}: changes only, and when it was last seen. */
+    static final class VerdictHistory {
+        private final java.util.ArrayDeque<java.util.Map.Entry<Instant, Verdict>> changes = new java.util.ArrayDeque<>();
+        private Instant lastSeen;
+
+        synchronized void record(Instant now, Verdict v) {
+            if (changes.isEmpty() || changes.peekLast().getValue() != v) {
+                changes.addLast(java.util.Map.entry(now, v));
+            }
+            lastSeen = now;
+            // Keep the last change at or before the window's start (it says how things stood
+            // then) and everything after it.
+            Instant cutoff = now.minus(HISTORY);
+            while (changes.size() > 1) {
+                var it = changes.iterator();
+                it.next();
+                if (it.next().getKey().isAfter(cutoff)) {
+                    break;
+                }
+                changes.pollFirst();
+            }
         }
-        synchronized (h) {
+
+        /** How the target stood at {@code at}, if that's inside the window and after it was first seen. */
+        synchronized Optional<Verdict> at(Instant at) {
+            if (lastSeen == null || at.isBefore(lastSeen.minus(HISTORY))) {
+                return Optional.empty();
+            }
             Verdict found = null;
-            for (java.util.Map.Entry<Instant, Verdict> e : h) {
+            for (java.util.Map.Entry<Instant, Verdict> e : changes) {
                 if (e.getKey().isAfter(at)) {
                     break;
                 }
@@ -117,17 +140,30 @@ public class BoardService {
             }
             return Optional.ofNullable(found);
         }
+
+        synchronized boolean seenBefore(Instant t) {
+            return lastSeen == null || lastSeen.isBefore(t);
+        }
+    }
+
+    /**
+     * How the target stood at {@code at}: the last verdict recorded at or before it, or empty if
+     * the bot has no record that far back (just restarted, or the attack is too old).
+     */
+    public Optional<Verdict> verdictAt(long targetId, Instant at) {
+        VerdictHistory h = history.get(targetId);
+        return h == null ? Optional.empty() : h.at(at);
     }
 
     private void remember(long targetId, Instant now, Verdict v) {
-        java.util.Deque<java.util.Map.Entry<Instant, Verdict>> h =
-                history.computeIfAbsent(targetId, k -> new java.util.ArrayDeque<>());
-        synchronized (h) {
-            h.addLast(java.util.Map.entry(now, v));
-            while (!h.isEmpty() && h.peekFirst().getKey().isBefore(now.minus(HISTORY)) && h.size() > 1) {
-                h.pollFirst();
-            }
-        }
+        history.computeIfAbsent(targetId, k -> new VerdictHistory()).record(now, v);
+    }
+
+    /** Drops what the board kept about targets that are no longer running. */
+    private void forgetFinished(java.util.Set<Long> running, Instant now) {
+        lastVerdict.keySet().retainAll(running);
+        Instant keepAfter = now.minus(KEEP_HISTORY);
+        history.entrySet().removeIf(e -> !running.contains(e.getKey()) && e.getValue().seenBefore(keepAfter));
     }
 
     /** Each target's verdict at the last refresh, to spot targets coming back. */
@@ -219,6 +255,7 @@ public class BoardService {
             }
         }
         announcedEarly.retainAll(verdicts.keySet()); // forget targets whose contract is over
+        forgetFinished(verdicts.keySet(), now);
         for (Tier tier : active) {
             List<BoardTarget> list = byTier.getOrDefault(tier.id(), List.of());
             Board board = build(tier, list, now, soonByTier.getOrDefault(tier.id(), List.of()));

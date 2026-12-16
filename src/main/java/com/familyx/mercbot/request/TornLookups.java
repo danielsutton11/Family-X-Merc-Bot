@@ -84,6 +84,8 @@ public class TornLookups {
                 throw e;
             }
         }
+        java.time.Instant now = java.time.Instant.now();
+        discordLinks.values().removeIf(x -> x.until().isBefore(now)); // run out: looked up again if needed
         discordLinks.put(tornId, new CachedLink(found, java.time.Instant.now()
                 .plus(found.isPresent() ? java.time.Duration.ofDays(1) : java.time.Duration.ofHours(6))));
         return found;
@@ -143,7 +145,10 @@ public class TornLookups {
         } catch (Exception e) {
             return cached == null ? Optional.empty() : cached.war();
         }
-        wars.put(factionId, new CachedWar(war, System.currentTimeMillis()));
+        long nowMs = System.currentTimeMillis();
+        // Kept a while past their 10 minutes as a fallback when Torn can't be reached, then dropped.
+        wars.values().removeIf(x -> nowMs - x.at() > WAR_CACHE_MS * 12);
+        wars.put(factionId, new CachedWar(war, nowMs));
         return war;
     }
 

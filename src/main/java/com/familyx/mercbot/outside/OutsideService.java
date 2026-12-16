@@ -372,6 +372,8 @@ public class OutsideService {
         }
         try {
             Optional<Long> f = Optional.ofNullable(lookups.player(playerId).factionId());
+            // Expired entries are kept a day longer as a fallback when Torn can't be reached, then dropped.
+            attackerFaction.values().removeIf(x -> x.at().plus(LOOKUP_TTL.multipliedBy(2)).isBefore(Instant.now()));
             attackerFaction.put(playerId, new Cached<>(f, Instant.now()));
             return f;
         } catch (Exception e) {
@@ -387,6 +389,7 @@ public class OutsideService {
         try {
             String name = pool.call(TornKeyPool.Scope.any(), "/faction/" + factionId + "/basic", Map.of())
                     .path("basic").path("name").asText("Faction " + factionId);
+            factionNames.values().removeIf(x -> x.at().plus(LOOKUP_TTL.multipliedBy(2)).isBefore(Instant.now()));
             factionNames.put(factionId, new Cached<>(name, Instant.now()));
             return name;
         } catch (Exception e) {

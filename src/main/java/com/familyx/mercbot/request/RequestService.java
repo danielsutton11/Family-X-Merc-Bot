@@ -167,7 +167,9 @@ public class RequestService {
                     .orElseGet(() -> safeFactionName(p.factionId()));
         }
         repos.upsertRequester(p.id(), discordId, p.name(), p.factionId(), settings.repStart());
-        identities.put(discordId, new CachedIdentity(d, Instant.now()));
+        Instant now = Instant.now();
+        identities.values().removeIf(x -> x.at().isBefore(now.minus(IDENTITY_CACHE))); // expired: no longer used
+        identities.put(discordId, new CachedIdentity(d, now));
         return d;
     }
 

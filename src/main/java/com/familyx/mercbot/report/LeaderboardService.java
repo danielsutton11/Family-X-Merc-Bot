@@ -47,7 +47,27 @@ public class LeaderboardService {
         this.layout = layout;
     }
 
+    /** What the last rebuild was drawn from; null until the first one. */
+    private volatile String lastDrawn;
+
+    /** Every 10 minutes, rebuilt only if a hit, a merc, the day or the leaderboard message changed. */
     @Scheduled(fixedDelay = 600_000, initialDelay = 90_000)
+    public void refreshIfChanged() {
+        String now;
+        try {
+            now = reports.leaderboardFingerprint() + "|" + LocalDate.now(ZoneOffset.UTC)
+                    + "|" + layout.get(Layout.MSG_LEADERBOARD).orElse(0L);
+        } catch (Exception e) {
+            refresh();
+            return;
+        }
+        if (!now.equals(lastDrawn)) {
+            lastDrawn = now;
+            refresh();
+        }
+    }
+
+    /** Rebuilds the leaderboard now. */
     public void refresh() {
         updater.request("leaderboard", () -> {
             Optional<Long> channel = layout.get(Layout.CH_LEADERBOARD);

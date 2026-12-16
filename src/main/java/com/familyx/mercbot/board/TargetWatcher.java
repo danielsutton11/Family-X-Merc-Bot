@@ -77,6 +77,7 @@ public class TargetWatcher {
     }
 
     private Instant nextIdleLook;
+    private Instant lastPrune = Instant.EPOCH;
     private boolean idle;
     /** War contracts whose roster has been read since they started. */
     private final Set<Long> rosterReadAfterStart = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -85,6 +86,13 @@ public class TargetWatcher {
         Instant now = Instant.now();
         if (idle && nextIdleLook != null && now.isBefore(nextIdleLook)) {
             return;
+        }
+        if (lastPrune.plus(Duration.ofMinutes(1)).isBefore(now)) {
+            // Read times of targets, factions and rosters no longer watched (every live one is read
+            // at least hourly, so anything older is finished).
+            lastPrune = now;
+            Instant stale = now.minus(LOCKED_ROSTER.multipliedBy(2));
+            lastFetch.values().removeIf(t -> t.isBefore(stale));
         }
         fast = Duration.ofSeconds(settings.boardFastSeconds());
         slow = Duration.ofSeconds(settings.boardSlowSeconds());

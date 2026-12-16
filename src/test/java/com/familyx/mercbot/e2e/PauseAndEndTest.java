@@ -312,6 +312,8 @@ class PauseAndEndTest extends E2eTest {
         var b = new net.dv8tion.jda.api.utils.messages.MessageEditBuilder().setContent("b").build();
         // An entry from before timestamps, and one not edited for 31 days.
         panelHashes.remember(1, a);
+        assertThat(settingsStore.get("discord.messageHashes", Object.class)).as("not saved on every edit").isEmpty();
+        panelHashes.save();
         @SuppressWarnings("unchecked")
         var saved = (java.util.Map<String, String>) settingsStore.get("discord.messageHashes",
                 new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, String>>() { }).orElseThrow();
@@ -322,10 +324,33 @@ class PauseAndEndTest extends E2eTest {
         assertThat(panelHashes.changed(10, a)).as("old-style entry still recognised").isFalse();
         assertThat(panelHashes.changed(10, b)).isTrue();
         panelHashes.remember(12, b);
+        panelHashes.save();
         var now = settingsStore.get("discord.messageHashes",
                 new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, String>>() { }).orElseThrow();
         assertThat(now).containsKeys("10", "12").doesNotContainKey("11");
         assertThat(now.get("10")).as("old-style entry now has a time").contains("@");
         assertThat(panelHashes.changed(12, b)).isFalse();
+    }
+
+    @Autowired com.familyx.mercbot.report.LeaderboardService leaderboard;
+
+    @Test
+    void leaderboardIsOnlyRebuiltWhenSomethingOnItCouldHaveChanged() {
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                org.springframework.aop.support.AopUtils.isAopProxy(leaderboard)
+                        ? org.springframework.test.util.AopTestUtils.getUltimateTargetObject(leaderboard) : leaderboard,
+                "lastDrawn", null);
+        org.mockito.Mockito.clearInvocations(updater);
+        leaderboard.refreshIfChanged();
+        leaderboard.refreshIfChanged();
+        verify(updater, org.mockito.Mockito.times(1)).request(eq("leaderboard"), any());
+
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        hosp(VEXA, CAPX, TAMSIN, Instant.now().minusSeconds(120));
+        pollAttacks();
+        org.mockito.Mockito.clearInvocations(updater);
+        leaderboard.refreshIfChanged();
+        verify(updater, org.mockito.Mockito.times(1)).request(eq("leaderboard"), any());
     }
 }

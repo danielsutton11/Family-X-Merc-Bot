@@ -182,7 +182,9 @@ public class PingService {
      * ping. Returns the tiers whose channels had one of its targets in a ping.
      */
     public synchronized Set<Integer> withdraw(long contractId) {
-        stoppedAt.put(contractId, Instant.now());
+        Instant stoppedNow = Instant.now();
+        stoppedAt.values().removeIf(t -> t.isBefore(stoppedNow.minus(Duration.ofDays(1)))); // long over
+        stoppedAt.put(contractId, stoppedNow);
         Set<Integer> touched = new java.util.HashSet<>();
         pending.forEach((tierId, list) -> {
             if (list.removeIf(b -> b.target().contractId() == contractId)) {
