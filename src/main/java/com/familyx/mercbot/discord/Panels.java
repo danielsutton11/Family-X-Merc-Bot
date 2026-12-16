@@ -127,6 +127,33 @@ public class Panels {
         return eb.build();
     }
 
+    /**
+     * The private guide behind the Help button on a contract's control panel: one line per Manage
+     * option and the common questions. The due time comes from Settings → payments.
+     */
+    public MessageEmbed contractHelp(String ref) {
+        int due = settings.paymentDueHours();
+        return new EmbedBuilder().setColor(PRIVATE).setTitle("❓  Your contract panel")
+                .setDescription("Use the **Manage** menu. Some options only show when they apply.\n\n"
+                        + "⏸️ **Pause** / ▶️ **Resume** · take your targets off the boards, or put them back\n"
+                        + "🎛️ **Change conditions** · status, revivable, early discharge, abroad, hits or end time\n"
+                        + "🕒 **Change start time** · only before it starts\n"
+                        + "👥 **Choose members** · faction targets: everyone, or only the ones you pick\n"
+                        + "🎯 **Hit specific user** · allow one hit on someone your conditions hide\n"
+                        + "📌 **Remove override** · take back a one-off hit that hasn't been used\n"
+                        + "✅ **Accept a rejected hit** · count a hit the bot turned down\n"
+                        + "🤝 **Delegate control** · let faction members use this panel; you still pay\n"
+                        + "⏹️ **End now** · close it; the invoice follows a few minutes later\n"
+                        + "✖️ **Cancel** · only before the first accepted hit; nothing is billed")
+                .addField("What do I pay?", "Only accepted hits. One invoice when it ends, posted here, due in "
+                        + due + (due == 1 ? " hour." : " hours."), false)
+                .addField("How do I pay?", "Trade the total to the payee on the invoice with **" + ref
+                        + "** in the description.", false)
+                .addField("Got a question?", "Post it in this thread. Merc Managers will see it.", false)
+                .setFooter("Full guide: 📘 Requester guide in #merc-requests")
+                .build();
+    }
+
     // ------------------------------------------------------------------ #merc-signup
 
     public Panel signupPanel() {

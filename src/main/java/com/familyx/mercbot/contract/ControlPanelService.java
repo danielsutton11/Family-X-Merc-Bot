@@ -374,7 +374,7 @@ public class ControlPanelService {
 
     // ------------------------------------------------------------------ drawing
 
-    MessageEditData render(Contract c) {
+    public MessageEditData render(Contract c) {
         Instant now = Instant.now();
         Tier tier = tiers.find(c.tierId()).orElse(null);
         String tierName = tier == null ? "Tier" : tier.name();
@@ -555,6 +555,8 @@ public class ControlPanelService {
                         Emoji.fromUnicode("✖️"));
             }
             rows.add(ActionRow.of(manage.build()));
+            rows.add(ActionRow.of(Button.secondary(CustomId.of("help", "contract", c.id()), "Help")
+                    .withEmoji(Emoji.fromUnicode("❓"))));
         }
         return new MessageEditBuilder().setReplace(true).setEmbeds(eb.build()).setComponents(rows).build();
     }

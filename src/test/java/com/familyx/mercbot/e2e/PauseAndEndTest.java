@@ -232,4 +232,22 @@ class PauseAndEndTest extends E2eTest {
         assertThat(panelService.mercCard(reload(c)).getFields()).extracting(f -> f.getName())
                 .noneMatch(n -> n.contains("Conditions") || n.contains("Overrides"));
     }
+
+    @Autowired com.familyx.mercbot.discord.Panels panels;
+
+    @Test
+    void contractPanelHasAHelpButtonWhoseDueTimeFollowsTheSetting() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        var data = panelService.render(reload(c));
+        assertThat(data.getComponents().toString()).contains(com.familyx.mercbot.discord.CustomId.of("help", "contract", c.id()));
+
+        assertThat(panels.contractHelp(c.ref()).getFields()).extracting(f -> f.getValue())
+                .anyMatch(v -> v.contains("due in 48 hours")).anyMatch(v -> v.contains(c.ref()));
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.DUE_HOURS, 24, null);
+        assertThat(panels.contractHelp(c.ref()).getFields()).extracting(f -> f.getValue())
+                .anyMatch(v -> v.contains("due in 24 hours"));
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.DUE_HOURS, 1, null);
+        assertThat(panels.contractHelp(c.ref()).getFields()).extracting(f -> f.getValue())
+                .anyMatch(v -> v.contains("due in 1 hour."));
+    }
 }
