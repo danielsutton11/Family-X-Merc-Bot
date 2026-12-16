@@ -107,8 +107,11 @@ blocks = [
           "talk in the thread, it moves back to the bottom once things go quiet for a minute. It shows the hits so "
           "far, the bill so far, how many targets are on the boards and the conditions. Everything you can change is "
           "under <b>Manage ▾</b>. Merc Managers can use it too, and the thread says when they change something."),
-    ("p", "Once the contract is over and everything is paid (or there was nothing to pay), the bot says so in the "
-          "thread and deletes it 24 hours later. Copy anything you want to keep before then."),
+    ("p", "Not sure what an option does? Press <b>Help</b> under the menu. It shows a short guide to every "
+          "option and how to pay, and only you can see it."),
+    ("p", "Once the contract is over and everything is paid, the bot says so in the thread and deletes it 72 "
+          "hours later. If it ended with no hits, there's nothing to pay and the thread goes within about 30 "
+          "minutes. Copy anything you want to keep before then."),
     ("table", ["Manage ▾", "What it does"], [
         ["Pause / Resume", "Takes your targets off the boards, or puts them back. Hits while paused are rejected."],
         ["Change conditions", "Status, revivable, early discharge, players abroad, hit count or end time. Applies "
