@@ -329,7 +329,7 @@ public class OutsideService {
             return false;
         }
         Contract now = contracts.find(c.id()).orElse(c);
-        String live = stops.afterStop(now, false, "a leader");
+        String live = stops.afterStop(c, false, "a leader"); // as it was before the pause
         feed.contract(now, "⏸️", "paused by a leader", "possible defensive merc service" + (live.isEmpty() ? "" : " · " + live));
         audit.log(leader, "CONTRACT_PAUSED", "contract:" + c.id(), null, Map.of("reason", "defensive"),
                 "Paused **" + c.ref() + "** (possible defensive merc service)");

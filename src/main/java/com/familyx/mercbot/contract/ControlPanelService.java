@@ -270,17 +270,21 @@ public class ControlPanelService {
         eb.setAuthor(c.ref() + " · " + tierName.toUpperCase() + " · " + state);
         eb.setTitle(panel.getTitle(), panel.getUrl());
         eb.setDescription(panel.getDescription());
+        boolean paused = "PAUSED".equals(c.status());
         for (var f : panel.getFields()) {
             String name = f.getName() == null ? "" : f.getName();
             if (name.contains("Bill") || name.contains("Invoice") || name.contains("Chat")) {
                 continue;
+            }
+            if (paused && (name.contains("Conditions") || name.contains("Overrides"))) {
+                continue; // nothing to hit while paused, so the conditions and overrides don't apply
             }
             eb.addField(f);
         }
         if (c.priority() > 0) {
             eb.addField(c.priority() >= 2 ? "⏫  Priority" : "🔼  Priority", c.priority() >= 2 ? "Top" : "High", true);
         }
-        if ("PAUSED".equals(c.status())) {
+        if (paused) {
             eb.setDescription("Off the boards until it's resumed.");
         }
         return eb.build();

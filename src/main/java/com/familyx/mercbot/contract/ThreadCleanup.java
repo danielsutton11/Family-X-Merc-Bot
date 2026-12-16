@@ -22,7 +22,8 @@ import java.util.List;
 /**
  * Clears contract threads away once there's nothing left to do: the contract is over and every
  * invoice is paid (or there was nothing to pay). The bot says so in the thread, then deletes it
- * 72 hours later.
+ * 72 hours later, or 20 minutes later when no hits were made (so it's gone within about 30
+ * minutes of the end, allowing for the 5-minute checks).
  */
 @Component
 public class ThreadCleanup {
@@ -30,6 +31,7 @@ public class ThreadCleanup {
     private static final Logger log = LoggerFactory.getLogger(ThreadCleanup.class);
 
     public static final Duration NOTICE = Duration.ofHours(72);
+    public static final Duration NO_HITS_NOTICE = Duration.ofMinutes(20);
 
     private final ObjectProvider<JDA> jda;
     private final Layout layout;
@@ -41,7 +43,7 @@ public class ThreadCleanup {
         this.jdbc = jdbc;
     }
 
-    public record Closing(long contractId, String ref, long threadId) { }
+    public record Closing(long contractId, String ref, long threadId, boolean anyHits) { }
 
     @Scheduled(fixedDelay = 300_000, initialDelay = 150_000)
     public void run() {
@@ -50,7 +52,7 @@ public class ThreadCleanup {
             return;
         }
         for (Closing c : readyToClose()) {
-            Instant at = Instant.now().plus(NOTICE);
+            Instant at = Instant.now().plus(c.anyHits() ? NOTICE : NO_HITS_NOTICE);
             ThreadChannel thread = find(api, c.threadId());
             if (thread == null) {
                 forget(c.contractId()); // already gone
@@ -63,8 +65,9 @@ public class ThreadCleanup {
                 thread.sendMessageEmbeds(new EmbedBuilder().setColor(Panels.GOOD)
                                 .setAuthor("CONTRACT " + c.ref())
                                 .setTitle("🧹  All settled")
-                                .setDescription("Everything on this contract is done and paid. This thread will be "
-                                        + "deleted <t:" + at.getEpochSecond() + ":R>.")
+                                .setDescription((c.anyHits() ? "Everything on this contract is done and paid."
+                                        : "This contract ended with no hits, so there's nothing to pay.")
+                                        + " This thread will be deleted <t:" + at.getEpochSecond() + ":R>.")
                                 .build())
                         .setSuppressedNotifications(true).complete();
             } catch (Exception e) {
@@ -92,7 +95,10 @@ public class ThreadCleanup {
      */
     public List<Closing> readyToClose() {
         return jdbc.sql("""
-                        SELECT c.id, c.ref, c.thread_id FROM contract c
+                        SELECT c.id, c.ref, c.thread_id,
+                               EXISTS (SELECT 1 FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
+                                       WHERE ct.contract_id = c.id AND h.accepted) AS any_hits
+                        FROM contract c
                         WHERE c.thread_id IS NOT NULL AND c.thread_closing_at IS NULL
                           AND c.status IN ('COMPLETED', 'ENDED', 'CANCELLED', 'REJECTED', 'EXPIRED')
                           AND NOT c.final_pending
@@ -100,16 +106,17 @@ public class ThreadCleanup {
                           AND NOT EXISTS (SELECT 1 FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
                                           WHERE ct.contract_id = c.id AND h.accepted AND h.invoice_id IS NULL)
                         ORDER BY c.id""")
-                .query((rs, n) -> new Closing(rs.getLong("id"), rs.getString("ref"), rs.getLong("thread_id"))).list();
+                .query((rs, n) -> new Closing(rs.getLong("id"), rs.getString("ref"), rs.getLong("thread_id"),
+                        rs.getBoolean("any_hits"))).list();
     }
 
-    /** Threads whose 72 hours are up. */
+    /** Threads whose time is up. */
     public List<Closing> dueToDelete() {
         return jdbc.sql("""
                         SELECT id, ref, thread_id FROM contract
                         WHERE thread_id IS NOT NULL AND thread_closing_at IS NOT NULL AND thread_closing_at <= now()
                         ORDER BY id""")
-                .query((rs, n) -> new Closing(rs.getLong("id"), rs.getString("ref"), rs.getLong("thread_id"))).list();
+                .query((rs, n) -> new Closing(rs.getLong("id"), rs.getString("ref"), rs.getLong("thread_id"), true)).list();
     }
 
     public void closingAt(long contractId, Instant at) {

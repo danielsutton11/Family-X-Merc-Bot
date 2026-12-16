@@ -423,6 +423,8 @@ class MoneyFlowTest extends E2eTest {
         payInFull(inv);
         assertThat(threadCleanup.readyToClose()).extracting(com.familyx.mercbot.contract.ThreadCleanup.Closing::ref)
                 .containsExactly(c.ref());
+        assertThat(threadCleanup.readyToClose()).singleElement().as("had hits: 72 hours")
+                .satisfies(x -> assertThat(x.anyHits()).isTrue());
         threadCleanup.closingAt(c.id(), Instant.now().plus(Duration.ofHours(24)));
         assertThat(threadCleanup.readyToClose()).as("told once").isEmpty();
         assertThat(threadCleanup.dueToDelete()).as("72 hours not up").isEmpty();
@@ -438,6 +440,8 @@ class MoneyFlowTest extends E2eTest {
                 .param(c.id()).update();
         assertThat(threadCleanup.readyToClose()).extracting(com.familyx.mercbot.contract.ThreadCleanup.Closing::ref)
                 .containsExactly(c.ref());
+        assertThat(threadCleanup.readyToClose()).singleElement().as("no hits: cleared up within 30 minutes")
+                .satisfies(x -> assertThat(x.anyHits()).isFalse());
     }
 
     @Test

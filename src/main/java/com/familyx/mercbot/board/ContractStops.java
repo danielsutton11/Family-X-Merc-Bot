@@ -27,7 +27,8 @@ import java.util.Set;
  * and the tier's mercs get a "paused" or "ended" ping.
  *
  * <p>Call {@link #beforeStop} before changing the status (so the board never releases those
- * claims in between), then {@link #afterStop} once the change went through.
+ * claims in between), then {@link #afterStop} once the change went through, passing the contract
+ * as it was before the change. Notifications only go out if it was live then.
  */
 @Service
 public class ContractStops {
@@ -76,11 +77,14 @@ public class ContractStops {
             tierIds.add(c.tierId());
             tierIds.addAll(pings.withdraw(c.id()));
             List<Kept> kept = claims.keptOpen(c.id());
+            note = liveNote(kept);
+            if (!wasLive(c, Instant.now())) {
+                return note; // not started yet, or already paused: nobody needs telling
+            }
             String title = feed.targetName(c, contracts.targetCount(c.id()));
             for (Kept k : kept) {
                 tellClaimer(c, title, k, ended, by);
             }
-            note = liveNote(kept);
             String graceUntil = HM.format(Instant.now().plusSeconds(settings.claimLockSeconds()));
             String detail = note.isEmpty() ? "" : capitalise(note) + " (claimed before the " + (ended ? "end" : "pause") + ")";
             for (int id : tierIds) {
@@ -90,6 +94,15 @@ public class ContractStops {
             log.warn("After stopping {}: {}", c.ref(), e.getMessage());
         }
         return note;
+    }
+
+    /**
+     * Whether the contract was live when it was stopped, judged on the contract as it was before
+     * the status change. A scheduled contract that hasn't started, or one that was already paused
+     * when it's ended, gets no pause or end notifications.
+     */
+    public static boolean wasLive(Contract before, Instant now) {
+        return before.running(now);
     }
 
     /** After a resume: claims go back to normal and its targets can be pinged again. */

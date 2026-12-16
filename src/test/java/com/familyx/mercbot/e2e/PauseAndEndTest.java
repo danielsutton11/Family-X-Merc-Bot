@@ -16,6 +16,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /** Pausing and ending: claims already held stay live, pings are withdrawn, hits are judged by start time. */
@@ -27,6 +31,8 @@ class PauseAndEndTest extends E2eTest {
     static final long TAMSIN = 2200001, GRIMLY = 2200002;
 
     @Autowired ContractStops stops;
+    @Autowired com.familyx.mercbot.contract.ControlPanelService panelService;
+    @Autowired com.familyx.mercbot.board.TargetRepository targetRepo;
 
     @BeforeEach
     void world() {
@@ -46,16 +52,19 @@ class PauseAndEndTest extends E2eTest {
         return c;
     }
 
+    /** As the handlers do it: afterStop gets the contract as it was before the change. */
     private String pause(Contract c) {
+        Contract before = reload(c);
         stops.beforeStop(c.id());
         assertThat(contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")).isTrue();
-        return stops.afterStop(reload(c), false, "the requester");
+        return stops.afterStop(before, false, "the requester");
     }
 
     private String end(Contract c) {
+        Contract before = reload(c);
         stops.beforeStop(c.id());
         assertThat(contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "ENDED")).isTrue();
-        String live = stops.afterStop(reload(c), true, "the requester");
+        String live = stops.afterStop(before, true, "the requester");
         invoices.contractEnded(reload(c));
         return live;
     }
@@ -189,5 +198,38 @@ class PauseAndEndTest extends E2eTest {
                 .satisfies(h -> assertThat(h).containsEntry("accepted", true));
         assertThat(count("SELECT count(*) FROM invoice")).isEqualTo(1);
         moneyAddsUp();
+    }
+
+    @Test
+    void pausingOrEndingAContractThatHasntStartedSendsNoNotifications() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        jdbc.sql("UPDATE contract SET starts_at = now() + interval '2 hours' WHERE id = ?").param(c.id()).update();
+        pause(c);
+        end(c);
+        verify(pings, never()).stopped(any(), anyString(), any(), anyBoolean(), any(), any());
+    }
+
+    @Test
+    void endingAContractThatWasAlreadyPausedSendsNoEndNotification() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        pause(c);
+        verify(pings).stopped(any(), eq(c.ref()), any(), eq(false), any(), any());
+        clearInvocations(pings);
+        end(c);
+        verify(pings, never()).stopped(any(), anyString(), any(), anyBoolean(), any(), any());
+        verify(pings).withdraw(c.id()); // still taken out of any pings
+    }
+
+    @Test
+    void pausedContractCardHidesItsConditionsAndOverrides() {
+        Contract c = placeHits(REQ_D, "Gold", 1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        targetRepo.addOverride(rowId(c, TAMSIN), "STATUS");
+        assertThat(panelService.mercCard(reload(c)).getFields()).extracting(f -> f.getName())
+                .anyMatch(n -> n.contains("Conditions")).anyMatch(n -> n.contains("Overrides"));
+        pause(c);
+        assertThat(panelService.mercCard(reload(c)).getFields()).extracting(f -> f.getName())
+                .noneMatch(n -> n.contains("Conditions") || n.contains("Overrides"));
     }
 }
