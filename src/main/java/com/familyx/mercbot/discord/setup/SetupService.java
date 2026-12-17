@@ -261,11 +261,16 @@ public class SetupService {
         IPermissionHolder bot = guild.getSelfMember();
         for (Tier tier : tiers.findActive()) {
             Role tierRole = ensureTierRole(guild, tier, report);
+            // Only the tier's mercs see its board. Merc Managers who aren't signed up as mercs don't:
+            // they could attack from it, and hits by anyone who isn't a merc don't count.
             TextChannel board = ensureTierChannel(guild, tier, service, report, List.of(
                     new Override(guild.getPublicRole(), none(), EnumSet.of(Permission.VIEW_CHANNEL)),
                     new Override(tierRole, READ, NO_POSTING),
-                    new Override(leaders, READ, NO_POSTING),
                     new Override(bot, BOT, none())));
+            if (leaders.getIdLong() != tierRole.getIdLong() && board.getPermissionOverride(leaders) != null) {
+                board.getManager().removePermissionOverride(leaders).complete(); // boards set up before this
+                report.repaired().add("#" + board.getName() + ": Merc Managers' access removed");
+            }
             Long messageId = boards.ensureBoard(board, tier);
             tiers.setDiscordIds(tier.id(), tierRole.getIdLong(), board.getIdLong(), messageId);
             if (tierRole.getColorRaw() != tier.colour()) {

@@ -93,6 +93,9 @@ blocks = [
           "(cancelled, rejected or no hits), it goes 20 minutes after the note, within about 30 minutes of the end."),
     ("p", "Mercs see every open contract as a read-only card in <b>#active-contracts</b>, updated as it changes and "
           "removed when it ends. Cards don't show the requester, the price or the bill."),
+    ("p", "The tier boards are for that tier's mercs only. Merc Managers don't see them unless they're signed up "
+          "as mercs too: only signed-up mercs' hits count, so hits from the board by anyone else would be ignored. "
+          "To follow a contract without signing up, use its card in <b>#active-contracts</b> or its thread."),
     ("p", "Messages sent through the old inbox still show on the contract (Leader panel → Contracts). /merc-setup "
           "removes #merc-inbox once no request is waiting for approval."),
 
