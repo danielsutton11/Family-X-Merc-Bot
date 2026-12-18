@@ -54,6 +54,17 @@ public class FakeTorn extends TornClient {
         out.put("state", state);
         upgrades.put(faction, out);
     }
+    /** A faction's /faction/upgrades with the Hospitalization upgrade (id 40) at this level, in peace. */
+    public void hospLevel(long faction, int level) {
+        ObjectNode out = json.createObjectNode();
+        ObjectNode u = out.putObject("upgrades");
+        u.putObject("core").putArray("upgrades");
+        u.putArray("peace").addObject().put("name", "Suppression").put("order", 1).put("multiplier", 1)
+                .putArray("upgrades").addObject().put("id", 40).put("name", "Hospitalization").put("level", level);
+        u.putArray("war");
+        out.put("state", "peace");
+        upgrades.put(faction, out);
+    }
     private final Map<Long, Boolean> stricken = new ConcurrentHashMap<>();
     private final AtomicLong ids = new AtomicLong(500_000);
     /** Paths that fail as if Torn were down, e.g. "/faction/attacks". */

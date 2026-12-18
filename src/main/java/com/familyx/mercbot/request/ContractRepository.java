@@ -226,6 +226,15 @@ public class ContractRepository {
                 .query(this::map).list();
     }
 
+    /** Approved contracts starting after {@code from} and no later than {@code to}, earliest first. */
+    public List<Contract> startingBetween(java.time.Instant from, java.time.Instant to) {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE status = 'ACTIVE' AND starts_at IS NOT NULL
+                          AND starts_at > ? AND starts_at <= ? ORDER BY starts_at, id""")
+                .params(java.sql.Timestamp.from(from), java.sql.Timestamp.from(to))
+                .query(this::map).list();
+    }
+
     public void markWarned(long id) {
         jdbc.sql("UPDATE contract SET start_warned = TRUE WHERE id = ?").param(id).update();
     }

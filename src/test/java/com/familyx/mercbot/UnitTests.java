@@ -589,7 +589,7 @@ class UnitTests {
         // args: stricken, merits, perk, capBelowStricken, drain
         assertEquals(SILVER, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, true, true, false, false, false));
         assertEquals(BRONZE, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, false, true, false, false, false));
-        assertEquals("no Stricken and no Hospitalization X",
+        assertEquals("no Stricken and no hosp perk",
                 com.familyx.mercbot.hit.HitRules.downgradeReason(SILVER, BRONZE, false, true, false, false));
         // Perk merc: no Stricken needed
         assertEquals(SILVER, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, false, true, true, false, false));
@@ -601,6 +601,26 @@ class UnitTests {
         assertEquals(BRONZE, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, GOLD, false, true, false, false, false));
         // No merits: Bronze whatever
         assertEquals(BRONZE, com.familyx.mercbot.hit.HitRules.billedTier(TIERS, SILVER, true, false, false, false, true));
+    }
+
+    // ------------------------------------------------------------------ hosp perk level setting
+
+    private static com.fasterxml.jackson.databind.JsonNode hospAt(int level, boolean byName) throws Exception {
+        String entry = byName ? "{\"name\":\"Hospitalization " + new String[]{"", "I", "II", "III", "IV", "V", "VI",
+                "VII", "VIII", "IX", "X"}[level] + "\"}" : "{\"id\":40,\"level\":" + level + "}";
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "{\"state\":\"peace\",\"upgrades\":{\"core\":[],\"peace\":[" + entry + "],\"war\":[]}}");
+    }
+
+    @Test
+    void hospPerkCountsFromTheSetLevel() throws Exception {
+        assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalization(hospAt(7, false), 10));
+        assertEquals(true, com.familyx.mercbot.merc.TornChecks.hasHospitalization(hospAt(7, false), 7));
+        assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalization(hospAt(6, false), 7));
+        assertEquals(true, com.familyx.mercbot.merc.TornChecks.hasHospitalization(hospAt(8, true), 7), "by name");
+        assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalization(hospAt(4, true), 5), "IV < 5");
+        assertEquals(true, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(hospAt(10, true)), "X by name");
+        assertEquals(false, com.familyx.mercbot.merc.TornChecks.hasHospitalizationX(hospAt(9, false)), "default is 10");
     }
 
     // ------------------------------------------------------------------ Hospitalization X follows war/peace state

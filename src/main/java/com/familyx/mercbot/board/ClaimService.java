@@ -191,7 +191,7 @@ public class ClaimService {
     }
 
     /**
-     * Silver via Stricken: a merc whose faction doesn't have Hospitalization X needs Stricken on a
+     * Silver via Stricken: a merc whose faction doesn't have the hosp perk needs Stricken on a
      * Silver hit, or it's billed lower. Warn, never block. Drains don't care about hospital time.
      */
     private List<String> silverWarnings(Merc m, Tier tier, boolean drain) {
@@ -206,7 +206,7 @@ public class ClaimService {
             return List.of();
         }
         return List.of("🔴 **You don't have a Stricken weapon equipped**",
-                "-# Without Hospitalization X, " + tier.name() + " hits need Stricken or they're billed at a lower tier.");
+                "-# Without the hosp perk, " + tier.name() + " hits need Stricken or they're billed at a lower tier.");
     }
 
     /** Whether a weapon in slots 1–3 has the Stricken bonus; empty if the key can't read it. */

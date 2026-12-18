@@ -32,8 +32,9 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 
 /**
- * Settings → Factions: which factions are in Family X, and which Discord role leads each
- * one (that role sees and handles its faction's payouts). All steps update one private message.
+ * Settings → Factions: which factions are in Family X, which Discord role leads each one (that
+ * role sees and handles its faction's payouts), and the Hospitalization upgrade level that counts as
+ * the hosp perk. All steps update one private message.
  */
 @Component
 public class FactionsHandler implements InteractionHandler {
@@ -46,6 +47,12 @@ public class FactionsHandler implements InteractionHandler {
     private final AuditService audit;
     private final SetupService setup;
     private final LeaderPanelService leaderPanel;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.BotSettings settings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.SettingsRepository settingsRepo;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.merc.FactionPerkService perks;
 
     public FactionsHandler(FamilyFactionRepository factions, TornKeyPool pool, AuditService audit,
                            SetupService setup, LeaderPanelService leaderPanel) {
@@ -117,6 +124,20 @@ public class FactionsHandler implements InteractionHandler {
 
     @Override
     public void stringSelect(StringSelectInteractionEvent event, CustomId id) {
+        if ("perklevel".equals(id.sub())) {
+            int before = settings.hospPerkMinLevel();
+            int level = Integer.parseInt(event.getValues().getFirst());
+            settingsRepo.put(com.familyx.mercbot.settings.BotSettings.HOSP_PERK_MIN, level, event.getUser().getIdLong());
+            audit.log(event.getUser().getIdLong(), "SETTING_CHANGED", "setting:" + com.familyx.mercbot.settings.BotSettings.HOSP_PERK_MIN,
+                    Map.of("level", before), Map.of("level", level),
+                    "Hosp perk now needs Hospitalization **" + level + "** or higher (was " + before + ")");
+            event.deferEdit().queue();
+            perks.refreshAll(); // every faction checked again against the new level (one Torn call each)
+            leaderPanel.refresh();
+            list("✅ The hosp perk now needs **Hospitalization " + level + "** or higher. Every faction was checked again.")
+                    .show(event.getHook());
+            return;
+        }
         long factionId = Long.parseLong(event.getValues().getFirst());
         switch (id.sub()) {
             case "pickrole" -> rolePicker(factionId, null).show(event);
@@ -163,20 +184,29 @@ public class FactionsHandler implements InteractionHandler {
         String summary = missing == 0
                 ? "✅ **" + active.size() + "** factions, all with a leader role."
                 : "⚠️ **" + missing + " of " + active.size() + "** factions have no leader role. Use **Set leader role**.";
+        int perkLevel = settings.hospPerkMinLevel();
         EmbedBuilder eb = new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS")
                 .setTitle("🏰  Family X factions")
-                .setDescription((notice == null ? "" : notice + "\n\n") + summary + Panels.GAP)
+                .setDescription((notice == null ? "" : notice + "\n\n") + summary
+                        + "\n🏥 Hosp perk: **Hospitalization " + perkLevel + "** or higher" + Panels.GAP)
                 .setFooter("Each leader role sees and handles its faction's payouts");
         for (FamilyFaction f : active) {
             boolean hasRole = f.leaderRoleId() != null;
             eb.addField((hasRole ? "🟢  " : "🟠  ") + f.name(),
                     (hasRole ? "<@&" + f.leaderRoleId() + ">" : "No leader role ⚠️")
-                            + "\n-# ID " + f.tornFactionId() + Panels.GAP, true);
+                            + "\n-# ID " + f.tornFactionId() + " · hosp perk " + (f.hospPerkOk() ? "✅" : "❌")
+                            + Panels.GAP, true);
         }
         for (int i = active.size() % 3; i != 0 && i < 3; i++) {
             eb.addBlankField(true);
         }
-        return Screen.of(eb.build(), ActionRow.of(
+        StringSelectMenu.Builder perk = StringSelectMenu.create(CustomId.of("factions", "perklevel"));
+        for (int lvl = 10; lvl >= 1; lvl--) {
+            perk.addOption("Hosp perk needs: Hospitalization " + lvl + (lvl == 10 ? " (max)" : "") + " or higher",
+                    Integer.toString(lvl));
+        }
+        perk.setDefaultValues(Integer.toString(perkLevel));
+        return Screen.of(eb.build(), ActionRow.of(perk.build()), ActionRow.of(
                 Button.secondary(CustomId.of("settings", "view"), "Settings").withEmoji(Emoji.fromUnicode("⬅️")),
                 Button.primary(CustomId.of("factions", "add"), "Add faction").withEmoji(Emoji.fromUnicode("➕")),
                 Button.secondary(CustomId.of("factions", "role"), "Set leader role").withEmoji(Emoji.fromUnicode("👑")),

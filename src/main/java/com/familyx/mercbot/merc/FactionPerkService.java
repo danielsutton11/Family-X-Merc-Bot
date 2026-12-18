@@ -10,7 +10,8 @@ import org.springframework.stereotype.Service;
 import java.util.Map;
 
 /**
- * Whether each family faction holds Hospitalization X (scope doc 5.1, 10.4). Read with one of
+ * Whether each family faction holds the Hospitalization upgrade at the level set in Settings →
+ * Factions (10 by default, Hospitalization X) (scope doc 5.1, 10.4). Read with one of
  * that faction's leader keys; if none works, the last known answer is kept.
  */
 @Service
@@ -20,18 +21,22 @@ public class FactionPerkService {
 
     private final FamilyFactionRepository factions;
     private final TornKeyPool pool;
+    private final com.familyx.mercbot.settings.BotSettings settings;
 
-    public FactionPerkService(FamilyFactionRepository factions, TornKeyPool pool) {
+    public FactionPerkService(FamilyFactionRepository factions, TornKeyPool pool,
+                              com.familyx.mercbot.settings.BotSettings settings) {
         this.factions = factions;
         this.pool = pool;
+        this.settings = settings;
     }
 
     /** Re-reads the perk for one faction and returns the (possibly unchanged) answer. */
     public boolean refresh(long factionId) {
         boolean known = factions.find(factionId).map(FamilyFaction::hospPerkOk).orElse(false);
         try {
-            boolean ok = TornChecks.hasHospitalizationX(
-                    pool.call(TornKeyPool.Scope.faction(factionId), "/faction/upgrades", Map.of()));
+            boolean ok = TornChecks.hasHospitalization(
+                    pool.call(TornKeyPool.Scope.faction(factionId), "/faction/upgrades", Map.of()),
+                    settings.hospPerkMinLevel());
             factions.setHospPerk(factionId, ok);
             return ok;
         } catch (Exception e) {

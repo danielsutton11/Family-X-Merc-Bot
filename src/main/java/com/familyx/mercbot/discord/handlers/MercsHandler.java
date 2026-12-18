@@ -344,7 +344,7 @@ public class MercsHandler implements InteractionHandler {
                         + (m.joinedAt() == null ? "" : " · signed up " + DAY.format(m.joinedAt())) + Panels.GAP)
                 .addField(top.map(Panels::tierIcon).orElse("➖") + "  Tier", top.map(Tier::name).orElse("None") + Panels.GAP, true)
                 .addField("🎖️  Merits", (m.meritsOk() ? "10/10 ✅" : "Not 10/10 ❌") + Panels.GAP, true)
-                .addField("🏥  Faction perk", (perk ? "Hospitalization X ✅" : "No Hospitalization X ❌") + Panels.GAP, true)
+                .addField("🏥  Faction perk", (perk ? "Hosp perk ✅" : "No hosp perk ❌") + Panels.GAP, true)
                 .addField("⚡  Stricken", (m.strickenActive() ? "On" : "Off") + Panels.GAP, true)
                 .addField((m.available() ? "🟢" : "🔴") + "  Availability", (m.available() ? "On" : "Off") + Panels.GAP, true)
                 .addField("🔑  Key", (service.keyWorking(m) ? "Working ✅" : "Not working ❌") + Panels.GAP, true);

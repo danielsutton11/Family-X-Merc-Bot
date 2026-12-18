@@ -441,4 +441,46 @@ class BoardsAndClaimsTest extends E2eTest {
         watch();
         assertThat(rowsOn("Gold")).containsExactly(GRIMLY, TAMSIN);
     }
+
+    // ------------------------------------------------------------------ 09:00 round-up
+
+    private Contract startingAt(Instant at, long target) {
+        Contract c = gold(target);
+        jdbc.sql("UPDATE contract SET starts_at = ? WHERE id = ?").params(java.sql.Timestamp.from(at), c.id()).update();
+        return reload(c);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void atNineEachTierHearsWhichContractsStartLaterToday() {
+        Instant nine = java.time.LocalDate.now(java.time.ZoneOffset.UTC).atTime(9, 0).toInstant(java.time.ZoneOffset.UTC);
+        Contract later = startingAt(nine.plus(Duration.ofHours(5)), TAMSIN);  // 14:00 today
+        Contract evening = startingAt(nine.plus(Duration.ofHours(12)), GRIMLY); // 21:00 today
+        startingAt(nine.plus(Duration.ofHours(16)), OSKAR);                   // 01:00 tomorrow: not today
+        Contract waiting = startingAt(nine.plus(Duration.ofHours(6)), OSKAR);
+        jdbc.sql("UPDATE contract SET status = 'PENDING_APPROVAL' WHERE id = ?").param(waiting.id()).update();
+
+        clock.startingToday(nine);
+        clock.startingToday(nine.plusSeconds(30)); // a restart or second copy: not sent twice
+
+        ArgumentCaptor<List<PingService.TodaySection>> sections = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<Long> secs = ArgumentCaptor.forClass(Long.class);
+        org.mockito.Mockito.verify(pings, org.mockito.Mockito.times(1)).startingToday(sections.capture(), secs.capture());
+        assertThat(sections.getValue()).singleElement().satisfies(s -> {
+            assertThat(s.tier().name()).isEqualTo("Gold");
+            assertThat(s.lines()).hasSize(2);
+            assertThat(s.lines().get(0)).startsWith("⏰ **14:00 TCT**").contains(later.ref());
+            assertThat(s.lines().get(1)).startsWith("⏰ **21:00 TCT**").contains(evening.ref());
+        });
+        assertThat(secs.getValue()).as("gone when the last one starts").isEqualTo(Duration.ofHours(12).toSeconds());
+    }
+
+    @Test
+    void noContractsTodayMeansNoRoundUp() {
+        Instant nine = java.time.LocalDate.now(java.time.ZoneOffset.UTC).atTime(9, 0).toInstant(java.time.ZoneOffset.UTC);
+        startingAt(nine.minus(Duration.ofHours(1)), TAMSIN); // already started
+        clock.startingToday(nine);
+        org.mockito.Mockito.verify(pings, org.mockito.Mockito.never()).startingToday(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong());
+    }
 }

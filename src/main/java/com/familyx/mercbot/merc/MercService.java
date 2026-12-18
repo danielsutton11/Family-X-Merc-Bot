@@ -141,8 +141,8 @@ public class MercService {
         lines.add(merits ? "✅  10/10 merits in Hospitalisation"
                 : "➖  Merits in Hospitalisation aren't 10/10 yet (needed for Silver and Gold)");
         boolean perk = perks.refresh(faction.get().tornFactionId());
-        lines.add(perk ? "✅  " + faction.get().name() + " has Hospitalization X"
-                : "➖  " + faction.get().name() + " doesn't have Hospitalization X (needed for Silver and Gold)");
+        lines.add(perk ? "✅  " + faction.get().name() + " has the hosp perk"
+                : "➖  " + faction.get().name() + " doesn't have the hosp perk (needed for Silver and Gold)");
 
         // 5. A DM gets through, since hit results and alerts arrive by DM.
         boolean dmOk = dms.sendNow(discordId, com.familyx.mercbot.discord.Dms.Clean.after("DM_TEST", java.time.Duration.ofMinutes(1)), new EmbedBuilder().setColor(Panels.GOOD)

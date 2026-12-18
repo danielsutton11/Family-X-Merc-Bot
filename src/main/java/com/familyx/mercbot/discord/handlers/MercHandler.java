@@ -358,7 +358,7 @@ public class MercHandler implements InteractionHandler {
         eb.addField("🔑  Key", (service.keyWorking(m) ? "Working ✅" : "Not working ❌") + "\n-# checked daily"
                 + Panels.GAP, true);
         eb.addField("🎖️  Merits", (m.meritsOk() ? "10/10 ✅" : "Not 10/10 ❌") + "\n-# checked daily" + Panels.GAP, true);
-        eb.addField("🏥  Faction perk", (perk ? "Hospitalization X ✅" : "No Hospitalization X ❌") + "\n-# checked hourly"
+        eb.addField("🏥  Faction perk", (perk ? "Hosp perk ✅" : "No hosp perk ❌") + "\n-# checked hourly"
                 + Panels.GAP, true);
         eb.addField("⚡  Stricken", (m.strickenActive() ? "On" : "Off") + "\n-# "
                 + (!m.meritsOk() ? "needs 10/10 merits" : strickenUnlocks ? "turn on for a higher tier"
@@ -439,7 +439,7 @@ public class MercHandler implements InteractionHandler {
         kinds.addOption("New contracts", PingSettings.Kind.NEW_CONTRACT.name(), "A contract starts on your tier",
                 Emoji.fromUnicode("📜"));
         kinds.addOption("Starting in 15 minutes", PingSettings.Kind.STARTING_SOON.name(),
-                "A contract with a set start time is about to begin", Emoji.fromUnicode("⏰"));
+                "About to begin, plus the 09:00 TCT list in mercs chat", Emoji.fromUnicode("⏰"));
         kinds.addOption("Targets now on the board", PingSettings.Kind.TARGETS_BACK.name(),
                 "Targets you can hit right now", Emoji.fromUnicode("🎯"));
         kinds.addOption("Targets coming up", PingSettings.Kind.COMING_UP.name(),

@@ -60,7 +60,7 @@ public final class HitRules {
         }
         if (!perk) {
             return !stricken && (contractTier.perkOrStricken() || contractTier.requiresStricken())
-                    ? "no Stricken and no Hospitalization X" : "faction doesn't have Hospitalization X";
+                    ? "no Stricken and no hosp perk" : "faction doesn't have the hosp perk";
         }
         return "requirements not met";
     }

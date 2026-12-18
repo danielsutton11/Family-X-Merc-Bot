@@ -115,6 +115,53 @@ public class ContractClock {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.SettingsRepository settingsRepo;
+
+    /** Last day the 09:00 round-up went out, so a restart or a second copy of the bot doesn't repeat it. */
+    static final String DAILY_SENT = "pings.startingTodaySent";
+
+    /** 09:00 TCT: each tier hears which of its contracts start later today. */
+    @Scheduled(cron = "0 0 9 * * *", zone = "UTC")
+    public void startingToday() {
+        startingToday(java.time.Instant.now());
+    }
+
+    public void startingToday(java.time.Instant now) {
+        String today = java.time.LocalDate.ofInstant(now, ZoneOffset.UTC).toString();
+        if (today.equals(settingsRepo.get(DAILY_SENT, String.class).orElse(null))) {
+            return;
+        }
+        settingsRepo.put(DAILY_SENT, today, null);
+        java.time.Instant endOfDay = java.time.LocalDate.ofInstant(now, ZoneOffset.UTC).plusDays(1)
+                .atStartOfDay(ZoneOffset.UTC).toInstant();
+        java.util.Map<Integer, List<Contract>> byTier = new java.util.LinkedHashMap<>();
+        for (Contract c : contracts.startingBetween(now, endOfDay)) {
+            byTier.computeIfAbsent(c.tierId(), k -> new java.util.ArrayList<>()).add(c);
+        }
+        List<com.familyx.mercbot.board.PingService.TodaySection> sections = new java.util.ArrayList<>();
+        java.time.Instant last = null;
+        for (Tier tier : tiers.findActive()) { // tier order, as everywhere else
+            List<Contract> list = byTier.get(tier.id());
+            if (list == null) {
+                continue;
+            }
+            sections.add(new com.familyx.mercbot.board.PingService.TodaySection(tier, list.stream().map(c -> {
+                int n = contracts.targetCount(c.id());
+                return "⏰ **" + TIME.format(c.startsAt()) + " TCT** (<t:" + c.startsAt().getEpochSecond() + ":R>) · **"
+                        + c.ref() + "** · " + feed.targetName(c, n) + " · " + n + (n == 1 ? " target" : " targets")
+                        + " · " + c.attack().label + (c.mercMe() ? "" : " · " + c.conditions().statusLabel());
+            }).toList()));
+            java.time.Instant lastHere = list.getLast().startsAt();
+            last = last == null || lastHere.isAfter(last) ? lastHere : last;
+        }
+        if (!sections.isEmpty()) {
+            pings.startingToday(sections, java.time.Duration.between(now, last).toSeconds());
+        }
+    }
+
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.UTC);
+
     /** How long before a contract starts its mercs are pinged. */
     static final java.time.Duration START_WARNING = com.familyx.mercbot.board.BoardRules.PRE_START; // same 15 min
 

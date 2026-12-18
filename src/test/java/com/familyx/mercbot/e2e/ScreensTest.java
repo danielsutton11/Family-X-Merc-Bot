@@ -29,6 +29,7 @@ class ScreensTest extends E2eTest {
 
     @Autowired List<InteractionHandler> handlers;
     @Autowired InteractionRouter router;
+    @Autowired com.familyx.mercbot.faction.FamilyFactionRepository factionsRepo;
     Map<String, InteractionHandler> byAction;
 
     @BeforeEach
@@ -130,5 +131,20 @@ class ScreensTest extends E2eTest {
     void oldButtonsAreCaught() {
         assertThat(refusalFor("merc:nosuchthing:x", Clicks.member(USER)))
                 .isEqualTo("That button is out of date. Please use the latest panel.");
+    }
+
+    @Test
+    void theHospPerkLevelIsSetOnTheFactionsScreen() {
+        torn.hospLevel(MEDX, 7);
+        factionsRepo.setHospPerk(MEDX, false);
+        String menuId = CustomId.of("factions", "perklevel");
+        var menu = net.dv8tion.jda.api.components.selections.StringSelectMenu.create(menuId)
+                .addOption("7", "7").addOption("10", "10").build();
+        Clicks.Answer out = new Clicks.Answer();
+        assertThatCode(() -> byAction.get("factions").stringSelect(
+                Clicks.select(menu, List.of("7"), USER, Clicks.member(USER), out), CustomId.parse(menuId)))
+                .doesNotThrowAnyException();
+        assertThat(settings.hospPerkMinLevel()).isEqualTo(7);
+        assertThat(factionsRepo.find(MEDX).orElseThrow().hospPerkOk()).as("Hospitalization 7 now counts").isTrue();
     }
 }

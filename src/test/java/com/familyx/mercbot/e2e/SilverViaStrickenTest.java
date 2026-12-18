@@ -103,7 +103,7 @@ class SilverViaStrickenTest extends E2eTest {
         pollAttacks();
         assertThat(onlyHit()).containsEntry("billed_amount", 1_000_000L)
                 .containsEntry("billed_tier_id", tierId("Bronze"))
-                .containsEntry("downgrade_reason", "no Stricken and no Hospitalization X");
+                .containsEntry("downgrade_reason", "no Stricken and no hosp perk");
     }
 
     @Test
@@ -127,7 +127,7 @@ class SilverViaStrickenTest extends E2eTest {
         ClaimService.Result r = claims.claim(SHADE_D, rowId(c, TAMSIN));
         assertThat(r.kind()).isEqualTo(ClaimService.Kind.CLAIMED);
         assertThat(r.warnings()).contains("🔴 **You don't have a Stricken weapon equipped**");
-        assertThat(String.join("\n", r.warnings())).contains("Without Hospitalization X, Silver hits need Stricken");
+        assertThat(String.join("\n", r.warnings())).contains("Without the hosp perk, Silver hits need Stricken");
 
         // With Stricken equipped: no warning
         torn.strickenEquipped(SHADE, true);
@@ -142,7 +142,7 @@ class SilverViaStrickenTest extends E2eTest {
         watch();
         BoardService.Board b = board("Silver");
         assertThat(BoardService.editData(b).toData().toString())
-                .contains("No Hospitalization X in your faction? Use Stricken on Silver targets");
+                .contains("No hosp perk in your faction? Use Stricken on Silver targets");
     }
 
     @Autowired com.familyx.mercbot.merc.MercCheckJob checkJob;

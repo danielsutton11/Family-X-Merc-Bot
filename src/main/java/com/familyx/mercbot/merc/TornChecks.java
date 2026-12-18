@@ -29,21 +29,54 @@ public final class TornChecks {
      * (it only applies while war mode is on). Without a state, only peace counts.
      */
     public static boolean hasHospitalizationX(JsonNode response) {
+        return hasHospitalization(response, MAX_LEVEL);
+    }
+
+    /**
+     * As {@link #hasHospitalizationX}, but counting the Hospitalization upgrade at {@code minLevel} or
+     * higher (the level leaders set as enough), by level or by name ("Hospitalization VII").
+     */
+    public static boolean hasHospitalization(JsonNode response, int minLevel) {
         if (response == null || response.isMissingNode() || response.isNull()) {
             return false;
         }
         JsonNode upgrades = response.path("upgrades");
         if (!upgrades.isObject() || !(upgrades.has("peace") || upgrades.has("war"))) {
             // Not the branch layout we know: search what we were given.
-            return held(response);
+            return held(response, minLevel);
         }
         String state = response.path("state").asText("peace").trim().toLowerCase(java.util.Locale.ROOT);
         String branch = "war".equals(state) ? "war" : "peace";
-        return held(upgrades.path("core")) || held(upgrades.path(branch));
+        return held(upgrades.path("core"), minLevel) || held(upgrades.path(branch), minLevel);
     }
 
-    private static boolean held(JsonNode node) {
-        return levelOf(node, HOSP_X_UPGRADE_ID) >= MAX_LEVEL || hasNamed(node, "Hospitalization X");
+    private static boolean held(JsonNode node, int minLevel) {
+        return levelOf(node, HOSP_X_UPGRADE_ID) >= minLevel || namedLevel(node) >= minLevel;
+    }
+
+    private static final String[] ROMAN = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+
+    /** The highest "Hospitalization &lt;I–X&gt;" found by name, as a number, or -1 if none. */
+    static int namedLevel(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return -1;
+        }
+        int best = -1;
+        if (node.isObject()) {
+            String name = node.path("name").asText("").trim();
+            if (name.regionMatches(true, 0, "Hospitalization ", 0, 16)) {
+                String suffix = name.substring(16).trim().toUpperCase(java.util.Locale.ROOT);
+                for (int i = 0; i < ROMAN.length; i++) {
+                    if (ROMAN[i].equals(suffix)) {
+                        best = i + 1;
+                    }
+                }
+            }
+        }
+        for (JsonNode child : node) {
+            best = Math.max(best, namedLevel(child));
+        }
+        return best;
     }
 
     /** The highest "level" found on any object with this id, or -1 if none. */
@@ -65,20 +98,5 @@ public final class TornChecks {
             }
         }
         return best;
-    }
-
-    private static boolean hasNamed(JsonNode node, String name) {
-        if (node == null) {
-            return false;
-        }
-        if (node.isObject() && name.equalsIgnoreCase(node.path("name").asText(""))) {
-            return true;
-        }
-        for (JsonNode child : node) {
-            if (hasNamed(child, name)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

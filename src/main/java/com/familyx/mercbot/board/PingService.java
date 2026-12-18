@@ -60,6 +60,8 @@ public class PingService {
     private final TierRepository tiers;
     private final BspService bsp;
     private final com.familyx.mercbot.settings.BotSettings settings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ObjectProvider<com.familyx.mercbot.discord.Layout> layout;
     private final Map<Integer, Instant> lastSent = new ConcurrentHashMap<>();
     private final Map<Integer, List<Back>> pending = new ConcurrentHashMap<>();
     private final ScheduledExecutorService scheduler =
@@ -269,6 +271,40 @@ public class PingService {
         send(tier, parts, Math.max(60, secondsToStart)); // stays up until the contract starts
     }
 
+    /** One tier's part of the 09:00 round-up: its contracts starting later today, a line each. */
+    public record TodaySection(Tier tier, List<String> lines) { }
+
+    /**
+     * The 09:00 TCT round-up in #mercs-chat: every tier's contracts starting later today, grouped by
+     * tier. Tags the mercs of those tiers who get Starting soon pings, and goes when the last starts.
+     */
+    public void startingToday(List<TodaySection> sections, long secondsToLastStart) {
+        JDA api = jda.getIfAvailable();
+        Long channelId = layout.getObject().get(com.familyx.mercbot.discord.Layout.CH_MERCS_CHAT).orElse(null);
+        TextChannel channel = api == null || channelId == null ? null : api.getTextChannelById(channelId);
+        if (channel == null || sections.isEmpty()) {
+            return;
+        }
+        java.util.LinkedHashSet<Long> who = new java.util.LinkedHashSet<>();
+        int count = 0;
+        StringBuilder body = new StringBuilder();
+        for (TodaySection s : sections) {
+            whoToPing(s.tier(), PingSettings.Kind.STARTING_SOON, List.of()).forEach(m -> who.add(m.discordId()));
+            count += s.lines().size();
+            body.append("\n**").append(Panels.tierIcon(s.tier())).append(" ").append(s.tier().name()).append("**\n")
+                    .append(String.join("\n", s.lines())).append("\n");
+        }
+        List<MessageTopLevelComponent> parts = new ArrayList<>();
+        if (!who.isEmpty()) {
+            parts.add(TextDisplay.of("-# 🔔 " + String.join(" ", who.stream().map(id -> "<@" + id + ">").toList())));
+        }
+        parts.add(Container.of(TextDisplay.of("-# **STARTING TODAY**\n### 📅  " + count
+                        + (count == 1 ? " contract starts" : " contracts start") + " later today\n" + body
+                        + "-# You'll get the usual ping in your tier's channel 15 minutes before each one starts."))
+                .withAccentColor(Panels.GOOD));
+        send(channel, "starting today", parts, Math.max(60, secondsToLastStart), m -> { });
+    }
+
     // ------------------------------------------------------------------ urgent (scope doc 7.8)
 
     /** Another merc service is hitting a contract's targets: pings the tier, deleted after 10 minutes. */
@@ -333,6 +369,11 @@ public class PingService {
         if (channel == null) {
             return;
         }
+        send(channel, tier.name(), parts, deleteAfterSeconds, sent);
+    }
+
+    private void send(TextChannel channel, String what, List<MessageTopLevelComponent> parts, long deleteAfterSeconds,
+                      java.util.function.Consumer<Message> sent) {
         channel.sendMessage(new MessageCreateBuilder().useComponentsV2().setComponents(parts)
                         .setAllowedMentions(EnumSet.of(Message.MentionType.USER)).build())
                 .queue(m -> {
@@ -346,6 +387,6 @@ public class PingService {
                                 log.info("Couldn't record ping {} for tidying: {}", m.getId(), e.getMessage());
                             }
                         },
-                        e -> log.warn("Ping in {} failed: {}", tier.name(), e.getMessage()));
+                        e -> log.warn("Ping in {} failed: {}", what, e.getMessage()));
     }
 }

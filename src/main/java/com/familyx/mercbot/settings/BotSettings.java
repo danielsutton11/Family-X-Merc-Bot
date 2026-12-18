@@ -147,6 +147,14 @@ public class BotSettings {
 
     // ---- claims (scope doc 5.4, 5.6, 7.7)
 
+    /** The Hospitalization faction upgrade level that counts as having the hosp perk (1-10). */
+    public static final String HOSP_PERK_MIN = "merits.hospPerkMinLevel";
+
+    public int hospPerkMinLevel() {
+        int v = repo.get(HOSP_PERK_MIN, Integer.class).orElse(10);
+        return Math.max(1, Math.min(10, v));
+    }
+
     public static final String CLAIMS_ON = "claims.enabled";
     public static final String CLAIM_SHOW_EARLY_MIN = "claims.showEarlyMinutes";
     public static final String CLAIM_LOCK_S = "claims.lockSeconds";
