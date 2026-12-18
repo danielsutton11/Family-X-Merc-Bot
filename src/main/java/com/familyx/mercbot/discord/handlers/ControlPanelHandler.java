@@ -423,10 +423,8 @@ public class ControlPanelHandler implements InteractionHandler {
                 // One page of the member list: replace that page's ticks with what's ticked now.
                 String key = pickKey(c, event.getUser().getIdLong());
                 java.util.Set<Long> chosen = new java.util.HashSet<>(picks.getOrDefault(key, chosenNow(c)));
-                int page = Integer.parseInt(id.arg(1));
-                List<TargetRepository.Member> all = targets.members(c.id());
-                all.subList(page * LIST_SIZE, Math.min(all.size(), (page + 1) * LIST_SIZE))
-                        .forEach(m -> chosen.remove(m.tornId()));
+                // The page is the list that was used, exactly as shown: its own options say who's on it.
+                event.getSelectMenu().getOptions().forEach(o -> chosen.remove(Long.parseLong(o.getValue())));
                 event.getValues().forEach(x -> chosen.add(Long.parseLong(x)));
                 picks.put(key, chosen);
                 membersScreen(c, event.getUser().getIdLong(), null).show(event);

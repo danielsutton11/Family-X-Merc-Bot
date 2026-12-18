@@ -43,6 +43,24 @@ public final class Clicks {
         return m;
     }
 
+    /** A pick in a select menu: {@code menu} is the list as shown, {@code values} what's ticked in it now. */
+    public static net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent select(
+            net.dv8tion.jda.api.components.selections.StringSelectMenu menu, java.util.List<String> values,
+            long userId, Member member, Answer out) {
+        var e = DiscordMock.of(net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent.class);
+        User u = DiscordMock.of(User.class);
+        when(u.getIdLong()).thenReturn(userId);
+        when(u.getId()).thenReturn(Long.toString(userId));
+        when(e.getUser()).thenReturn(u);
+        when(e.getMember()).thenReturn(member);
+        when(e.getComponentId()).thenReturn(menu.getCustomId());
+        when(e.getSelectMenu()).thenReturn(menu);
+        when(e.getComponent()).thenReturn(menu);
+        when(e.getValues()).thenReturn(values);
+        record(e, out);
+        return e;
+    }
+
     public static ButtonInteractionEvent button(String componentId, long userId, Member member, Answer out) {
         ButtonInteractionEvent e = DiscordMock.of(ButtonInteractionEvent.class);
         User u = DiscordMock.of(User.class);

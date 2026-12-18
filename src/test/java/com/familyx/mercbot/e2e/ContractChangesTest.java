@@ -362,4 +362,24 @@ class ContractChangesTest extends E2eTest {
         panel.choose(c, List.of(A, D), rosterOf(BC));
         assertThat(activeTargets(c)).containsExactlyInAnyOrder(A, D);
     }
+
+    @Test
+    void tickingInALaterListWorksWhenTheFactionIsBiggerThanWhatWasSaved() throws Exception {
+        Contract c = selectedOnlyContract(); // only Ahmed saved
+        // The second list on the screen (the faction has more than 25 members), with Bandito ticked.
+        String menuId = com.familyx.mercbot.discord.CustomId.of("cp", "mpick", c.id(), 1);
+        var menu = net.dv8tion.jda.api.components.selections.StringSelectMenu.create(menuId)
+                .addOption("Bandito", Long.toString(C)).addOption("Banksy", Long.toString(B))
+                .setRequiredRange(0, 2).build();
+        var out = new Clicks.Answer();
+        var event = Clicks.select(menu, List.of(Long.toString(C)), REQ_D, Clicks.member(REQ_D), out);
+        org.assertj.core.api.Assertions.assertThatCode(() -> panel.stringSelect(event,
+                com.familyx.mercbot.discord.CustomId.parse(menuId))).doesNotThrowAnyException();
+
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(panel);
+        @SuppressWarnings("unchecked")
+        var picks = (java.util.Map<String, java.util.Set<Long>>) org.springframework.test.util.ReflectionTestUtils
+                .getField(target, "picks");
+        assertThat(picks.values()).singleElement().satisfies(p -> assertThat(p).containsExactlyInAnyOrder(A, C));
+    }
 }
