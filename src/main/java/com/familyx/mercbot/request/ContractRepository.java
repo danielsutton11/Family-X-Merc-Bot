@@ -454,6 +454,12 @@ public class ContractRepository {
                         ORDER BY id""").query(this::map).list();
     }
 
+    /** Open contracts (pending, active, paused): each has a card in #active-contracts. */
+    public List<Contract> openForCards() {
+        return jdbc.sql("SELECT * FROM contract WHERE status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED') ORDER BY id")
+                .query(this::map).list();
+    }
+
     public void setThread(long id, Long threadId) {
         jdbc.sql("UPDATE contract SET thread_id = ? WHERE id = ?").params(threadId, id).update();
     }

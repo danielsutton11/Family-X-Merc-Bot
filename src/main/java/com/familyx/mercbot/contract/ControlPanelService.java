@@ -195,21 +195,63 @@ public class ControlPanelService {
         if (ch == null) {
             return;
         }
+        // Finished contracts' cards go.
         for (Contract c : contracts.contractsCardsToSync()) {
             if (c.contractsCardId() != null) {
                 ch.deleteMessageById(c.contractsCardId()).queue(null, ignored -> { });
                 contracts.setContractsCard(c.id(), null);
-            } else {
-                MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c)).build();
-                try {
-                    long id = ch.sendMessage(MessageCreateBuilder.fromEditData(data).build()).complete().getIdLong();
-                    contracts.setContractsCard(c.id(), id);
-                    hashes.remember(id, data);
-                } catch (Exception e) {
-                    log.info("Couldn't post the #active-contracts card for {}: {}", c.ref(), e.getMessage());
-                }
             }
         }
+        // Open contracts' cards, top to bottom: live first, then by start, soonest first. Only the
+        // cards from the first one out of place down are posted again, so most changes move little
+        // (a contract going live is already next in line and doesn't move at all).
+        List<Contract> desired = cardOrder(contracts.openForCards(), Instant.now());
+        List<Contract> current = desired.stream().filter(c -> c.contractsCardId() != null)
+                .sorted(java.util.Comparator.comparingLong(Contract::contractsCardId)).toList();
+        int from = firstOutOfPlace(desired.stream().map(Contract::id).toList(),
+                current.stream().map(Contract::id).toList());
+        for (Contract c : desired.subList(from, desired.size())) {
+            if (c.contractsCardId() != null) {
+                try {
+                    ch.deleteMessageById(c.contractsCardId()).complete();
+                } catch (Exception ignored) {
+                    // already gone
+                }
+                contracts.setContractsCard(c.id(), null);
+            }
+            MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c)).build();
+            try {
+                long id = ch.sendMessage(MessageCreateBuilder.fromEditData(data).build()).complete().getIdLong();
+                contracts.setContractsCard(c.id(), id);
+                hashes.remember(id, data);
+            } catch (Exception e) {
+                log.info("Couldn't post the #active-contracts card for {}: {}", c.ref(), e.getMessage());
+                return; // keep the order: the rest go next minute
+            }
+        }
+    }
+
+    /** #active-contracts order, top to bottom: live contracts first, then the rest by start, soonest first. */
+    public static List<Contract> cardOrder(List<Contract> open, Instant now) {
+        java.util.function.Predicate<Contract> live = c -> !"PENDING_APPROVAL".equals(c.status())
+                && (c.startsAt() == null || !c.startsAt().isAfter(now));
+        return open.stream().sorted(java.util.Comparator
+                        .comparing((Contract c) -> live.test(c) ? 0 : 1)
+                        .thenComparing(Contract::startsAt, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                        .thenComparingLong(Contract::id))
+                .toList();
+    }
+
+    /**
+     * The first position where the cards as they sit (oldest message first) stop matching the wanted
+     * order; a contract without a card counts as out of place. Everything from there is posted again.
+     */
+    public static int firstOutOfPlace(List<Long> wanted, List<Long> posted) {
+        int i = 0;
+        while (i < wanted.size() && i < posted.size() && wanted.get(i).equals(posted.get(i))) {
+            i++;
+        }
+        return i;
     }
 
     private TextChannel contractsChannel(JDA api) {

@@ -922,4 +922,33 @@ class UnitTests {
                 42, "Andy", null, 7L, null, null, null, null, null, null, null, null, false, null, 0, false, false, null);
         org.junit.jupiter.api.Assertions.assertTrue(BoardRules.comingOut(unchecked, now, window));
     }
+
+    private static com.familyx.mercbot.request.ContractRepository.Contract card(long id, String status, java.time.Instant start) {
+        var c = org.mockito.Mockito.mock(com.familyx.mercbot.request.ContractRepository.Contract.class);
+        org.mockito.Mockito.when(c.id()).thenReturn(id);
+        org.mockito.Mockito.when(c.status()).thenReturn(status);
+        org.mockito.Mockito.when(c.startsAt()).thenReturn(start);
+        return c;
+    }
+
+    @org.junit.jupiter.api.Test
+    void activeContractsListLiveFirstThenSoonestStart() {
+        java.time.Instant now = java.time.Instant.parse("2026-12-18T22:00:00Z");
+        var later = card(15, "ACTIVE", now.plusSeconds(86_400));
+        var live = card(12, "ACTIVE", now.minusSeconds(3_600));
+        var soon = card(18, "ACTIVE", now.plusSeconds(900));
+        var pending = card(19, "PENDING_APPROVAL", now.minusSeconds(60));
+        var order = com.familyx.mercbot.contract.ControlPanelService.cardOrder(List.of(later, live, soon, pending), now)
+                .stream().map(c -> c.id()).toList();
+        org.assertj.core.api.Assertions.assertThat(order).containsExactly(12L, 19L, 18L, 15L);
+    }
+
+    @org.junit.jupiter.api.Test
+    void onlyCardsFromTheFirstOutOfPlaceArePostedAgain() {
+        var p = (java.util.function.BiFunction<List<Long>, List<Long>, Integer>)
+                com.familyx.mercbot.contract.ControlPanelService::firstOutOfPlace;
+        org.assertj.core.api.Assertions.assertThat(p.apply(List.of(1L, 2L, 3L), List.of(1L, 2L, 3L))).isEqualTo(3);
+        org.assertj.core.api.Assertions.assertThat(p.apply(List.of(1L, 3L, 2L), List.of(1L, 2L, 3L))).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(p.apply(List.of(1L, 2L, 3L), List.of(1L, 2L))).as("new last card").isEqualTo(2);
+    }
 }
