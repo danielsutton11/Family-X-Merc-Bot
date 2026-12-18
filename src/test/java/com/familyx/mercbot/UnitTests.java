@@ -951,4 +951,16 @@ class UnitTests {
         org.assertj.core.api.Assertions.assertThat(p.apply(List.of(1L, 3L, 2L), List.of(1L, 2L, 3L))).isEqualTo(1);
         org.assertj.core.api.Assertions.assertThat(p.apply(List.of(1L, 2L, 3L), List.of(1L, 2L))).as("new last card").isEqualTo(2);
     }
+
+    @org.junit.jupiter.api.Test
+    void aHitsDmKeepsTheHitThatStartedIt() {
+        // C-0018: hit saved 22:16:23, DM sent a second later, then edited for later hits.
+        Instant hitSaved = Instant.parse("2026-12-18T22:16:23Z");
+        Instant dmSent = Instant.parse("2026-12-18T22:16:24Z");
+        Instant edited = Instant.parse("2026-12-18T22:17:40Z");
+        org.assertj.core.api.Assertions.assertThat(com.familyx.mercbot.dm.HitDmService.windowStart(null, dmSent))
+                .isBeforeOrEqualTo(hitSaved);
+        org.assertj.core.api.Assertions.assertThat(com.familyx.mercbot.dm.HitDmService.windowStart(dmSent, edited))
+                .as("editing the DM still lists the first hit").isBeforeOrEqualTo(hitSaved);
+    }
 }

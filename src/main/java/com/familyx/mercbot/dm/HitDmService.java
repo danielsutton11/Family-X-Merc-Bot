@@ -68,7 +68,7 @@ public class HitDmService {
         }
         String ref = "contract:" + contractId + ":merc:" + mercId;
         Optional<DmRepository.Tracked> live = tracked.live(mercDiscordId, KIND, ref);
-        Instant since = live.map(DmRepository.Tracked::createdAt).orElse(Instant.now().minus(Duration.ofMinutes(5)));
+        Instant since = windowStart(live.map(DmRepository.Tracked::createdAt).orElse(null), Instant.now());
         MessageEmbed embed = embed(c.get(), lines(mercId, contractId, since));
         Instant deleteAt = Instant.now().plus(KEEP);
         if (live.isPresent()) {
@@ -87,6 +87,18 @@ public class HitDmService {
         } catch (Exception e) {
             log.info("Couldn't DM hits to {}: {}", mercDiscordId, e.getMessage());
         }
+    }
+
+    /** How far back a message's hits go: the first message picks up hits from the last few minutes. */
+    static final Duration LOOKBACK = Duration.ofMinutes(5);
+
+    /**
+     * The earliest hit a message lists. Measured from when the message was first sent, not from the
+     * send itself: the hit that started the message was saved just before it was sent, so counting from
+     * the send would drop that first hit as soon as a second one edited the message.
+     */
+    public static Instant windowStart(Instant messageSentAt, Instant now) {
+        return (messageSentAt == null ? now : messageSentAt).minus(LOOKBACK);
     }
 
     private List<Line> lines(long mercId, long contractId, Instant since) {
