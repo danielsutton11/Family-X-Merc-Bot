@@ -305,4 +305,61 @@ class ContractChangesTest extends E2eTest {
         assertThat(tornLookups.discordIdForTorn(REQ)).contains(REQ_D);
         assertThat(tornLookups.discordIdForTorn(A)).isEmpty();
     }
+
+    // ------------------------------------------------------------------ "Selected Only" contracts
+
+    @Autowired com.familyx.mercbot.request.TornLookups lookups;
+
+    /** Attack Faction, "Selected Only" with just Ahmed picked: the others aren't saved on the contract. */
+    private Contract selectedOnlyContract() {
+        requester(REQ, REQ_D, "Requester", CAPX);
+        target(A, "Ahmed", BC);
+        target(B, "Banksy", BC);
+        target(C, "Bandito", BC);
+        Draft d = draft(REQ_D, "Silver", Choices.Mode.HITS);
+        d.forTarget = Choices.ForTarget.PERSONAL_FACTION;
+        d.hitsInput = 1;
+        assertThat(requests.loadFaction(d, BC)).isNull();
+        d.targetMode = Choices.TargetMode.PICKED;
+        d.picked.add(A);
+        var q = requests.quote(d);
+        var a = requests.accept(d, ((com.familyx.mercbot.request.RequestService.QuoteResult.Ready) q).quote(), REQ_D);
+        return live(((com.familyx.mercbot.request.RequestService.AcceptResult.Placed) a).contract());
+    }
+
+    private List<TargetRepository.Member> rosterOf(long faction) throws Exception {
+        return lookups.faction(faction).members().stream()
+                .map(p -> new TargetRepository.Member(0, p.id(), p.name(), p.level(), false)).toList();
+    }
+
+    @Test
+    void choosingMembersLaterListsTheWholeFactionNotJustTheOriginalPicks() throws Exception {
+        Contract c = selectedOnlyContract();
+        assertThat(targetRepo.members(c.id())).as("only the pick was saved").extracting(TargetRepository.Member::tornId)
+                .containsExactly(A);
+
+        List<TargetRepository.Member> list = ControlPanelHandler.pickable(targetRepo.members(c.id()), rosterOf(BC));
+        assertThat(list).extracting(TargetRepository.Member::name).containsExactly("Ahmed", "Bandito", "Banksy");
+        assertThat(list).filteredOn(TargetRepository.Member::chosen).extracting(TargetRepository.Member::tornId)
+                .as("ticked: the current targets").containsExactly(A);
+
+        panel.choose(c, List.of(A, C), rosterOf(BC)); // Save with Bandito added
+        assertThat(activeTargets(c)).containsExactlyInAnyOrder(A, C);
+        assertThat(one("SELECT hits_required FROM contract_target WHERE contract_id = ? AND target_torn_id = ?",
+                Integer.class, c.id(), C)).as("same hits as the others").isEqualTo(1);
+
+        panel.choose(c, List.of(C), rosterOf(BC)); // and Ahmed taken off again
+        assertThat(activeTargets(c)).containsExactly(C);
+    }
+
+    @Test
+    void aMemberWhoJoinedSinceCanBePickedToo() throws Exception {
+        Contract c = factionContract();
+        targetRepo.chooseMembers(c.id(), List.of(A));
+        target(D, "Dave", BC); // joined after members were chosen, so not on the contract
+        assertThat(ControlPanelHandler.pickable(targetRepo.members(c.id()), rosterOf(BC)))
+                .extracting(TargetRepository.Member::tornId).containsExactlyInAnyOrder(A, B, C, D);
+        panel.choose(c, List.of(A, D), rosterOf(BC));
+        assertThat(activeTargets(c)).containsExactlyInAnyOrder(A, D);
+    }
 }

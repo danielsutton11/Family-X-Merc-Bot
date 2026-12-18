@@ -95,6 +95,8 @@ public class ControlPanelHandler implements InteractionHandler {
     /** Delegate picker: who can be picked (looked up once per screen) and the ticks so far. */
     private final java.util.Map<String, Candidates> candidates = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, java.util.Set<Long>> delegatePicks = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The target faction's members as Torn listed them, per person picking (read once per Choose members visit). */
+    private final java.util.Map<String, List<TargetRepository.Member>> rosters = new java.util.concurrent.ConcurrentHashMap<>();
 
     public ControlPanelHandler(ContractRepository contracts, RequestRepositories requesters, TargetRepository targets,
                                ControlPanelService panels, ResultsFeed feed, BoardService boards, Layout layout,
@@ -214,7 +216,11 @@ public class ControlPanelHandler implements InteractionHandler {
                             .setPlaceholder("e.g. 1945895, Self-Sabotage or https://www.torn.com/profiles.php?XID=1945895")
                             .build()))
                     .build()).queue();
-            case "mnext" -> membersScreen(c, event.getUser().getIdLong(), null).show(event);
+            case "mnext" -> {
+                rosters.remove(pickKey(c, event.getUser().getIdLong())); // read the faction afresh (a Torn call)
+                event.deferEdit().queue();
+                membersScreen(c, event.getUser().getIdLong(), null).show(event.getHook());
+            }
             case "mback" -> memberModeScreen(c, event.getUser().getIdLong(), null).show(event);
             case "msave" -> saveMembers(event, c);
             case "dsave" -> saveDelegates(event, c);
@@ -655,7 +661,7 @@ public class ControlPanelHandler implements InteractionHandler {
 
     /** Pick members: up to four A–Z lists of 25, current targets ticked. */
     private Screen membersScreen(Contract c, long user, String notice) {
-        List<TargetRepository.Member> all = targets.members(c.id());
+        List<TargetRepository.Member> all = pickable(c, user);
         java.util.Set<Long> chosen = picks.getOrDefault(pickKey(c, user), chosenNow(c));
         Instant warStart = warStartFor(c);
         var mode = modeFor(c, user, warStart);
@@ -686,6 +692,63 @@ public class ControlPanelHandler implements InteractionHandler {
         rows.add(ActionRow.of(Button.secondary(CustomId.of("cp", "mback", c.id()), "Back").withEmoji(Emoji.fromUnicode("⬅️")),
                 chosen.isEmpty() ? save.asDisabled() : save));
         return new Screen(eb.build(), rows);
+    }
+
+    /**
+     * Who can be picked: everyone already on the contract (targets and excluded members), plus anyone
+     * in the faction now who isn't, such as members not picked when a "Selected Only" contract was
+     * placed (only the picked ones were saved) or members who joined since. Sorted by name.
+     */
+    private List<TargetRepository.Member> pickable(Contract c, long user) {
+        return pickable(targets.members(c.id()), roster(c, user));
+    }
+
+    /** The saved members, then the faction's other current members unticked, by name (at most 100). */
+    public static List<TargetRepository.Member> pickable(List<TargetRepository.Member> stored,
+                                                         List<TargetRepository.Member> roster) {
+        java.util.Set<Long> known = new java.util.HashSet<>();
+        stored.forEach(m -> known.add(m.tornId()));
+        List<TargetRepository.Member> all = new ArrayList<>(stored);
+        for (TargetRepository.Member m : roster) {
+            if (known.add(m.tornId())) {
+                all.add(m);
+            }
+        }
+        all.sort(java.util.Comparator.comparing((TargetRepository.Member m) -> m.name() == null ? "" : m.name().toLowerCase())
+                .thenComparingLong(TargetRepository.Member::tornId));
+        return all.size() > MAX_LISTS * LIST_SIZE ? all.subList(0, MAX_LISTS * LIST_SIZE) : all;
+    }
+
+    /**
+     * Saves a pick: members picked from the faction who aren't on the contract yet are added as
+     * targets, then the contract is narrowed to exactly the picked members.
+     */
+    public void choose(Contract c, java.util.Collection<Long> chosen, List<TargetRepository.Member> roster) {
+        java.util.Set<Long> saved = new java.util.HashSet<>();
+        targets.members(c.id()).forEach(m -> saved.add(m.tornId()));
+        for (TargetRepository.Member m : roster) {
+            if (chosen.contains(m.tornId()) && !saved.contains(m.tornId())) {
+                targets.addMember(c.id(), m.tornId(), m.name(), m.level(), c.targetFactionId(),
+                        c.mode() == com.familyx.mercbot.request.Choices.Mode.HITS ? c.hitsPerTarget() : null);
+            }
+        }
+        targets.chooseMembers(c.id(), chosen);
+    }
+
+    /** The target faction's current members (not saved on the contract), read once per visit. */
+    private List<TargetRepository.Member> roster(Contract c, long user) {
+        if (c.targetFactionId() == null) {
+            return List.of();
+        }
+        return rosters.computeIfAbsent(pickKey(c, user), k -> {
+            try {
+                return lookups.faction(c.targetFactionId()).members().stream()
+                        .map(p -> new TargetRepository.Member(0, p.id(), p.name(), p.level(), false)).toList();
+            } catch (Exception e) {
+                log.info("Couldn't read {}'s members for {}: {}", c.targetFactionId(), c.ref(), e.getMessage());
+                return List.of(); // the saved members can still be picked
+            }
+        });
     }
 
     private static String letters(List<TargetRepository.Member> chunk) {
@@ -721,7 +784,8 @@ public class ControlPanelHandler implements InteractionHandler {
             membersScreen(c, user, "❌ Pick at least one member.").show(event);
             return;
         }
-        targets.chooseMembers(c.id(), chosen);
+        choose(c, chosen, rosters.getOrDefault(key, List.of()));
+        rosters.remove(key);
         if (mode == WAR) {
             contracts.setAllMembersAt(c.id(), warStart);
         } else {
