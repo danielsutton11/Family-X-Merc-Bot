@@ -231,6 +231,25 @@ class ContractChangesTest extends E2eTest {
     }
 
     @Test
+    void anAttackStartedJustBeforeTheStartCountsIfItEndedAfterIt() {
+        Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS);
+        Contract c = scheduled(start, start.plus(Duration.ofHours(6)));
+        placedAgo(c, Duration.ofMinutes(30));
+        Instant began = Instant.now().minus(Duration.ofMinutes(5)).truncatedTo(ChronoUnit.SECONDS);
+        jdbc.sql("UPDATE contract SET starts_at = ? WHERE id = ?").params(java.sql.Timestamp.from(began), c.id()).update();
+        merc(2100002, 7100002, "Shade", MEDX, true);
+        // Over before the start: still outside the window.
+        torn.attack(MEDX, 2100002, A, "Hospitalized", began.minusSeconds(60), began.minusSeconds(10), true, null);
+        // Started 2 seconds early, hospitalised 3 seconds after the start: counts.
+        torn.attack(MEDX, 2100002, A, "Hospitalized", began.minusSeconds(2), began.plusSeconds(3), true, null);
+        pollAttacks();
+        assertThat(rows("SELECT accepted, reject_reason FROM hit ORDER BY started"))
+                .extracting(r -> r.get("accepted"), r -> r.get("reject_reason"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(false, "outside the contract window"),
+                        org.assertj.core.groups.Tuple.tuple(true, null));
+    }
+
+    @Test
     void requesterCanMoveTheStartBeforeItStarts() {
         Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MINUTES);
         Contract c = scheduled(start, start.plus(Duration.ofHours(6)));

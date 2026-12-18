@@ -220,8 +220,11 @@ public class HitService {
         if (wantHosp ? !"Hospitalized".equalsIgnoreCase(f.result()) : !"Mugged".equalsIgnoreCase(f.result())) {
             return "wrong result for the attack type";
         }
-        if ((c.startsAt() != null && c.startsAt().isAfter(f.started()))
-                || (c.endsAt() != null && !c.endsAt().isAfter(f.started()))) {
+        // An attack started a moment before the start still counts if it ended at or after it: the
+        // hospitalisation or mug landed inside the window.
+        boolean beforeStart = c.startsAt() != null && c.startsAt().isAfter(f.started())
+                && (f.ended() == null || f.ended().isBefore(c.startsAt()));
+        if (beforeStart || (c.endsAt() != null && !c.endsAt().isAfter(f.started()))) {
             return "outside the contract window";
         }
         // A claim the attacker already held when the contract was paused or ended still counts
