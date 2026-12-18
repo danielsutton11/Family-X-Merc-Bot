@@ -39,9 +39,9 @@ public class TierRepository {
         }
 
         public String requirements() {
-            if (requiresStricken) return "10/10 merits + perk + Stricken";
-            if (perkOrStricken()) return "10/10 merits + perk or Stricken";
-            if (requiresMerits) return "10/10 merits + perk";
+            if (requiresStricken) return "hosp merits + perk + Stricken";
+            if (perkOrStricken()) return "hosp merits + perk or Stricken";
+            if (requiresMerits) return "hosp merits + perk";
             return "Any merc";
         }
     }

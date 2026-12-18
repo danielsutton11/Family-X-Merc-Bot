@@ -73,7 +73,7 @@ class SilverViaStrickenTest extends E2eTest {
     void seededSilverTakesStrickenInPlaceOfThePerk() {
         TierRepository.Tier s = tierRepo.findActive().stream().filter(t -> t.name().equals("Silver")).findFirst().orElseThrow();
         assertThat(s.perkOrStricken()).isTrue();
-        assertThat(s.requirements()).isEqualTo("10/10 merits + perk or Stricken");
+        assertThat(s.requirements()).isEqualTo("hosp merits + perk or Stricken");
         TierRepository.Tier g = tierRepo.findActive().stream().filter(t -> t.name().equals("Gold")).findFirst().orElseThrow();
         assertThat(g.perkOrStricken()).isFalse();
     }

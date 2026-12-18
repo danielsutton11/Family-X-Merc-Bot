@@ -53,6 +53,10 @@ public class FactionsHandler implements InteractionHandler {
     private com.familyx.mercbot.settings.SettingsRepository settingsRepo;
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.merc.FactionPerkService perks;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.merc.MercCheckJob> mercCheck;
+    /** Runs the merc re-check after the merits level changes; tests swap in a direct runner. */
+    java.util.concurrent.Executor background = java.util.concurrent.ForkJoinPool.commonPool();
 
     public FactionsHandler(FamilyFactionRepository factions, TornKeyPool pool, AuditService audit,
                            SetupService setup, LeaderPanelService leaderPanel) {
@@ -138,6 +142,21 @@ public class FactionsHandler implements InteractionHandler {
                     .show(event.getHook());
             return;
         }
+        if ("meritlevel".equals(id.sub())) {
+            int before = settings.hospMeritsMinLevel();
+            int level = Integer.parseInt(event.getValues().getFirst());
+            settingsRepo.put(com.familyx.mercbot.settings.BotSettings.HOSP_MERITS_MIN, level, event.getUser().getIdLong());
+            audit.log(event.getUser().getIdLong(), "SETTING_CHANGED", "setting:" + com.familyx.mercbot.settings.BotSettings.HOSP_MERITS_MIN,
+                    Map.of("level", before), Map.of("level", level),
+                    "Hosp merits now need **" + level + "/10** or more (was " + before + ")");
+            list("✅ Hosp merits now need **" + level + "/10** or more. Every merc is being checked again;"
+                    + " roles update over the next few minutes.").show(event);
+            if (level != before) {
+                // One Torn call per merc, so it runs after the screen answers (same as the daily check).
+                background.execute(() -> mercCheck.getObject().daily());
+            }
+            return;
+        }
         long factionId = Long.parseLong(event.getValues().getFirst());
         switch (id.sub()) {
             case "pickrole" -> rolePicker(factionId, null).show(event);
@@ -185,10 +204,12 @@ public class FactionsHandler implements InteractionHandler {
                 ? "✅ **" + active.size() + "** factions, all with a leader role."
                 : "⚠️ **" + missing + " of " + active.size() + "** factions have no leader role. Use **Set leader role**.";
         int perkLevel = settings.hospPerkMinLevel();
+        int meritLevel = settings.hospMeritsMinLevel();
         EmbedBuilder eb = new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS")
                 .setTitle("🏰  Family X factions")
                 .setDescription((notice == null ? "" : notice + "\n\n") + summary
-                        + "\n🏥 Hosp perk: **Hospitalization " + perkLevel + "** or higher" + Panels.GAP)
+                        + "\n🏥 Hosp perk: **Hospitalization " + perkLevel + "** or higher"
+                        + "\n🎖️ Hosp merits: **" + meritLevel + "/10** or more" + Panels.GAP)
                 .setFooter("Each leader role sees and handles its faction's payouts");
         for (FamilyFaction f : active) {
             boolean hasRole = f.leaderRoleId() != null;
@@ -201,12 +222,16 @@ public class FactionsHandler implements InteractionHandler {
             eb.addBlankField(true);
         }
         StringSelectMenu.Builder perk = StringSelectMenu.create(CustomId.of("factions", "perklevel"));
-        for (int lvl = 10; lvl >= 1; lvl--) {
+        StringSelectMenu.Builder merit = StringSelectMenu.create(CustomId.of("factions", "meritlevel"));
+        for (int lvl = 10; lvl >= com.familyx.mercbot.settings.BotSettings.HOSP_MIN_CHOICE; lvl--) {
             perk.addOption("Hosp perk needs: Hospitalization " + lvl + (lvl == 10 ? " (max)" : "") + " or higher",
+                    Integer.toString(lvl));
+            merit.addOption("Hosp merits needed: " + lvl + "/10" + (lvl == 10 ? " (max)" : " or more"),
                     Integer.toString(lvl));
         }
         perk.setDefaultValues(Integer.toString(perkLevel));
-        return Screen.of(eb.build(), ActionRow.of(perk.build()), ActionRow.of(
+        merit.setDefaultValues(Integer.toString(meritLevel));
+        return Screen.of(eb.build(), ActionRow.of(perk.build()), ActionRow.of(merit.build()), ActionRow.of(
                 Button.secondary(CustomId.of("settings", "view"), "Settings").withEmoji(Emoji.fromUnicode("⬅️")),
                 Button.primary(CustomId.of("factions", "add"), "Add faction").withEmoji(Emoji.fromUnicode("➕")),
                 Button.secondary(CustomId.of("factions", "role"), "Set leader role").withEmoji(Emoji.fromUnicode("👑")),

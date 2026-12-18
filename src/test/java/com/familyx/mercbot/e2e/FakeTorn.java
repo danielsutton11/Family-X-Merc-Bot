@@ -82,7 +82,11 @@ public class FakeTorn extends TornClient {
         this.json = json;
     }
 
+    /** Every player's Hospitalisation merit level (10 unless a test lowers it). */
+    public volatile int hospMerits = 10;
+
     public void reset() {
+        hospMerits = 10;
         players.clear();
         rankedWars.clear();
         upgrades.clear();
@@ -350,7 +354,7 @@ public class FakeTorn extends TornClient {
             }
             if (path.equals("/user/merits") || path.equals("/user")) {
                 ObjectNode out = json.createObjectNode();
-                out.putArray("merits").addObject().put("id", 8).put("name", "Hospitalisation").put("level", 10);
+                out.putArray("merits").addObject().put("id", 8).put("name", "Hospitalisation").put("level", hospMerits);
                 return out;
             }
             if (path.equals("/key/info")) {

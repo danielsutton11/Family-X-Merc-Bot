@@ -19,7 +19,12 @@ public final class TornChecks {
 
     /** True if /user/merits shows merit 8 at level 10. */
     public static boolean hospMeritsMaxed(JsonNode merits) {
-        return levelOf(merits, HOSP_MERIT_ID) >= MAX_LEVEL;
+        return hospMerits(merits, MAX_LEVEL);
+    }
+
+    /** True if /user/merits shows merit 8 at {@code minLevel} or higher (the level leaders set). */
+    public static boolean hospMerits(JsonNode merits, int minLevel) {
+        return levelOf(merits, HOSP_MERIT_ID) >= minLevel;
     }
 
     /**

@@ -54,6 +54,9 @@ import java.util.stream.Collectors;
  */
 @Component
 public class MercHandler implements InteractionHandler {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.BotSettings settings;
+
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM").withZone(ZoneOffset.UTC);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneOffset.UTC);
@@ -97,7 +100,7 @@ public class MercHandler implements InteractionHandler {
             case "stricken" -> withMercSlow(user, event, m -> {
                 boolean on = !m.strickenOptIn();
                 if (on && !m.meritsOk()) {
-                    return profile(m, "Stricken needs 10/10 merits first.");
+                    return profile(m, "Stricken needs your hosp merits at " + settings.hospMeritsMinLevel() + "/10 or more first.");
                 }
                 mercs.setStricken(m.tornId(), on);
                 if (on) {
@@ -357,11 +360,11 @@ public class MercHandler implements InteractionHandler {
                         + Panels.GAP, true);
         eb.addField("🔑  Key", (service.keyWorking(m) ? "Working ✅" : "Not working ❌") + "\n-# checked daily"
                 + Panels.GAP, true);
-        eb.addField("🎖️  Merits", (m.meritsOk() ? "10/10 ✅" : "Not 10/10 ❌") + "\n-# checked daily" + Panels.GAP, true);
+        eb.addField("🎖️  Merits", (m.meritsOk() ? settings.hospMeritsMinLevel() + "/10+ ✅" : "Below " + settings.hospMeritsMinLevel() + "/10 ❌") + "\n-# checked daily" + Panels.GAP, true);
         eb.addField("🏥  Faction perk", (perk ? "Hosp perk ✅" : "No hosp perk ❌") + "\n-# checked hourly"
                 + Panels.GAP, true);
         eb.addField("⚡  Stricken", (m.strickenActive() ? "On" : "Off") + "\n-# "
-                + (!m.meritsOk() ? "needs 10/10 merits" : strickenUnlocks ? "turn on for a higher tier"
+                + (!m.meritsOk() ? "needs hosp merits" : strickenUnlocks ? "turn on for a higher tier"
                 : m.strickenActive() ? (Eligibility.strickenCountsForSilver(active, facts) ? "counts for Silver"
                 : "counts for Gold") : "optional") + Panels.GAP, true);
         eb.addField("🔔  Notifications", "Pings: **" + pingSummary(mercs.pingSettings(m.tornId())) + "**  ·  Hit DMs: **"

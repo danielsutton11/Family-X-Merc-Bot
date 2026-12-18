@@ -318,7 +318,7 @@ public class TiersHandler implements InteractionHandler {
                 : t.requiresMerits() ? "merits" : "any";
         StringSelectMenu needsMenu = StringSelectMenu.create(CustomId.of("tiers", "needs", t.id()))
                 .addOption("Needs: any merc", "any")
-                .addOption("Needs: 10/10 merits + hosp perk", "merits")
+                .addOption("Needs: hosp merits + hosp perk", "merits")
                 .addOption("Needs: merits + hosp perk or Stricken", "perkorstricken")
                 .addOption("Needs: merits + hosp perk + Stricken", "stricken")
                 .setDefaultValues(needs).build();
@@ -427,8 +427,8 @@ public class TiersHandler implements InteractionHandler {
     private static String needsLabel(String value) {
         return switch (value) {
             case "stricken" -> "merits + hosp perk + Stricken";
-            case "merits" -> "10/10 merits + hosp perk";
-            case "perkorstricken" -> "10/10 merits + hosp perk or Stricken";
+            case "merits" -> "hosp merits + hosp perk";
+            case "perkorstricken" -> "hosp merits + hosp perk or Stricken";
             default -> "any merc";
         };
     }

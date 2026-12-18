@@ -128,7 +128,7 @@ public class MercsHandler implements InteractionHandler {
                 Merc now = mercs.findByTorn(m.get().tornId()).orElse(m.get());
                 RoleSync.Result r = roles.sync(now);
                 merc(now.tornId(), problem != null ? "❌ " + problem
-                        : "🔄 Checked just now: merits " + (now.meritsOk() ? "10/10 ✅" : "not 10/10 ❌") + " · faction perk "
+                        : "🔄 Checked just now: merits " + (now.meritsOk() ? "✅" : "too low ❌") + " · faction perk "
                         + (perks.has(now.factionId()) ? "✅" : "❌") + " · roles " + (r == null ? "unchanged" : "synced") + ".").show(hook);
             }
             case "blist" -> blacklist(null).show(event);
@@ -343,7 +343,7 @@ public class MercsHandler implements InteractionHandler {
                 .setDescription((notice == null ? "" : notice + "\n\n") + faction
                         + (m.joinedAt() == null ? "" : " · signed up " + DAY.format(m.joinedAt())) + Panels.GAP)
                 .addField(top.map(Panels::tierIcon).orElse("➖") + "  Tier", top.map(Tier::name).orElse("None") + Panels.GAP, true)
-                .addField("🎖️  Merits", (m.meritsOk() ? "10/10 ✅" : "Not 10/10 ❌") + Panels.GAP, true)
+                .addField("🎖️  Merits", (m.meritsOk() ? "Enough ✅" : "Too low ❌") + Panels.GAP, true)
                 .addField("🏥  Faction perk", (perk ? "Hosp perk ✅" : "No hosp perk ❌") + Panels.GAP, true)
                 .addField("⚡  Stricken", (m.strickenActive() ? "On" : "Off") + Panels.GAP, true)
                 .addField((m.available() ? "🟢" : "🔴") + "  Availability", (m.available() ? "On" : "Off") + Panels.GAP, true)

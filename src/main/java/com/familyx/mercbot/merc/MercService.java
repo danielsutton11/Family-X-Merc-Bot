@@ -134,12 +134,13 @@ public class MercService {
         // 3-4. Merits and the faction perk decide tiers; they don't block sign-up.
         boolean merits;
         try {
-            merits = TornChecks.hospMeritsMaxed(torn.get("/user/merits", Map.of(), key));
+            merits = TornChecks.hospMerits(torn.get("/user/merits", Map.of(), key), settings.hospMeritsMinLevel());
         } catch (TornApiException e) {
             return CheckResult.failed(lines, "Torn wouldn't show your merits: " + e.getMessage());
         }
-        lines.add(merits ? "✅  10/10 merits in Hospitalisation"
-                : "➖  Merits in Hospitalisation aren't 10/10 yet (needed for Silver and Gold)");
+        int meritsNeeded = settings.hospMeritsMinLevel();
+        lines.add(merits ? "✅  " + meritsNeeded + "/10 or more merits in Hospitalisation"
+                : "➖  Merits in Hospitalisation are below " + meritsNeeded + "/10 (needed for Silver and Gold)");
         boolean perk = perks.refresh(faction.get().tornFactionId());
         lines.add(perk ? "✅  " + faction.get().name() + " has the hosp perk"
                 : "➖  " + faction.get().name() + " doesn't have the hosp perk (needed for Silver and Gold)");
@@ -198,7 +199,7 @@ public class MercService {
             JsonNode profile = torn.get("/user/profile", Map.of(), key.get()).path("profile");
             JsonNode factionNode = profile.path("faction_id");
             Long factionId = factionNode.isNull() || factionNode.isMissingNode() ? null : factionNode.asLong();
-            boolean merits = TornChecks.hospMeritsMaxed(torn.get("/user/merits", Map.of(), key.get()));
+            boolean merits = TornChecks.hospMerits(torn.get("/user/merits", Map.of(), key.get()), settings.hospMeritsMinLevel());
             mercs.updateCheck(m.tornId(), profile.path("name").asText(null), factionId, merits);
             if (factionId != null && factions.isFamily(factionId)) {
                 perks.refresh(factionId);

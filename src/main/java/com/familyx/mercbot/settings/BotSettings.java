@@ -147,12 +147,23 @@ public class BotSettings {
 
     // ---- claims (scope doc 5.4, 5.6, 7.7)
 
-    /** The Hospitalization faction upgrade level that counts as having the hosp perk (1-10). */
+    /** Lowest level leaders can pick for the hosp perk and hosp merits settings. */
+    public static final int HOSP_MIN_CHOICE = 8;
+
+    /** The Hospitalization faction upgrade level that counts as having the hosp perk (8-10). */
     public static final String HOSP_PERK_MIN = "merits.hospPerkMinLevel";
 
     public int hospPerkMinLevel() {
         int v = repo.get(HOSP_PERK_MIN, Integer.class).orElse(10);
-        return Math.max(1, Math.min(10, v));
+        return Math.max(HOSP_MIN_CHOICE, Math.min(10, v));
+    }
+
+    /** The Hospitalisation merit level a merc needs (8-10). */
+    public static final String HOSP_MERITS_MIN = "merits.hospMeritsMinLevel";
+
+    public int hospMeritsMinLevel() {
+        int v = repo.get(HOSP_MERITS_MIN, Integer.class).orElse(10);
+        return Math.max(HOSP_MIN_CHOICE, Math.min(10, v));
     }
 
     public static final String CLAIMS_ON = "claims.enabled";

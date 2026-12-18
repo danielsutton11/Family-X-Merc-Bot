@@ -135,16 +135,49 @@ class ScreensTest extends E2eTest {
 
     @Test
     void theHospPerkLevelIsSetOnTheFactionsScreen() {
-        torn.hospLevel(MEDX, 7);
+        torn.hospLevel(MEDX, 8);
         factionsRepo.setHospPerk(MEDX, false);
         String menuId = CustomId.of("factions", "perklevel");
         var menu = net.dv8tion.jda.api.components.selections.StringSelectMenu.create(menuId)
-                .addOption("7", "7").addOption("10", "10").build();
+                .addOption("8", "8").addOption("10", "10").build();
         Clicks.Answer out = new Clicks.Answer();
         assertThatCode(() -> byAction.get("factions").stringSelect(
-                Clicks.select(menu, List.of("7"), USER, Clicks.member(USER), out), CustomId.parse(menuId)))
+                Clicks.select(menu, List.of("8"), USER, Clicks.member(USER), out), CustomId.parse(menuId)))
                 .doesNotThrowAnyException();
-        assertThat(settings.hospPerkMinLevel()).isEqualTo(7);
-        assertThat(factionsRepo.find(MEDX).orElseThrow().hospPerkOk()).as("Hospitalization 7 now counts").isTrue();
+        assertThat(settings.hospPerkMinLevel()).isEqualTo(8);
+        assertThat(factionsRepo.find(MEDX).orElseThrow().hospPerkOk()).as("Hospitalization 8 now counts").isTrue();
+    }
+
+    @Test
+    void theHospMeritsLevelIsSetOnTheFactionsScreenAndMercsAreCheckedAgain() {
+        torn.hospMerits = 9;
+        String menuId = CustomId.of("factions", "meritlevel");
+        var menu = net.dv8tion.jda.api.components.selections.StringSelectMenu.create(menuId)
+                .addOption("8", "8").addOption("9", "9").addOption("10", "10").build();
+        var handler = (com.familyx.mercbot.discord.handlers.FactionsHandler) byAction.get("factions");
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(handler);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "background",
+                (java.util.concurrent.Executor) Runnable::run);
+        Clicks.Answer out = new Clicks.Answer();
+        assertThatCode(() -> handler.stringSelect(
+                Clicks.select(menu, List.of("9"), USER, Clicks.member(USER), out), CustomId.parse(menuId)))
+                .doesNotThrowAnyException();
+        assertThat(settings.hospMeritsMinLevel()).isEqualTo(9);
+        assertThat(jdbc.sql("SELECT merits_ok FROM merc WHERE torn_id = ?").param(MERC).query(Boolean.class).single())
+                .as("9/10 merits count now").isTrue();
+
+        assertThatCode(() -> handler.stringSelect(
+                Clicks.select(menu, List.of("10"), USER, Clicks.member(USER), new Clicks.Answer()), CustomId.parse(menuId)))
+                .doesNotThrowAnyException();
+        assertThat(jdbc.sql("SELECT merits_ok FROM merc WHERE torn_id = ?").param(MERC).query(Boolean.class).single())
+                .as("back at 10/10 the merc no longer has enough").isFalse();
+    }
+
+    @Test
+    void hospLevelsCantBeSetBelowEight() {
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.HOSP_PERK_MIN, 3, USER);
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.HOSP_MERITS_MIN, 1, USER);
+        assertThat(settings.hospPerkMinLevel()).isEqualTo(8);
+        assertThat(settings.hospMeritsMinLevel()).isEqualTo(8);
     }
 }

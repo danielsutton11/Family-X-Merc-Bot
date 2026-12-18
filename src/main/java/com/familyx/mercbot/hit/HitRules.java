@@ -56,7 +56,7 @@ public final class HitRules {
             return "no Stricken on the finishing hit";
         }
         if (!merits) {
-            return "hospital merits not maxed";
+            return "hosp merits too low";
         }
         if (!perk) {
             return !stricken && (contractTier.perkOrStricken() || contractTier.requiresStricken())

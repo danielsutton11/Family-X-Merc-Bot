@@ -124,7 +124,7 @@ public class MercCheckJob {
         if (after.factionId() == null || !factions.isFamily(after.factionId())) {
             reason = "Today's check found you're no longer in a Family X faction.";
         } else if (before.meritsOk() && !after.meritsOk()) {
-            reason = "Today's check found your merits are no longer 10/10.";
+            reason = "Today's check found your hosp merits are below the level needed.";
         } else if (perkBefore && !perks.has(after.factionId())) {
             reason = "Your faction no longer has Hospitalization X"
                     + " (it only counts while it's active, e.g. in war mode during a ranked war).";
