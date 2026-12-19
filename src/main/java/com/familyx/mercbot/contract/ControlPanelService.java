@@ -437,13 +437,14 @@ public class ControlPanelService {
         eb.setTitle(panel.getTitle(), panel.getUrl());
         eb.setDescription(panel.getDescription());
         boolean paused = "PAUSED".equals(c.status());
+        boolean notStarted = c.startsAt() != null && c.startsAt().isAfter(Instant.now());
         for (var f : panel.getFields()) {
             String name = f.getName() == null ? "" : f.getName();
             if (name.contains("Bill") || name.contains("Invoice") || name.contains("Chat")) {
                 continue;
             }
-            if (paused && (name.contains("Conditions") || name.contains("Overrides"))) {
-                continue; // nothing to hit while paused, so the conditions and overrides don't apply
+            if ((paused || notStarted) && (name.contains("Conditions") || name.contains("Overrides"))) {
+                continue; // nothing to hit while paused or before the start, so they don't apply yet
             }
             eb.addField(f);
         }
