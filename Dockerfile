@@ -13,6 +13,8 @@ RUN mvn -q -B package -DskipTests=false
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /home/builder/app/target/merc-bot.jar app.jar
-# Capped heap keeps Railway RAM (and cost) down: see scope doc 10.7.
-ENV JAVA_OPTS="-Xmx384m -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m -Xss512k"
+# Memory: Railway bills for what the container holds. Cap the heap (the app needs well under 384 MB), use the
+# serial collector (lean, and it hands freed memory back), keep thread stacks small, and restart cleanly
+# rather than limp on if memory ever runs out. Override on Railway with a JAVA_OPTS variable if needed.
+ENV JAVA_OPTS="-Xms64m -Xmx384m -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -Xss512k -XX:+ExitOnOutOfMemoryError"
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
