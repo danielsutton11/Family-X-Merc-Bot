@@ -270,6 +270,11 @@ public class ControlPanelHandler implements InteractionHandler {
         String v = event.getValues().isEmpty() ? "" : event.getValues().getFirst();
         switch (id.sub()) {
             case "manage", "attacks" -> {
+                if ("attacks".equals(id.sub()) && !manager(event.getMember())) {
+                    closing(event, "Only Merc Managers can use **Manage attacks**.");
+                    Thread.ofVirtual().start(() -> panels.forceRefresh(c.id()));
+                    return;
+                }
                 if ("pause".equals(v) || "resume".equals(v)) {
                     event.deferEdit().queue();
                     boolean pause = "pause".equals(v);
@@ -436,6 +441,9 @@ public class ControlPanelHandler implements InteractionHandler {
                                 Button.secondary(CustomId.of("cp", "close", c.id()), "Keep it"))).show(event);
             }
             case "acchit" -> {
+                if (!manager(event.getMember())) {
+                    return;
+                }
                 InteractionHook hook = Screen.deferInPlace(event);
                 var out = rejectedHits.accept(c.id(), Long.parseLong(v));
                 if (!out.ok()) {
@@ -513,6 +521,10 @@ public class ControlPanelHandler implements InteractionHandler {
         Contract c = found.get();
         String text = event.getValue(fieldOf(id.sub())) == null ? "" : event.getValue(fieldOf(id.sub())).getAsString().trim();
         if ("missedsave".equals(id.sub())) {
+            if (!manager(event.getMember())) {
+                hook.editOriginal("Only Merc Managers can check a missed hit.").queue(m -> AutoDismiss.after(hook, AutoDismiss.SHORT));
+                return;
+            }
             var out = missedHits.check(text);
             if (out.found()) {
                 changed(c.id());

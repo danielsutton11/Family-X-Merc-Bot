@@ -54,6 +54,13 @@ public class SetupService {
             EnumSet.of(Permission.MESSAGE_SEND, Permission.CREATE_PUBLIC_THREADS, Permission.CREATE_PRIVATE_THREADS);
     private static final EnumSet<Permission> BOT = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY,
             Permission.MESSAGE_SEND, Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_MANAGE);
+    /** Tier boards: the bot also runs the "Active contracts" thread there. */
+    private static final EnumSet<Permission> BOARD_BOT = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY,
+            Permission.MESSAGE_SEND, Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_MANAGE,
+            Permission.CREATE_PUBLIC_THREADS, Permission.MESSAGE_SEND_IN_THREADS, Permission.MANAGE_THREADS);
+    /** Mercs read their board and its contracts thread, and post in neither. */
+    private static final EnumSet<Permission> BOARD_NO_POSTING = EnumSet.of(Permission.MESSAGE_SEND,
+            Permission.CREATE_PUBLIC_THREADS, Permission.CREATE_PRIVATE_THREADS, Permission.MESSAGE_SEND_IN_THREADS);
 
     /** What setup did, for the reply to the leader. */
     public record Report(List<String> created, List<String> repaired, List<String> problems) {
@@ -159,8 +166,6 @@ public class SetupService {
         contractChat.add(new Override(leaders, managerThreads, NO_POSTING));
         contractChat.add(new Override(bot, botThreads, none()));
         ensureChannel(guild, Layout.CH_CONTRACT_CHAT, "merc-contract-threads", service, report, contractChat);
-        // Every open contract as a read-only card, for mercs (and Merc Managers).
-        ensureChannel(guild, Layout.CH_CONTRACTS, "active-contracts", service, report, mercsReadOnly);
         orderServiceChannels(guild, service);
 
         // ---- leader channels
@@ -170,6 +175,15 @@ public class SetupService {
                 new Override(everyone, none(), EnumSet.of(Permission.VIEW_CHANNEL)),
                 new Override(leaders, READ, NO_POSTING),
                 new Override(bot, BOT, none()));
+        // Every open contract as a read-only card, for Merc Managers only (mercs see their own tier's
+        // in the "Active contracts" thread on their board), just below merc management.
+        TextChannel allContracts = ensureChannel(guild, Layout.CH_CONTRACTS, "all-active-contracts", leaderCat, report,
+                leadersReadOnly);
+        if (allContracts.getPermissionOverride(merc) != null) {
+            allContracts.getManager().removePermissionOverride(merc).complete();
+            report.repaired().add("#" + allContracts.getName() + ": mercs' access removed");
+        }
+        orderChannels(leaderCat, List.of(leaderChannel.getIdLong(), allContracts.getIdLong()));
         retireInbox(guild, report);
         ensureChannel(guild, Layout.CH_AUDIT, "merc-audit", leaderCat, report, leadersReadOnly);
         TextChannel payouts = ensureChannel(guild, Layout.CH_PAYOUTS, "merc-payouts", leaderCat, report,
@@ -231,7 +245,6 @@ public class SetupService {
         List<Long> wanted = new ArrayList<>();
         layout.get(Layout.CH_SIGNUP).ifPresent(wanted::add);
         layout.get(Layout.CH_MERCS_CHAT).ifPresent(wanted::add);
-        layout.get(Layout.CH_CONTRACTS).ifPresent(wanted::add);
         tiers.findActive().stream().sorted(java.util.Comparator.comparingInt(Tier::rank))
                 .map(Tier::channelId).filter(java.util.Objects::nonNull).forEach(wanted::add);
         layout.get(Layout.CH_RESULTS).ifPresent(wanted::add);
@@ -257,6 +270,31 @@ public class SetupService {
         }
     }
 
+    /** Puts {@code first} at the top of the category, in that order; the rest keep theirs. */
+    private void orderChannels(Category category, List<Long> first) {
+        if (category == null) {
+            return;
+        }
+        List<TextChannel> now = category.getTextChannels();
+        List<TextChannel> order = new ArrayList<>();
+        for (long id : first) {
+            now.stream().filter(c -> c.getIdLong() == id).findFirst().ifPresent(order::add);
+        }
+        now.stream().filter(c -> !order.contains(c)).forEach(order::add);
+        if (order.equals(now)) {
+            return;
+        }
+        try {
+            var action = category.modifyTextChannelPositions();
+            for (int i = 0; i < order.size(); i++) {
+                action.selectPosition(order.get(i)).moveTo(i);
+            }
+            action.complete();
+        } catch (Exception e) {
+            log.warn("Couldn't reorder the {} channels: {}", category.getName(), e.getMessage());
+        }
+    }
+
     private void syncTiers(Guild guild, Category service, Role leaders, Report report) {
         IPermissionHolder bot = guild.getSelfMember();
         for (Tier tier : tiers.findActive()) {
@@ -265,8 +303,8 @@ public class SetupService {
             // they could attack from it, and hits by anyone who isn't a merc don't count.
             TextChannel board = ensureTierChannel(guild, tier, service, report, List.of(
                     new Override(guild.getPublicRole(), none(), EnumSet.of(Permission.VIEW_CHANNEL)),
-                    new Override(tierRole, READ, NO_POSTING),
-                    new Override(bot, BOT, none())));
+                    new Override(tierRole, READ, BOARD_NO_POSTING),
+                    new Override(bot, BOARD_BOT, none())));
             if (leaders.getIdLong() != tierRole.getIdLong() && board.getPermissionOverride(leaders) != null) {
                 board.getManager().removePermissionOverride(leaders).complete(); // boards set up before this
                 report.repaired().add("#" + board.getName() + ": Merc Managers' access removed");

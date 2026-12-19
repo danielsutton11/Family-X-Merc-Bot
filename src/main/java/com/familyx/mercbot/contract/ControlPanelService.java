@@ -40,6 +40,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -191,44 +192,135 @@ public class ControlPanelService {
     // ------------------------------------------------------------------ #active-contracts
 
     private void syncContractsCards(JDA api) {
+        List<Contract> open = cardOrder(contracts.openForCards(), Instant.now());
         TextChannel ch = contractsChannel(api);
-        if (ch == null) {
-            return;
-        }
-        // Finished contracts' cards go.
-        for (Contract c : contracts.contractsCardsToSync()) {
-            if (c.contractsCardId() != null) {
-                ch.deleteMessageById(c.contractsCardId()).queue(null, ignored -> { });
-                contracts.setContractsCard(c.id(), null);
+        if (ch != null) {
+            // Finished contracts' cards go.
+            for (Contract c : contracts.contractsCardsToSync()) {
+                if (c.contractsCardId() != null) {
+                    ch.deleteMessageById(c.contractsCardId()).queue(null, ignored -> { });
+                    contracts.setContractsCard(c.id(), null);
+                }
             }
+            Map<Long, Long> posted = new java.util.HashMap<>();
+            open.forEach(c -> {
+                if (c.contractsCardId() != null) {
+                    posted.put(c.id(), c.contractsCardId());
+                }
+            });
+            syncCards(ch, open, posted, false, (c, id) -> contracts.setContractsCard(c.id(), id), "#all-active-contracts");
         }
-        // Open contracts' cards, top to bottom: live first, then by start, soonest first. Only the
-        // cards from the first one out of place down are posted again, so most changes move little
-        // (a contract going live is already next in line and doesn't move at all).
-        List<Contract> desired = cardOrder(contracts.openForCards(), Instant.now());
-        List<Contract> current = desired.stream().filter(c -> c.contractsCardId() != null)
-                .sorted(java.util.Comparator.comparingLong(Contract::contractsCardId)).toList();
-        int from = firstOutOfPlace(desired.stream().map(Contract::id).toList(),
-                current.stream().map(Contract::id).toList());
+        syncTierThreads(api, open);
+    }
+
+    /**
+     * Puts {@code desired}'s cards in {@code ch} in that order, top to bottom. Only the cards from the
+     * first one out of place down are posted again, so most changes move little (a contract going live
+     * is already next in line and doesn't move at all). {@code all} posts every card again.
+     */
+    private void syncCards(net.dv8tion.jda.api.entities.channel.middleman.MessageChannel ch, List<Contract> desired,
+                           Map<Long, Long> posted, boolean all,
+                           java.util.function.BiConsumer<Contract, Long> save, String where) {
+        List<Long> current = posted.entrySet().stream().sorted(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey).toList();
+        int from = all ? 0 : firstOutOfPlace(desired.stream().map(Contract::id).toList(), current);
         for (Contract c : desired.subList(from, desired.size())) {
-            if (c.contractsCardId() != null) {
+            Long old = posted.get(c.id());
+            if (old != null) {
                 try {
-                    ch.deleteMessageById(c.contractsCardId()).complete();
+                    ch.deleteMessageById(old).complete();
                 } catch (Exception ignored) {
                     // already gone
                 }
-                contracts.setContractsCard(c.id(), null);
+                save.accept(c, null);
             }
             MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c)).build();
             try {
                 long id = ch.sendMessage(MessageCreateBuilder.fromEditData(data).build()).complete().getIdLong();
-                contracts.setContractsCard(c.id(), id);
+                save.accept(c, id);
                 hashes.remember(id, data);
             } catch (Exception e) {
-                log.info("Couldn't post the #active-contracts card for {}: {}", c.ref(), e.getMessage());
+                log.info("Couldn't post the {} card for {}: {}", where, c.ref(), e.getMessage());
                 return; // keep the order: the rest go next minute
             }
         }
+    }
+
+    // ------------------------------------------------------------------ each tier's "Active contracts" thread
+
+    static final String TIER_THREAD_NAME = "Active contracts";
+    /** Cards older than this are posted again, so a quiet thread never archives (Discord: a week). */
+    static final java.time.Duration TIER_KEEP_ALIVE = java.time.Duration.ofDays(5);
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TierCards tierCards;
+
+    private void syncTierThreads(JDA api, List<Contract> open) {
+        if (tierCards == null) {
+            return;
+        }
+        for (var tier : tiers.findActive()) {
+            if (tier.channelId() == null) {
+                continue;
+            }
+            try {
+                List<Contract> mine = open.stream().filter(c -> c.tierId() == tier.id()).toList();
+                Map<Long, Long> posted = tierCards.cards(tier.id());
+                if (mine.isEmpty() && posted.isEmpty()) {
+                    continue; // nothing to show: no Discord calls
+                }
+                var thread = tierThread(api, tier);
+                if (thread == null) {
+                    continue;
+                }
+                java.util.Set<Long> wanted = mine.stream().map(Contract::id).collect(java.util.stream.Collectors.toSet());
+                for (var e : List.copyOf(posted.entrySet())) {
+                    if (!wanted.contains(e.getKey())) {
+                        thread.deleteMessageById(e.getValue()).queue(null, ignored -> { });
+                        tierCards.setCard(e.getKey(), tier.id(), null);
+                        posted.remove(e.getKey());
+                    }
+                }
+                boolean stale = posted.values().stream().max(Long::compare)
+                        .map(id -> net.dv8tion.jda.api.utils.TimeUtil.getTimeCreated(id).toInstant()
+                                .isBefore(Instant.now().minus(TIER_KEEP_ALIVE)))
+                        .orElse(false);
+                syncCards(thread, mine, posted, stale, (c, id) -> tierCards.setCard(c.id(), tier.id(), id),
+                        tier.name() + " thread");
+            } catch (Exception e) {
+                log.info("Couldn't update the {} contracts thread: {}", tier.name(), e.getMessage());
+            }
+        }
+    }
+
+    /** The tier's thread: from the cache, reopened if Discord archived it, or made afresh. */
+    private net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel tierThread(JDA api, TierRepository.Tier tier) {
+        TextChannel board = api.getTextChannelById(tier.channelId());
+        if (board == null) {
+            return null;
+        }
+        Long id = tierCards.thread(tier.id()).orElse(null);
+        if (id != null) {
+            var cached = api.getThreadChannelById(id);
+            if (cached != null) {
+                if (cached.isArchived()) {
+                    cached.getManager().setArchived(false).complete();
+                }
+                return cached;
+            }
+            var archived = board.retrieveArchivedPublicThreadChannels().complete().stream()
+                    .filter(t -> t.getIdLong() == id).findFirst();
+            if (archived.isPresent()) {
+                archived.get().getManager().setArchived(false).complete();
+                return archived.get();
+            }
+            tierCards.forgetTier(tier.id()); // deleted: start again
+        }
+        var made = board.createThreadChannel(TIER_THREAD_NAME)
+                .setAutoArchiveDuration(net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel.AutoArchiveDuration.TIME_1_WEEK)
+                .complete();
+        tierCards.setThread(tier.id(), made.getIdLong());
+        return made;
     }
 
     /** #active-contracts order, top to bottom: live contracts first, then the rest by start, soonest first. */
@@ -391,14 +483,32 @@ public class ControlPanelService {
     }
 
     private void refreshContractsCard(JDA api, Contract c, MessageEditData panel) {
-        if (c.contractsCardId() == null || !c.open()) {
+        if (!c.open()) {
             return;
         }
-        TextChannel ch = contractsChannel(api);
+        TextChannel ch = c.contractsCardId() == null ? null : contractsChannel(api);
         MessageEditData data = new MessageEditBuilder().setEmbeds(mercCard(c, panel)).build();
-        if (ch != null && hashes.changed(c.contractsCardId(), data)) {
+        if (ch != null && c.contractsCardId() != null && hashes.changed(c.contractsCardId(), data)) {
             ch.editMessageById(c.contractsCardId(), data).queue(m -> hashes.remember(c.contractsCardId(), data),
-                    e -> log.info("Couldn't update the #active-contracts card for {}: {}", c.ref(), e.getMessage()));
+                    e -> log.info("Couldn't update the #all-active-contracts card for {}: {}", c.ref(), e.getMessage()));
+        }
+        refreshTierCard(api, c, data);
+    }
+
+    private void refreshTierCard(JDA api, Contract c, MessageEditData data) {
+        if (tierCards == null) {
+            return;
+        }
+        try {
+            Long card = tierCards.card(c.id()).orElse(null);
+            Long thread = tierCards.thread(c.tierId()).orElse(null);
+            var t = thread == null ? null : api.getThreadChannelById(thread);
+            if (card != null && t != null && hashes.changed(card, data)) {
+                t.editMessageById(card, data).queue(m -> hashes.remember(card, data),
+                        e -> log.info("Couldn't update the tier thread card for {}: {}", c.ref(), e.getMessage()));
+            }
+        } catch (Exception e) {
+            log.info("Couldn't update the tier thread card for {}: {}", c.ref(), e.getMessage());
         }
     }
 
@@ -600,14 +710,14 @@ public class ControlPanelService {
             rows.add(ActionRow.of(manage.build()));
             if (!pendingApproval && !c.mercMe()) {
                 StringSelectMenu.Builder attacks = StringSelectMenu.create(CustomId.of("cp", "attacks", c.id()))
-                        .setPlaceholder("Manage attacks…");
+                        .setPlaceholder("Manage attacks… (Merc Managers)");
                 if (rejectedHits != null && !rejectedHits.list(c.id()).isEmpty()) {
                     attacks.addOption("Accept a rejected hit…", "accepthit", "Count a hit the bot turned down",
                             Emoji.fromUnicode("✅"));
                 }
                 if (rejectedHits != null && rejectedHits.anyAccepted(c.id())) {
                     attacks.addOption("Reject an accepted hit…", "rejecthit",
-                            "Merc Managers only · take a hit off the bill", Emoji.fromUnicode("🚫"));
+                            "Take a hit off the bill", Emoji.fromUnicode("🚫"));
                 }
                 attacks.addOption("Check a missed hit…", "missedhit", "Paste an attack log link the bot didn't count",
                         Emoji.fromUnicode("🔎"));
