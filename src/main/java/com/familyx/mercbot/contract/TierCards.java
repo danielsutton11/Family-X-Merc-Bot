@@ -52,6 +52,11 @@ public class TierCards {
                 .params(contractId, tierId, messageId).update();
     }
 
+    /** Forgets one card, only if it's still recorded for that tier. */
+    public void forgetCard(long contractId, int tierId) {
+        jdbc.sql("DELETE FROM contract_tier_card WHERE contract_id = ? AND tier_id = ?").params(contractId, tierId).update();
+    }
+
     /** All of a tier's cards are gone (thread replaced). */
     public void forgetTier(int tierId) {
         jdbc.sql("DELETE FROM contract_tier_card WHERE tier_id = ?").param(tierId).update();

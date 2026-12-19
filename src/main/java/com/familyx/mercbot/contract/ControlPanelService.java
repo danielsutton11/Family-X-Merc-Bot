@@ -259,13 +259,41 @@ public class ControlPanelService {
         if (tierCards == null) {
             return;
         }
-        for (var tier : tiers.findActive()) {
+        var active = tiers.findActive();
+        // First every tier lets go of cards it shouldn't have (a contract that moved tier or finished),
+        // then the cards are posted: a card a contract gets in its new tier never hides its old one.
+        Map<Integer, Map<Long, Long>> postedByTier = new java.util.HashMap<>();
+        for (var tier : active) {
             if (tier.channelId() == null) {
                 continue;
             }
             try {
-                List<Contract> mine = open.stream().filter(c -> c.tierId() == tier.id()).toList();
                 Map<Long, Long> posted = tierCards.cards(tier.id());
+                java.util.Set<Long> wanted = open.stream().filter(c -> c.tierId() == tier.id()).map(Contract::id)
+                        .collect(java.util.stream.Collectors.toSet());
+                Long threadId = tierCards.thread(tier.id()).orElse(null);
+                var thread = threadId == null ? null : api.getThreadChannelById(threadId);
+                for (var e : List.copyOf(posted.entrySet())) {
+                    if (!wanted.contains(e.getKey())) {
+                        if (thread != null) {
+                            thread.deleteMessageById(e.getValue()).queue(null, ignored -> { });
+                        }
+                        tierCards.forgetCard(e.getKey(), tier.id());
+                        posted.remove(e.getKey());
+                    }
+                }
+                postedByTier.put(tier.id(), posted);
+            } catch (Exception e) {
+                log.info("Couldn't tidy the {} contracts thread: {}", tier.name(), e.getMessage());
+            }
+        }
+        for (var tier : active) {
+            Map<Long, Long> posted = postedByTier.get(tier.id());
+            if (posted == null) {
+                continue;
+            }
+            try {
+                List<Contract> mine = open.stream().filter(c -> c.tierId() == tier.id()).toList();
                 if (mine.isEmpty() && posted.isEmpty()) {
                     continue; // nothing to show: no Discord calls
                 }
@@ -274,14 +302,7 @@ public class ControlPanelService {
                     continue;
                 }
                 addTierMembers(thread, tier);
-                java.util.Set<Long> wanted = mine.stream().map(Contract::id).collect(java.util.stream.Collectors.toSet());
-                for (var e : List.copyOf(posted.entrySet())) {
-                    if (!wanted.contains(e.getKey())) {
-                        thread.deleteMessageById(e.getValue()).queue(null, ignored -> { });
-                        tierCards.setCard(e.getKey(), tier.id(), null);
-                        posted.remove(e.getKey());
-                    }
-                }
+                removeStrays(thread, tier, posted);
                 boolean stale = posted.values().stream().max(Long::compare)
                         .map(id -> net.dv8tion.jda.api.utils.TimeUtil.getTimeCreated(id).toInstant()
                                 .isBefore(Instant.now().minus(TIER_KEEP_ALIVE)))
@@ -292,6 +313,27 @@ public class ControlPanelService {
                 log.info("Couldn't update the {} contracts thread: {}", tier.name(), e.getMessage());
             }
         }
+    }
+
+    /** How often each thread is checked for the bot's own messages that aren't a current card. */
+    static final java.time.Duration STRAYS_EVERY = java.time.Duration.ofHours(1);
+    private final Map<Integer, Instant> straysChecked = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Deletes the bot's messages in a tier thread that aren't one of its cards (left by an older version). */
+    private void removeStrays(net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel thread, TierRepository.Tier tier,
+                              Map<Long, Long> posted) {
+        Instant last = straysChecked.get(tier.id());
+        if (last != null && last.isAfter(Instant.now().minus(STRAYS_EVERY))) {
+            return;
+        }
+        straysChecked.put(tier.id(), Instant.now());
+        java.util.Set<Long> keep = new java.util.HashSet<>(posted.values());
+        long self = thread.getJDA().getSelfUser().getIdLong();
+        thread.getIterableHistory().takeAsync(100).thenAccept(messages -> messages.stream()
+                .filter(m -> m.getAuthor().getIdLong() == self && !keep.contains(m.getIdLong())
+                        && m.getType() == net.dv8tion.jda.api.entities.MessageType.DEFAULT
+                        && m.getTimeCreated().toInstant().isBefore(Instant.now().minusSeconds(60)))
+                .forEach(m -> m.delete().queue(null, ignored -> { })));
     }
 
     /** How often the tier role is tagged again, so mercs who joined the tier since are added. */
