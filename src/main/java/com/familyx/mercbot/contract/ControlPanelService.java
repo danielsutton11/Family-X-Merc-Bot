@@ -273,6 +273,7 @@ public class ControlPanelService {
                 if (thread == null) {
                     continue;
                 }
+                addTierMembers(thread, tier);
                 java.util.Set<Long> wanted = mine.stream().map(Contract::id).collect(java.util.stream.Collectors.toSet());
                 for (var e : List.copyOf(posted.entrySet())) {
                     if (!wanted.contains(e.getKey())) {
@@ -291,6 +292,32 @@ public class ControlPanelService {
                 log.info("Couldn't update the {} contracts thread: {}", tier.name(), e.getMessage());
             }
         }
+    }
+
+    /** How often the tier role is tagged again, so mercs who joined the tier since are added. */
+    static final java.time.Duration TIER_MEMBERS_EVERY = java.time.Duration.ofHours(1);
+    private final Map<Integer, Instant> tierMembersAdded = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Makes the tier's mercs members of its thread, so it stays in their channel list (as contract
+     * threads do): a silent tag of the tier role adds everyone in it, with no "added" lines and no
+     * notification. The tag is deleted a few seconds later.
+     */
+    private void addTierMembers(net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel thread,
+                                TierRepository.Tier tier) {
+        if (tier.roleId() == null) {
+            return;
+        }
+        Instant last = tierMembersAdded.get(tier.id());
+        if (last != null && last.isAfter(Instant.now().minus(TIER_MEMBERS_EVERY))) {
+            return;
+        }
+        tierMembersAdded.put(tier.id(), Instant.now());
+        thread.sendMessage("<@&" + tier.roleId() + ">")
+                .setAllowedMentions(java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.ROLE))
+                .setSuppressedNotifications(true)
+                .queue(m -> m.delete().queueAfter(5, java.util.concurrent.TimeUnit.SECONDS, null, ignored -> { }),
+                        e -> log.info("Couldn't add the {} mercs to their contracts thread: {}", tier.name(), e.getMessage()));
     }
 
     /** The tier's thread: from the cache, reopened if Discord archived it, or made afresh. */
