@@ -71,6 +71,9 @@ public final class HitRules {
      * let through whatever the conditions said: the board may still have had them hidden when the
      * override was added and the merc attacked before its next refresh.
      */
+    /** A hit the board has no record for: the target's conditions at the time can't be checked. */
+    public static final String NO_RECORD = "no record of the target's status at the time";
+
     public static String rejectReason(Optional<Verdict> at, boolean override) {
         if (override && at.isPresent() && at.get().hiddenByConditions()) {
             return null;

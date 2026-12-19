@@ -178,6 +178,29 @@ public class ControlPanelHandler implements InteractionHandler {
                     .addComponents(Label.of("Notes (blank to clear)", TextInput.create("notes", TextInputStyle.PARAGRAPH)
                             .setRequired(false).setMaxLength(500).setValue(c.notes()).build()))
                     .build()).queue();
+            case "rejback" -> {
+                if (manager(event.getMember())) {
+                    rejectHitScreen(c, null).show(event);
+                }
+            }
+            case "rejyes" -> {
+                if (!manager(event.getMember())) {
+                    return;
+                }
+                InteractionHook hook = Screen.deferInPlace(event);
+                var out = rejectedHits.reject(c.id(), id.longArg(1), by(c, event.getUser().getIdLong()));
+                if (!out.ok()) {
+                    rejectHitScreen(c, "❌ " + out.message()).show(hook);
+                    return;
+                }
+                noteChange(c, event.getUser().getIdLong(), "took back an accepted hit: " + out.message());
+                changed(c.id());
+                hook.editOriginal(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
+                                .setColor(Panels.GOOD).setTitle("🚫  Hit taken back")
+                                .setDescription(out.message() + "\nIt's off the bill and the target has the hit back.")
+                                .build()).build())
+                        .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
+            }
             case "endyes" -> {
                 stops.beforeStop(c.id());
                 if (contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "ENDED")) {
@@ -246,7 +269,7 @@ public class ControlPanelHandler implements InteractionHandler {
         Contract c = found.get();
         String v = event.getValues().isEmpty() ? "" : event.getValues().getFirst();
         switch (id.sub()) {
-            case "manage" -> {
+            case "manage", "attacks" -> {
                 if ("pause".equals(v) || "resume".equals(v)) {
                     event.deferEdit().queue();
                     boolean pause = "pause".equals(v);
@@ -313,6 +336,11 @@ public class ControlPanelHandler implements InteractionHandler {
                     case "override" -> overrideScreen(c, null);
                     case "unoverride" -> unoverrideScreen(c, null);
                     case "accepthit" -> acceptHitScreen(c, null);
+                    case "rejecthit" -> manager(event.getMember()) ? rejectHitScreen(c, null)
+                            : Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
+                                    .setTitle("🚫  Merc Managers only")
+                                    .setDescription("Only a Merc Manager can take back a hit that was accepted.").build(),
+                            ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
                     case "end" -> Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
                                     .setTitle("⏹️  End this contract now?")
                                     .setDescription("No more hits will count. The hits made so far are invoiced.").build(),
@@ -380,6 +408,32 @@ public class ControlPanelHandler implements InteractionHandler {
                                         + "as they can be hit. If nobody hits them within " + botSettings.overrideExpiryHours()
                                         + " h, the override is removed and this thread is told.").build()).build())
                         .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
+            }
+            case "rejmerc" -> {
+                if (!manager(event.getMember())) {
+                    return;
+                }
+                rejectMercHitsScreen(c, Long.parseLong(v), null).show(event);
+            }
+            case "rejhit" -> {
+                if (!manager(event.getMember())) {
+                    return;
+                }
+                long hitId = Long.parseLong(v);
+                var hit = rejectedHits.accepted(c.id(), hitId);
+                if (hit.isEmpty()) {
+                    rejectHitScreen(c, "❌ That hit can't be taken back now.").show(event);
+                    return;
+                }
+                var h = hit.get();
+                Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref() + " · REJECT A HIT")
+                                .setTitle("🚫  Take this hit back?")
+                                .setDescription(hitLabel(h) + "\n" + HIT_TIME.format(h.started()) + " TCT\n\n"
+                                        + "It comes off the bill, the merc's share is removed and the target gets the hit "
+                                        + "back. It's then listed under Accept a rejected hit, if you change your mind.")
+                                .build(),
+                        ActionRow.of(Button.danger(CustomId.of("cp", "rejyes", c.id(), hitId), "Reject it"),
+                                Button.secondary(CustomId.of("cp", "close", c.id()), "Keep it"))).show(event);
             }
             case "acchit" -> {
                 InteractionHook hook = Screen.deferInPlace(event);
@@ -916,6 +970,57 @@ public class ControlPanelHandler implements InteractionHandler {
 
     private static final java.time.format.DateTimeFormatter HIT_TIME =
             java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(java.time.ZoneOffset.UTC);
+
+    private boolean manager(net.dv8tion.jda.api.entities.Member member) {
+        return access.allows(com.familyx.mercbot.discord.Access.Level.MERC_MANAGER, member);
+    }
+
+    private static String hitLabel(com.familyx.mercbot.hit.RejectedHits.Accepted h) {
+        String target = h.targetName() == null ? "Player " + h.targetTornId() : h.targetName();
+        return target + " by " + (h.mercName() == null ? "unknown" : h.mercName())
+                + (h.tier() == null ? "" : " · " + h.tier()) + " · $" + String.format("%,d", h.amount());
+    }
+
+    /** Step one of taking back a hit: whose hit. */
+    private Screen rejectHitScreen(Contract c, String notice) {
+        var mercs = rejectedHits.mercsWithAccepted(c.id());
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref() + " · REJECT A HIT")
+                .setTitle("🚫  Take back an accepted hit")
+                .setDescription((notice == null ? "" : notice + "\n\n")
+                        + (mercs.isEmpty() ? "There are no accepted hits that can be taken back. Hits already on an "
+                        + "invoice can't be." : "Whose hit? Hits already on an invoice aren't counted here.") + Panels.GAP);
+        if (mercs.isEmpty()) {
+            return Screen.of(eb.build(), ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
+        }
+        StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "rejmerc", c.id()))
+                .setPlaceholder("Pick the merc…");
+        for (var m : mercs) {
+            menu.addOption(cut(m.name(), 100), Long.toString(m.mercId()),
+                    m.hits() + (m.hits() == 1 ? " hit" : " hits") + " that can be taken back", Emoji.fromUnicode("🗡️"));
+        }
+        return new Screen(eb.build(), List.of(ActionRow.of(menu.build())));
+    }
+
+    /** Step two: that merc's hits. */
+    private Screen rejectMercHitsScreen(Contract c, long mercId, String notice) {
+        var list = rejectedHits.listAccepted(c.id(), mercId);
+        if (list.isEmpty()) {
+            return rejectHitScreen(c, notice == null ? "That merc has no hits that can be taken back now." : notice);
+        }
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref() + " · REJECT A HIT")
+                .setTitle("🚫  " + (list.getFirst().mercName() == null ? "Their" : list.getFirst().mercName() + "'s")
+                        + " accepted hits")
+                .setDescription((notice == null ? "" : notice + "\n\n") + "Pick the hit that shouldn't count. The "
+                        + com.familyx.mercbot.hit.RejectedHits.LIMIT + " most recent are listed." + Panels.GAP);
+        StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "rejhit", c.id()))
+                .setPlaceholder("Reject the hit on…");
+        for (var h : list) {
+            menu.addOption(cut(hitLabel(h), 100), Long.toString(h.hitId()), HIT_TIME.format(h.started()) + " TCT");
+        }
+        return new Screen(eb.build(), List.of(ActionRow.of(menu.build()),
+                ActionRow.of(Button.secondary(CustomId.of("cp", "rejback", c.id()), "Another merc")
+                        .withEmoji(Emoji.fromUnicode("⬅️")))));
+    }
 
     private Screen acceptHitScreen(Contract c, String notice) {
         var list = rejectedHits.list(c.id());

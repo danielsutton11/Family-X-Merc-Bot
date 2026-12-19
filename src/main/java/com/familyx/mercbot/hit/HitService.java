@@ -244,7 +244,12 @@ public class HitService {
         if (at.isPresent()) {
             return HitRules.rejectReason(at, r.hasOverride());
         }
-        // No record from the board (just restarted): check what doesn't change with an attack.
+        if (!stoppedButCounts && !r.hasOverride()) {
+            // The board wasn't watching the target then (bot down or restarting, or the attack is older
+            // than the saved log): its conditions can't be checked, so a leader decides.
+            return HitRules.NO_RECORD;
+        }
+        // A kept claim or a requester override: check what doesn't change with an attack.
         if (!r.hasOverride() && !r.conditions().allowRevivable() && Boolean.TRUE.equals(r.revivable())) {
             return "target revivable";
         }
@@ -521,6 +526,9 @@ public class HitService {
 
     /** Hospital time from the target's status straight after the hit (scope doc 10.4). */
     private Integer hospitalSeconds(TornAttack f) {
+        if (!hospitalStillThisHit(f.ended(), Instant.now())) {
+            return null; // read late (re-read or a leader's check): their status now may be a later stay
+        }
         try {
             var status = pool.call(Scope.any(), "/user/" + f.defenderId() + "/profile", Map.of())
                     .path("profile").path("status");
@@ -534,6 +542,14 @@ public class HitService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** How soon after the hit the target's status still shows that hit's hospital stay. */
+    static final java.time.Duration HOSP_READ_WITHIN = java.time.Duration.ofMinutes(5);
+
+    /** Whether the target's status now can be trusted for this hit's hospital time. */
+    public static boolean hospitalStillThisHit(Instant ended, Instant now) {
+        return ended == null || !ended.plus(HOSP_READ_WITHIN).isBefore(now);
     }
 
     static String duration(int seconds) {

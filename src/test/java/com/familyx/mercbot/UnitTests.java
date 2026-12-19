@@ -963,4 +963,13 @@ class UnitTests {
         org.assertj.core.api.Assertions.assertThat(com.familyx.mercbot.dm.HitDmService.windowStart(dmSent, edited))
                 .as("editing the DM still lists the first hit").isBeforeOrEqualTo(hitSaved);
     }
+
+    @org.junit.jupiter.api.Test
+    void hospitalTimeIsOnlyReadForAFreshHit() {
+        Instant ended = Instant.parse("2026-12-19T00:09:25Z");
+        org.assertj.core.api.Assertions.assertThat(com.familyx.mercbot.hit.HitService.hospitalStillThisHit(ended,
+                ended.plusSeconds(40))).isTrue();
+        org.assertj.core.api.Assertions.assertThat(com.familyx.mercbot.hit.HitService.hospitalStillThisHit(ended,
+                Instant.parse("2026-12-19T15:58:00Z"))).as("missed-hit check hours later").isFalse();
+    }
 }

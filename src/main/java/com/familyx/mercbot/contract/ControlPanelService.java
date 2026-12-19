@@ -561,7 +561,7 @@ public class ControlPanelService {
         List<ActionRow> rows = new ArrayList<>();
         if (c.open()) {
             StringSelectMenu.Builder manage = StringSelectMenu.create(CustomId.of("cp", "manage", c.id()))
-                    .setPlaceholder("Manage…");
+                    .setPlaceholder("Manage contract…");
             boolean pendingApproval = "PENDING_APPROVAL".equals(c.status());
             if ("ACTIVE".equals(c.status())) {
                 manage.addOption("Pause", "pause", "Take it off the boards until you resume it", Emoji.fromUnicode("⏸️"));
@@ -581,12 +581,6 @@ public class ControlPanelService {
                 if (!c.mercMe()) {
                     manage.addOption("Hit specific user", "override", "Allow one hit on a user the conditions hide",
                             Emoji.fromUnicode("🎯"));
-                    if (rejectedHits != null && !rejectedHits.list(c.id()).isEmpty()) {
-                        manage.addOption("Accept a rejected hit…", "accepthit", "Count a hit the bot turned down",
-                                Emoji.fromUnicode("✅"));
-                    }
-                    manage.addOption("Check a missed hit…", "missedhit", "Paste an attack log link the bot didn't count",
-                            Emoji.fromUnicode("🔎"));
                     if (list.stream().anyMatch(BoardTarget::hasOverride)) {
                         manage.addOption("Remove override…", "unoverride", "Take back a one-off hit that hasn't been used",
                                 Emoji.fromUnicode("📌"));
@@ -604,6 +598,21 @@ public class ControlPanelService {
                         Emoji.fromUnicode("✖️"));
             }
             rows.add(ActionRow.of(manage.build()));
+            if (!pendingApproval && !c.mercMe()) {
+                StringSelectMenu.Builder attacks = StringSelectMenu.create(CustomId.of("cp", "attacks", c.id()))
+                        .setPlaceholder("Manage attacks…");
+                if (rejectedHits != null && !rejectedHits.list(c.id()).isEmpty()) {
+                    attacks.addOption("Accept a rejected hit…", "accepthit", "Count a hit the bot turned down",
+                            Emoji.fromUnicode("✅"));
+                }
+                if (rejectedHits != null && rejectedHits.anyAccepted(c.id())) {
+                    attacks.addOption("Reject an accepted hit…", "rejecthit",
+                            "Merc Managers only · take a hit off the bill", Emoji.fromUnicode("🚫"));
+                }
+                attacks.addOption("Check a missed hit…", "missedhit", "Paste an attack log link the bot didn't count",
+                        Emoji.fromUnicode("🔎"));
+                rows.add(ActionRow.of(attacks.build()));
+            }
             rows.add(ActionRow.of(Button.secondary(CustomId.of("help", "contract", c.id()), "Help")
                     .withEmoji(Emoji.fromUnicode("❓"))));
         }

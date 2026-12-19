@@ -152,12 +152,29 @@ public class BoardService {
      */
     public Optional<Verdict> verdictAt(long targetId, Instant at) {
         VerdictHistory h = history.get(targetId);
-        return h == null ? Optional.empty() : h.at(at);
+        Optional<Verdict> recent = h == null ? Optional.empty() : h.at(at);
+        if (recent.isPresent() || verdictLog == null) {
+            return recent;
+        }
+        // Older than the board keeps in memory (or from before a restart): the saved log, as long as
+        // the board was watching the target then (a check at most the slow interval apart, plus slack).
+        java.time.Duration slack = java.time.Duration.ofSeconds(settings.boardSlowSeconds() + 120L);
+        try {
+            return verdictLog.at(targetId, at, slack);
+        } catch (Exception e) {
+            return Optional.empty();
+        }
     }
 
     private void remember(long targetId, Instant now, Verdict v) {
         history.computeIfAbsent(targetId, k -> new VerdictHistory()).record(now, v);
+        if (verdictLog != null) {
+            verdictLog.record(targetId, now, v);
+        }
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VerdictLog verdictLog;
 
     /** Drops what the board kept about targets that are no longer running. */
     private void forgetFinished(java.util.Set<Long> running, Instant now) {

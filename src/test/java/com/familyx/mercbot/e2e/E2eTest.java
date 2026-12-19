@@ -91,6 +91,8 @@ public abstract class E2eTest {
     @Autowired protected com.familyx.mercbot.payout.PayoutRepository payoutRepo;
     @Autowired protected com.familyx.mercbot.discord.handlers.ApprovalHandler approvals;
 
+    @Autowired protected com.familyx.mercbot.board.VerdictLog verdictLog;
+
     private static String seed;
 
     @BeforeEach
@@ -142,6 +144,8 @@ public abstract class E2eTest {
         forget(requests, "identities");
         forget(lookups, "wars"); // ranked wars are set per test
         forget(boards, "history");
+        verdictLog.reset();
+        assumeBoardWatched = true;
         forget(boards, "lastVerdict");
         forget(boards, "announcedEarly");
         forget(pings, "lastSent");
@@ -344,7 +348,29 @@ public abstract class E2eTest {
 
     /** One attack-log pass, as the 30-second job does. */
     protected void pollAttacks() {
+        boardWatchedEverything();
         attackPoller.tick();
+    }
+
+    /** Off: hits on targets the board never watched get "no record of the target's status". */
+    protected boolean assumeBoardWatched = true;
+
+    /**
+     * Most tests make hits without running the board: every target is taken to have been watched as
+     * hittable up to the board's first real verdict on it (or all along if it has none).
+     */
+    protected void boardWatchedEverything() {
+        if (!assumeBoardWatched) {
+            return;
+        }
+        jdbc.sql("""
+                INSERT INTO target_verdict (target_id, verdict, from_at, seen_until)
+                SELECT ct.id, 'SHOW', now() - interval '30 days',
+                       coalesce((SELECT min(v.from_at) FROM target_verdict v WHERE v.target_id = ct.id),
+                                now() + interval '1 day')
+                FROM contract_target ct
+                WHERE NOT EXISTS (SELECT 1 FROM target_verdict v WHERE v.target_id = ct.id
+                                  AND v.from_at < now() - interval '29 days')""").update();
     }
 
     /** End now by a leader, as the leader Contracts screen does. */

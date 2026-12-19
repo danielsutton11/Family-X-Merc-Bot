@@ -19,6 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Requester changes after acceptance: moving the start, and narrowing a faction contract to chosen members. */
 class ContractChangesTest extends E2eTest {
     @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.hit.RejectedHits ctxRejected;
+
+    @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.board.OverrideExpiry overrideExpiry;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -236,6 +239,70 @@ class ContractChangesTest extends E2eTest {
         return live(placeDuration(REQ_D, "Silver", start, end, A));
     }
 
+    private Contract liveFor(Duration ago) {
+        Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS);
+        Contract c = scheduled(start, start.plus(Duration.ofHours(6)));
+        placedAgo(c, ago.plusMinutes(10));
+        jdbc.sql("UPDATE contract SET starts_at = now() - ?::interval WHERE id = ?")
+                .params(ago.toSeconds() + " seconds", c.id()).update();
+        merc(2100002, 7100002, "Shade", MEDX, true);
+        return c;
+    }
+
+    @Test
+    void aHitTheBoardHasNoRecordForIsRejectedForReview() {
+        liveFor(Duration.ofHours(1));
+        assumeBoardWatched = false;
+        hosp(2100002, MEDX, A, Instant.now().minus(Duration.ofMinutes(20)));
+        pollAttacks();
+        assertThat(rows("SELECT accepted, reject_reason FROM hit")).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("accepted", false)
+                        .containsEntry("reject_reason", com.familyx.mercbot.hit.HitRules.NO_RECORD));
+    }
+
+    @Test
+    void aLateHitIsJudgedOnHowTheBoardSawTheTargetThen() {
+        Contract c = liveFor(Duration.ofHours(1));
+        long row = ((Number) rows("SELECT id FROM contract_target WHERE contract_id = ? AND target_torn_id = ?", c.id(), A)
+                .getFirst().get("id")).longValue();
+        // The board saw Ahmed online (hidden) from 40 to 10 minutes ago, then hittable.
+        jdbc.sql("""
+                INSERT INTO target_verdict (target_id, verdict, from_at, seen_until) VALUES
+                (?, 'HIDDEN_ONLINE', now() - interval '40 minutes', now() - interval '10 minutes'),
+                (?, 'SHOW', now() - interval '10 minutes', now())""").params(row, row).update();
+        hosp(2100002, MEDX, A, Instant.now().minus(Duration.ofMinutes(25)));
+        pollAttacks();
+        attackPoller.reread();
+        assertThat(rows("SELECT accepted, reject_reason FROM hit")).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("accepted", false)
+                        .containsEntry("reject_reason", "status condition not met"));
+    }
+
+    @Test
+    void aLeaderCanTakeBackAnAcceptedHitAndAcceptItAgain() {
+        Contract c = liveFor(Duration.ofHours(1));
+        hosp(2100002, MEDX, A, Instant.now().minus(Duration.ofMinutes(2)));
+        pollAttacks();
+        long hit = one("SELECT id FROM hit WHERE accepted", Long.class);
+        var rejected = ctxRejected;
+        assertThat(rejected.listAccepted(c.id())).hasSize(1);
+        assertThat(rejected.mercsWithAccepted(c.id())).singleElement()
+                .satisfies(m -> assertThat(m.name()).isEqualTo("Shade"));
+        assertThat(rejected.listAccepted(c.id(), 2100002L)).hasSize(1);
+        assertThat(rejected.listAccepted(c.id(), 999L)).isEmpty();
+        assertThat(rejected.accepted(c.id(), hit)).isPresent();
+        var out = rejected.reject(c.id(), hit, "Kestrel");
+        assertThat(out.ok()).isTrue();
+        assertThat(rows("SELECT accepted, reject_reason FROM hit")).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("accepted", false).containsEntry("reject_reason", "rejected by Kestrel"));
+        assertThat(count("SELECT count(*) FROM hit_share")).isZero();
+        assertThat(one("SELECT hits_done FROM contract_target WHERE contract_id = ? AND target_torn_id = ?", Integer.class,
+                c.id(), A)).isZero();
+        assertThat(rejected.reject(c.id(), hit, "Kestrel").ok()).as("not twice").isFalse();
+        assertThat(rejected.accept(c.id(), hit).ok()).as("can be counted again").isTrue();
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
+    }
+
     @Test
     void anUnusedOverrideIsRemovedAfterTheSetHours() {
         Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS);
@@ -266,6 +333,7 @@ class ContractChangesTest extends E2eTest {
         hosp(2100002, MEDX, A, Instant.now().minus(Duration.ofMinutes(20)));
         pollAttacks();
         assertThat(count("SELECT count(*) FROM hit")).as("too late for the regular pass").isZero();
+        boardWatchedEverything();
         attackPoller.reread();
         assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
         attackPoller.reread();
@@ -286,6 +354,7 @@ class ContractChangesTest extends E2eTest {
         attackPoller.reread();
         assertThat(count("SELECT count(*) FROM hit")).isZero();
 
+        boardWatchedEverything();
         var check = missedHitCheck;
         assertThat(check.check("not a link").found()).isFalse();
         var out = check.check("https://www.torn.com/page.php?sid=attackLog&ID=1bbeeff888697419339d17de7f1d5069");

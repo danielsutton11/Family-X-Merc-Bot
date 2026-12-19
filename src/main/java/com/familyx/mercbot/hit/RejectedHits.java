@@ -157,4 +157,110 @@ public class RejectedHits {
                 + " · $" + String.format("%,d", amount) + (h.reason() == null ? "" : " · was: " + h.reason()));
     }
 
+
+    // ------------------------------------------------------------------ taking an accepted hit back
+
+    public record Accepted(long hitId, Instant started, String targetName, long targetTornId, String mercName,
+                           String tier, long amount) { }
+
+    private static final String TAKEABLE = " h.accepted AND h.invoice_id IS NULL"
+            + " AND NOT EXISTS (SELECT 1 FROM hit_share s WHERE s.hit_id = h.id AND s.state <> 'PENDING') ";
+
+    /** A merc with accepted hits on the contract that can still be taken back. */
+    public record MercHits(long mercId, String name, int hits) { }
+
+    /** Whether any accepted hit on the contract can still be taken back. */
+    public boolean anyAccepted(long contractId) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id"
+                        + " WHERE ct.contract_id = ? AND " + TAKEABLE + ")")
+                .param(contractId).query(Boolean.class).single();
+    }
+
+    /** The mercs whose accepted hits can still be taken back, most hits first. */
+    public List<MercHits> mercsWithAccepted(long contractId) {
+        return jdbc.sql("SELECT h.attacker_id, coalesce(max(m.name), '[' || h.attacker_id || ']'), count(*)"
+                        + " FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id"
+                        + " LEFT JOIN merc m ON m.torn_id = h.attacker_id"
+                        + " WHERE ct.contract_id = ? AND h.attacker_id IS NOT NULL AND " + TAKEABLE
+                        + " GROUP BY h.attacker_id ORDER BY count(*) DESC, 2 LIMIT ?")
+                .params(contractId, LIMIT)
+                .query((rs, n) -> new MercHits(rs.getLong(1), rs.getString(2), rs.getInt(3)))
+                .list();
+    }
+
+    /** Accepted hits not invoiced yet, newest first: the ones that can still be taken back. */
+    public List<Accepted> listAccepted(long contractId) {
+        return listAccepted(contractId, null);
+    }
+
+    /** One accepted hit on the contract, if it can still be taken back. */
+    public Optional<Accepted> accepted(long contractId, long hitId) {
+        return jdbc.sql("""
+                        SELECT h.id, h.started, ct.target_name, ct.target_torn_id, m.name AS merc, t.name AS tier,
+                               coalesce(h.billed_amount, 0) AS amount
+                        FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
+                        LEFT JOIN merc m ON m.torn_id = h.attacker_id
+                        LEFT JOIN tier t ON t.id = h.billed_tier_id
+                        WHERE ct.contract_id = ? AND h.id = ? AND """ + TAKEABLE)
+                .params(contractId, hitId)
+                .query((rs, n) -> new Accepted(rs.getLong("id"), rs.getTimestamp("started").toInstant(),
+                        rs.getString("target_name"), rs.getLong("target_torn_id"), rs.getString("merc"),
+                        rs.getString("tier"), rs.getLong("amount")))
+                .optional();
+    }
+
+    /** As {@link #listAccepted(long)}, only the hits {@code mercId} made (all mercs when null). */
+    public List<Accepted> listAccepted(long contractId, Long mercId) {
+        return jdbc.sql("""
+                        SELECT h.id, h.started, ct.target_name, ct.target_torn_id, m.name AS merc, t.name AS tier,
+                               coalesce(h.billed_amount, 0) AS amount
+                        FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
+                        LEFT JOIN merc m ON m.torn_id = h.attacker_id
+                        LEFT JOIN tier t ON t.id = h.billed_tier_id
+                        WHERE ct.contract_id = ? AND (CAST(? AS BIGINT) IS NULL OR h.attacker_id = ?) AND """ + TAKEABLE + """
+
+                        ORDER BY h.started DESC LIMIT ?""")
+                .params(contractId, mercId, mercId, LIMIT)
+                .query((rs, n) -> new Accepted(rs.getLong("id"), rs.getTimestamp("started").toInstant(),
+                        rs.getString("target_name"), rs.getLong("target_torn_id"), rs.getString("merc"),
+                        rs.getString("tier"), rs.getLong("amount")))
+                .list();
+    }
+
+    /**
+     * Takes back an accepted hit a leader decides shouldn't count: off the bill, the merc's share
+     * removed, the target's hit given back, and any override it used put back. It then shows as
+     * rejected, so it can still be accepted again. Not once it's on an invoice.
+     */
+    @Transactional
+    public Outcome reject(long contractId, long hitId, String byWhom) {
+        record Row(long targetRowId, String target, String merc, String tier, long amount) { }
+        Optional<Row> hit = jdbc.sql("""
+                        SELECT h.contract_target_id, coalesce(ct.target_name, 'Player ' || ct.target_torn_id),
+                               coalesce(m.name, '[' || h.attacker_id || ']'), t.name, coalesce(h.billed_amount, 0)
+                        FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
+                        LEFT JOIN merc m ON m.torn_id = h.attacker_id
+                        LEFT JOIN tier t ON t.id = h.billed_tier_id
+                        WHERE h.id = ? AND ct.contract_id = ? AND h.accepted AND h.invoice_id IS NULL
+                          AND NOT EXISTS (SELECT 1 FROM hit_share s WHERE s.hit_id = h.id AND s.state <> 'PENDING')
+                        FOR UPDATE OF h""")
+                .params(hitId, contractId)
+                .query((rs, n) -> new Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5)))
+                .optional();
+        if (hit.isEmpty()) {
+            return new Outcome(false, "That hit is already rejected, already on an invoice, or isn't on this contract.");
+        }
+        Row h = hit.get();
+        jdbc.sql("DELETE FROM hit_share WHERE hit_id = ?").param(hitId).update();
+        jdbc.sql("""
+                        UPDATE hit SET accepted = FALSE, reject_reason = ?, billed_tier_id = NULL, billed_amount = NULL,
+                                       downgrade_reason = NULL
+                        WHERE id = ?""")
+                .params("rejected by " + byWhom, hitId).update();
+        jdbc.sql("UPDATE contract_target SET hits_done = greatest(hits_done - 1, 0) WHERE id = ?")
+                .param(h.targetRowId()).update();
+        jdbc.sql("UPDATE target_override SET used_hit_id = NULL WHERE used_hit_id = ?").param(hitId).update();
+        return new Outcome(true, h.target() + " by " + h.merc() + " · " + (h.tier() == null ? "" : h.tier() + " · ")
+                + "$" + String.format("%,d", h.amount()));
+    }
 }
