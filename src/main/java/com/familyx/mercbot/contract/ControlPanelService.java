@@ -355,11 +355,29 @@ public class ControlPanelService {
             return;
         }
         tierMembersAdded.put(tier.id(), Instant.now());
-        thread.sendMessage("<@&" + tier.roleId() + ">")
-                .setAllowedMentions(java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.ROLE))
-                .setSuppressedNotifications(true)
-                .queue(m -> m.delete().queueAfter(5, java.util.concurrent.TimeUnit.SECONDS, null, ignored -> { }),
-                        e -> log.info("Couldn't add the {} mercs to their contracts thread: {}", tier.name(), e.getMessage()));
+        var role = thread.getGuild().getRoleById(tier.roleId());
+        if (role == null) {
+            return;
+        }
+        java.util.Set<Long> inTier = thread.getGuild().getMembersWithRoles(role).stream()
+                .filter(m -> !m.getUser().isBot()).map(net.dv8tion.jda.api.entities.Member::getIdLong)
+                .collect(java.util.stream.Collectors.toSet());
+        if (inTier.isEmpty()) {
+            return;
+        }
+        // Only tag when someone in the tier isn't in the thread yet (new to the tier, or the thread is new).
+        thread.retrieveThreadMembers().queue(members -> {
+            java.util.Set<Long> joined = members.stream().map(net.dv8tion.jda.api.entities.ThreadMember::getIdLong)
+                    .collect(java.util.stream.Collectors.toSet());
+            if (joined.containsAll(inTier)) {
+                return;
+            }
+            thread.sendMessage("<@&" + tier.roleId() + ">")
+                    .setAllowedMentions(java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.ROLE))
+                    .setSuppressedNotifications(true)
+                    .queue(m -> m.delete().queueAfter(5, java.util.concurrent.TimeUnit.SECONDS, null, ignored -> { }),
+                            e -> log.info("Couldn't add the {} mercs to their contracts thread: {}", tier.name(), e.getMessage()));
+        }, e -> log.info("Couldn't read the {} contracts thread's members: {}", tier.name(), e.getMessage()));
     }
 
     /** The tier's thread: from the cache, reopened if Discord archived it, or made afresh. */
