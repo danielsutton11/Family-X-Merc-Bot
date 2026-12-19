@@ -228,6 +228,23 @@ public class ContractThreads {
         });
     }
 
+    /** Posts in the contract's thread tagging a role (which adds its members to the thread). Nothing if there's no thread. */
+    public void sendToRole(long contractId, Long roleId, MessageEmbed embed) {
+        Contract c = contracts.find(contractId).orElse(null);
+        JDA api = jda.getIfAvailable();
+        ThreadChannel thread = c == null || c.threadId() == null || api == null ? null : api.getThreadChannelById(c.threadId());
+        if (thread == null) {
+            return;
+        }
+        var msg = new net.dv8tion.jda.api.utils.messages.MessageCreateBuilder().setEmbeds(embed);
+        if (roleId != null) {
+            msg.setContent("<@&" + roleId + ">").setAllowedMentions(java.util.EnumSet.of(
+                    net.dv8tion.jda.api.entities.Message.MentionType.ROLE));
+        }
+        thread.sendMessage(msg.build()).queue(m -> panels.moveToBottomSoon(contractId),
+                e -> log.info("Couldn't post in the thread for {}: {}", c.ref(), e.getMessage()));
+    }
+
     public void send(long contractId, MessageEmbed embed, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
         send(contractId, embed, null, null, rows);
     }

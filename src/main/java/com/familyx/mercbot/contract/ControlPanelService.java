@@ -712,6 +712,10 @@ public class ControlPanelService {
                 if (c.startsAt() != null && c.startsAt().isAfter(Instant.now())) {
                     manage.addOption("Change start time", "start", "Only before it starts", Emoji.fromUnicode("🕒"));
                 }
+                if (TierSwitch.canSwitch(c)) {
+                    manage.addOption("Change tier…", "tier", "Hits from now on at the new tier's price",
+                            Emoji.fromUnicode("🔀"));
+                }
                 if (c.factionTarget() && !c.mercMe()) {
                     manage.addOption("Choose members…", "members", "All members, or only the ones you pick",
                             Emoji.fromUnicode("👥"));

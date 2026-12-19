@@ -116,7 +116,11 @@ blocks = [
     ("table", ["Manage contract ▾", "What it does"], [
         ["Pause / Resume", "Takes your targets off the boards, or puts them back. Hits while paused are rejected."],
         ["Change conditions", "Status, revivable, early discharge, players abroad, hit count or end time. Applies "
-                              "to later hits, with no approval needed. Tier and attack type need a new contract."],
+                              "to later hits, with no approval needed. The attack type needs a new contract."],
+        ["Change tier…", "Move a live or paused contract to another tier. Hits from then on are billed at the new "
+                         "tier's current price (your discount only applies on Gold); hits already made stay at the "
+                         "tier they were made under. The targets move to the new tier's board and its mercs are "
+                         "tagged in your thread. Not for Hit Me."],
         ["Change start time", "Only before the contract starts. Enter a new start (TCT, e.g. 12/12/2026 18:00), or "
                               "<b>now</b>. It has to be before the end time, if there is one. Once it's started, use "
                               "Pause instead."],
@@ -125,9 +129,11 @@ blocks = [
                             "After Start), then the member lists for the Selected options, then <b>Save</b>. Price "
                             "and discount don't change."],
         ["Hit specific member", "Allows one hit on a member your conditions hide: pick them from the lists, or press "
-                                "Enter ID, name or link. They show on the board marked Override. If nobody hits them "
-                                "within 2 hours, the override is removed and your thread is told: ask again if you "
-                                "still need it."],
+                                "Enter ID, name or link. They show on the board marked Override. On a contract below Gold "
+                                "you then choose a <b>standard hit</b> (your tier and price) or a <b>Stricken hit</b>: "
+                                "shown to Gold mercs only and billed at the Gold price (your Gold discount applies), "
+                                "or at your tier if it's made without Stricken. If nobody hits them within 2 hours, the "
+                                "override is removed and your thread is told: ask again if you still need it."],
         ["Remove override…", "Takes back a one-off hit that hasn't been used yet. Only shows when there is one."],
         ["Delegate control…", "Share control with members of your faction who are in our Discord: tick them in the "
                               "list and press <b>Save</b>. They're added to the thread and can do everything on the "

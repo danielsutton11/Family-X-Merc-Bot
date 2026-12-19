@@ -955,4 +955,84 @@ class MoneyFlowTest extends E2eTest {
         assertThat(dms.to(REQ_D).getLast().title()).contains("paid");
         assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'INVOICE_COPY_SENT'")).isEqualTo(1);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.contract.TierSwitch tierSwitch;
+
+    @Test
+    void aContractCanMoveTierAndEarlierHitsKeepTheirTier() {
+        Contract c = gold(2, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        long row = one("SELECT id FROM contract_target WHERE contract_id = ?", Long.class, c.id());
+        jdbc.sql("INSERT INTO claim (contract_target_id, merc_id) VALUES (?, ?)").params(row, SHADE).update();
+        assertThat(tierSwitch.options(c)).extracting(o -> o.tier().name()).contains("Silver").doesNotContain("Gold");
+        var out = tierSwitch.switchTo(c.id(), tierId("Silver"), LEADER_DISCORD, "A leader");
+        assertThat(out.ok()).as(out.message()).isTrue();
+        assertThat(reload(c).tierId()).isEqualTo(tierId("Silver"));
+        assertThat(reload(c).unitPrice()).isEqualTo(2_400_000L);
+        assertThat(one("SELECT outcome IS NULL FROM claim", Boolean.class)).as("claim kept").isTrue();
+        assertThat(dms.to(SHADE_D, "moved to Silver")).as("claimer told").hasSize(1);
+        jdbc.sql("DELETE FROM claim").update();
+        hosp(VEXA, CAPX, TAMSIN, Instant.now().minus(Duration.ofMinutes(2)));
+        pollAttacks();
+        assertThat(rows("SELECT billed_amount FROM hit WHERE accepted ORDER BY started"))
+                .extracting(r -> ((Number) r.get("billed_amount")).longValue())
+                .containsExactly(2_900_000L, 2_400_000L);
+        assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'CONTRACT_TIER_CHANGED'")).isEqualTo(1);
+        assertThat(tierSwitch.switchTo(c.id(), tierId("Silver"), LEADER_DISCORD, "A leader").ok())
+                .as("already Silver").isFalse();
+    }
+
+    @Test
+    void aStrickenOverrideOnASilverContractIsBilledAtGoldOnlyWithStricken() {
+        Contract c = live(placeHits(REQ_D, "Silver", 1, TAMSIN, GRIMLY));
+        placedAgo(c, Duration.ofMinutes(30));
+        long tamsin = one("SELECT id FROM contract_target WHERE contract_id = ? AND target_torn_id = ?", Long.class, c.id(), TAMSIN);
+        long grimly = one("SELECT id FROM contract_target WHERE contract_id = ? AND target_torn_id = ?", Long.class, c.id(), GRIMLY);
+        targetRepo.addOverride(tamsin, "STATUS", tierId("Gold"));
+        targetRepo.addOverride(grimly, "STATUS", tierId("Gold"));
+        assertThat(targetRepo.overrideTiers()).containsEntry(tamsin, tierId("Gold"));
+        hosp(VEXA, CAPX, TAMSIN, T20); // with Stricken
+        torn.attack(CAPX, VEXA, GRIMLY, "Hospitalized", T20.plusSeconds(60), T20.plusSeconds(90), false, null); // without
+        pollAttacks();
+        assertThat(rows("SELECT ct.target_torn_id, h.billed_amount, h.billed_tier_id FROM hit h "
+                + "JOIN contract_target ct ON ct.id = h.contract_target_id WHERE h.accepted ORDER BY h.started"))
+                .extracting(r -> ((Number) r.get("target_torn_id")).longValue(), r -> ((Number) r.get("billed_amount")).longValue(),
+                        r -> ((Number) r.get("billed_tier_id")).intValue())
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(TAMSIN, 2_900_000L, tierId("Gold")),
+                        org.assertj.core.groups.Tuple.tuple(GRIMLY, 2_400_000L, tierId("Silver")));
+    }
+
+    @Test
+    void anInvoiceAfterATierChangeKeepsEachHitsTierAndTheGoldDiscount() {
+        jdbc.sql("INSERT INTO discount (scope, torn_id, pct, created_by) VALUES ('PERSON', ?, 10, 1)").param(REQ).update();
+        Contract c = gold(2, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20); // Gold, 10% off: 2,610,000
+        pollAttacks();
+        assertThat(tierSwitch.switchTo(c.id(), tierId("Silver"), LEADER_DISCORD, "A leader").ok()).isTrue();
+        hosp(VEXA, CAPX, TAMSIN, Instant.now().minus(Duration.ofMinutes(2))); // Silver, no discount: 2,400,000
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        assertThat(inv).containsEntry("total", 5_010_000L).containsEntry("discount_total", 290_000L);
+        assertThat(invoiceRepo.lines(((Number) inv.get("id")).longValue())).extracting(l -> l.tier())
+                .containsExactly("Gold", "Silver");
+    }
+
+    @Test
+    void aStrickenOverrideHitIsExplainedOnTheInvoice() {
+        Contract c = live(placeHits(REQ_D, "Silver", 1, TAMSIN));
+        placedAgo(c, Duration.ofMinutes(30));
+        long tamsin = one("SELECT id FROM contract_target WHERE contract_id = ?", Long.class, c.id());
+        targetRepo.addOverride(tamsin, "STATUS", tierId("Gold"));
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        assertThat(invoiceRepo.lines(((Number) inv.get("id")).longValue())).singleElement().satisfies(l -> {
+            assertThat(l.tier()).isEqualTo("Gold");
+            assertThat(l.downgrade()).isEqualTo("Stricken override requested");
+            assertThat(l.billed()).isEqualTo(2_900_000L);
+        });
+        assertThat(inv).containsEntry("total", 2_900_000L).containsEntry("discount_total", 0L);
+    }
 }

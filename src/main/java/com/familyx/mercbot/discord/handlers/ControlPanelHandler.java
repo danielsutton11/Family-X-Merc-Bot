@@ -178,6 +178,34 @@ public class ControlPanelHandler implements InteractionHandler {
                     .addComponents(Label.of("Notes (blank to clear)", TextInput.create("notes", TextInputStyle.PARAGRAPH)
                             .setRequired(false).setMaxLength(500).setValue(c.notes()).build()))
                     .build()).queue();
+            case "ovkind" -> {
+                long targetRow = id.longArg(1);
+                Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.id() == targetRow).findFirst();
+                if (t.isEmpty() || t.get().hasOverride()) {
+                    overrideScreen(c, t.isEmpty() ? "❌ That member is no longer a target."
+                            : "📌 " + nameOf(t.get()) + " already has a one-off hit waiting.").show(event);
+                    return;
+                }
+                Integer tierId = "std".equals(id.arg(2)) ? null : Integer.parseInt(id.arg(2));
+                event.editMessage(new MessageEditBuilder().setReplace(true).setEmbeds(overrideAdded(c, t.get(), tierId))
+                                .build())
+                        .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
+            }
+            case "tieryes" -> {
+                InteractionHook hook = Screen.deferInPlace(event);
+                var out = tierSwitch.switchTo(c.id(), Integer.parseInt(id.arg(1)), event.getUser().getIdLong(),
+                        by(c, event.getUser().getIdLong()));
+                if (!out.ok()) {
+                    tierScreen(c, "❌ " + out.message()).show(hook);
+                    return;
+                }
+                noteChange(c, event.getUser().getIdLong(), "changed the tier: " + out.message());
+                changed(c.id());
+                hook.editOriginal(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
+                                .setColor(Panels.GOOD).setTitle("🔀  Tier changed").setDescription(out.message())
+                                .build()).build())
+                        .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
+            }
             case "rejback" -> {
                 if (manager(event.getMember())) {
                     rejectHitScreen(c, null).show(event);
@@ -341,6 +369,7 @@ public class ControlPanelHandler implements InteractionHandler {
                     case "override" -> overrideScreen(c, null);
                     case "unoverride" -> unoverrideScreen(c, null);
                     case "accepthit" -> acceptHitScreen(c, null);
+                    case "tier" -> tierScreen(c, null);
                     case "rejecthit" -> manager(event.getMember()) ? rejectHitScreen(c, null)
                             : Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
                                     .setTitle("🚫  Merc Managers only")
@@ -404,15 +433,34 @@ public class ControlPanelHandler implements InteractionHandler {
                     overrideScreen(c, "❌ That member is no longer a target.").show(event);
                     return;
                 }
-                boolean revivableBlock = !c.conditions().allowRevivable() && Boolean.TRUE.equals(t.get().revivable());
-                targets.addOverride(targetRow, revivableBlock ? "REVIVABLE" : "STATUS");
-                changed(c.id());
-                event.editMessage(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
-                                .setColor(Panels.GOOD).setTitle("🎯  One hit allowed on " + t.get().name())
-                                .setDescription("They show on the board, flagged \"📌 Requester Override (1 hit)\", as soon "
-                                        + "as they can be hit. If nobody hits them within " + botSettings.overrideExpiryHours()
-                                        + " h, the override is removed and this thread is told.").build()).build())
+                Optional<com.familyx.mercbot.tier.TierRepository.Tier> gold = strickenTierFor(c);
+                if (gold.isPresent()) {
+                    overrideKindScreen(c, t.get(), gold.get()).show(event); // standard or Stricken (Gold)?
+                    return;
+                }
+                event.editMessage(new MessageEditBuilder().setReplace(true).setEmbeds(
+                                overrideAdded(c, t.get(), null)).build())
                         .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
+            }
+            case "tierpick" -> {
+                var to = tierSwitch.options(c).stream().filter(o -> o.tier().id() == Integer.parseInt(v)).findFirst();
+                if (to.isEmpty()) {
+                    tierScreen(c, "❌ That tier isn't available.").show(event);
+                    return;
+                }
+                var o = to.get();
+                String from = tiers.find(c.tierId()).map(com.familyx.mercbot.tier.TierRepository.Tier::name).orElse("its tier");
+                Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref() + " · CHANGE TIER")
+                                .setTitle("🔀  Move to " + o.tier().name() + "?")
+                                .setDescription("From **" + from + "** to **" + o.tier().name() + "**.\n\n"
+                                        + "Hits from now on are billed at **$" + String.format("%,d", o.perHit()) + "** per hit"
+                                        + (o.discountPct().signum() > 0 ? " (" + o.discountPct().stripTrailingZeros().toPlainString()
+                                        + "% off)" : "") + ". Hits already made stay at " + from + ".\n"
+                                        + "The targets move to the " + o.tier().name() + " board with any claims on them (their "
+                                        + "mercs get a DM), and the " + o.tier().name() + " mercs are tagged here.")
+                                .build(),
+                        ActionRow.of(Button.primary(CustomId.of("cp", "tieryes", c.id(), o.tier().id()), "Move to " + o.tier().name()),
+                                Button.secondary(CustomId.of("cp", "close", c.id()), "Keep " + from))).show(event);
             }
             case "rejmerc" -> {
                 if (!manager(event.getMember())) {
@@ -542,12 +590,13 @@ public class ControlPanelHandler implements InteractionHandler {
             if (found2 instanceof BoardTarget t) {
                 if (t.hasOverride()) {
                     result = "📌 " + nameOf(t) + " already has a one-off hit waiting.";
+                } else if (strickenTierFor(c).isPresent()) {
+                    overrideKindScreen(c, t, strickenTierFor(c).get()).show(hook); // standard or Stricken (Gold)?
+                    return;
                 } else {
-                    boolean revivableBlock = !c.conditions().allowRevivable() && Boolean.TRUE.equals(t.revivable());
-                    targets.addOverride(t.id(), revivableBlock ? "REVIVABLE" : "STATUS");
-                    changed(c.id());
-                    result = "🎯 One hit allowed on **" + nameOf(t) + "** [" + t.tornId() + "]. They show on the board, "
-                            + "flagged \"📌 Requester Override (1 hit)\", as soon as they can be hit.";
+                    hook.editOriginal(new MessageEditBuilder().setReplace(true).setEmbeds(overrideAdded(c, t, null)).build())
+                            .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
+                    return;
                 }
             } else {
                 result = "❌ " + found2;
@@ -982,6 +1031,75 @@ public class ControlPanelHandler implements InteractionHandler {
 
     private static final java.time.format.DateTimeFormatter HIT_TIME =
             java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(java.time.ZoneOffset.UTC);
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.contract.TierSwitch tierSwitch;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.tier.TierRepository tiers;
+
+    /** The Stricken (Gold) tier a one-off hit could be on, when the contract is below it. */
+    private Optional<com.familyx.mercbot.tier.TierRepository.Tier> strickenTierFor(Contract c) {
+        var own = tiers.find(c.tierId()).orElse(null);
+        if (own == null || own.requiresStricken() || c.mercMe()) {
+            return Optional.empty();
+        }
+        return tiers.findActive().stream().filter(com.familyx.mercbot.tier.TierRepository.Tier::requiresStricken)
+                .filter(com.familyx.mercbot.tier.TierRepository.Tier::offered).findFirst();
+    }
+
+    /** Standard hit at the contract's tier, or a Stricken hit at Gold, after picking who. */
+    private Screen overrideKindScreen(Contract c, BoardTarget t, com.familyx.mercbot.tier.TierRepository.Tier gold) {
+        String own = tiers.find(c.tierId()).map(com.familyx.mercbot.tier.TierRepository.Tier::name).orElse("this tier");
+        long standard = com.familyx.mercbot.request.Pricing.discounted(c.unitPrice(), c.discountPct());
+        long stricken = tierSwitch.option(c, gold).perHit();
+        return Screen.of(new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref() + " · HIT SPECIFIC USER")
+                        .setTitle("🎯  What kind of hit on " + nameOf(t) + "?")
+                        .setDescription("**Standard hit**: on the " + own + " board, billed at " + own + " ($"
+                                + String.format("%,d", standard) + ").\n**Stricken hit**: on the " + gold.name()
+                                + " board only, for " + gold.name() + " mercs with Stricken, billed at " + gold.name() + " ($"
+                                + String.format("%,d", stricken) + "). If it's made without Stricken it's billed at " + own
+                                + " instead.")
+                        .build(),
+                ActionRow.of(Button.primary(CustomId.of("cp", "ovkind", c.id(), t.id(), "std"), "Standard hit (" + own + ")"),
+                        Button.primary(CustomId.of("cp", "ovkind", c.id(), t.id(), gold.id()),
+                                "Stricken hit (" + gold.name() + ")").withEmoji(Emoji.fromUnicode("⚡")),
+                        Button.secondary(CustomId.of("cp", "close", c.id()), "Cancel")));
+    }
+
+    /** Adds the one-off hit and says so; {@code tierId} set for a Stricken (Gold) hit. */
+    private net.dv8tion.jda.api.entities.MessageEmbed overrideAdded(Contract c, BoardTarget t, Integer tierId) {
+        boolean revivableBlock = !c.conditions().allowRevivable() && Boolean.TRUE.equals(t.revivable());
+        targets.addOverride(t.id(), revivableBlock ? "REVIVABLE" : "STATUS", tierId);
+        changed(c.id());
+        String gold = tierId == null ? null : tiers.find(tierId).map(com.familyx.mercbot.tier.TierRepository.Tier::name).orElse("Gold");
+        return new EmbedBuilder().setColor(Panels.GOOD)
+                .setTitle("🎯  One " + (gold == null ? "" : "Stricken ") + "hit allowed on " + nameOf(t))
+                .setDescription("They show on the " + (gold == null ? "" : gold + " ") + "board, flagged \"📌 Requester "
+                        + "Override (1 hit)\", as soon as they can be hit." + (gold == null ? "" : " Billed at " + gold
+                        + " when it's made with Stricken.") + " If nobody hits them within "
+                        + botSettings.overrideExpiryHours() + " h, the override is removed and this thread is told.")
+                .build();
+    }
+
+    private Screen tierScreen(Contract c, String notice) {
+        var options = tierSwitch.options(c);
+        String from = tiers.find(c.tierId()).map(com.familyx.mercbot.tier.TierRepository.Tier::name).orElse("its tier");
+        EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref() + " · CHANGE TIER")
+                .setTitle("🔀  Change tier")
+                .setDescription((notice == null ? "" : notice + "\n\n") + "Now **" + from + "**. "
+                        + (options.isEmpty() ? "No other tier is available right now."
+                        : "Pick the new tier. Hits already made stay at " + from + "; hits from then on are billed at the "
+                        + "new tier's current price.") + Panels.GAP);
+        if (options.isEmpty()) {
+            return Screen.of(eb.build(), ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
+        }
+        StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "tierpick", c.id())).setPlaceholder("Move to…");
+        for (var o : options) {
+            menu.addOption(o.tier().name(), Integer.toString(o.tier().id()), "$" + String.format("%,d", o.perHit())
+                    + " per hit from now on", Emoji.fromUnicode(Panels.tierIcon(o.tier())));
+        }
+        return new Screen(eb.build(), List.of(ActionRow.of(menu.build())));
+    }
 
     private boolean manager(net.dv8tion.jda.api.entities.Member member) {
         return access.allows(com.familyx.mercbot.discord.Access.Level.MERC_MANAGER, member);

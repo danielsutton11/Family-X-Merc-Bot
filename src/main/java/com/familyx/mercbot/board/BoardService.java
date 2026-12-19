@@ -230,7 +230,7 @@ public class BoardService {
         openClaims = sweep.open();
         List<Tier> active = tiers.findActive();
         java.util.Set<Long> mercMe = targets.mercMeContracts();
-        Map<Integer, List<BoardTarget>> byTier = byTier(running, active, mercMe);
+        Map<Integer, List<BoardTarget>> byTier = moveOverrides(byTier(running, active, mercMe), running, active);
         // The boards' "coming out" line looks as far ahead as claims open early (both 15 minutes),
         // so the same list serves; read once for every tier instead of once per tier.
         Map<Integer, List<BoardTarget>> soonByTier = COMING_OUT.equals(BoardRules.PRE_START)
@@ -318,7 +318,25 @@ public class BoardService {
      * revivable Gold target is billed at (it's the same row, so one claim covers both boards).
      */
     private Map<Integer, List<BoardTarget>> byTier(List<BoardTarget> running, List<Tier> active) {
-        return byTier(running, active, targets.mercMeContracts());
+        return moveOverrides(byTier(running, active, targets.mercMeContracts()), running, active);
+    }
+
+    /** A Stricken (Gold) override shows on that tier's board only, not on its contract's. */
+    private Map<Integer, List<BoardTarget>> moveOverrides(Map<Integer, List<BoardTarget>> byTier, List<BoardTarget> running,
+                                                          List<Tier> active) {
+        Map<Long, Integer> moved = targets.overrideTiers();
+        if (moved.isEmpty()) {
+            return byTier;
+        }
+        for (BoardTarget t : running) {
+            Integer to = moved.get(t.id());
+            if (to == null || active.stream().noneMatch(x -> x.id() == to)) {
+                continue;
+            }
+            byTier.values().forEach(l -> l.removeIf(x -> x.id() == t.id()));
+            byTier.computeIfAbsent(to, k -> new ArrayList<>()).add(t);
+        }
+        return byTier;
     }
 
     private static Map<Integer, List<BoardTarget>> byTier(List<BoardTarget> running, List<Tier> active,

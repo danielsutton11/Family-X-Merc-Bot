@@ -62,7 +62,8 @@ blocks = [
         ["Online now / Away 42m", "How the target stands against the contract's status condition"],
         ["Needs Stricken for Gold", "Without Stricken the hit is billed at Silver"],
         ["Revivable: billed at Silver", "A revivable target on a Gold contract that allows them"],
-        ["Override, 1 hit", "The requester has allowed one hit on this member despite the conditions"],
+        ["Override, 1 hit", "The requester has allowed one hit on this member despite the conditions. On the Gold "
+                            "board this can come from a lower tier's contract: use Stricken and it's billed at Gold"],
         ["hittable in 1:42", "Coming out of hospital or jail soon: claim it now (below)"],
     ], [0.35, 0.65]),
     ("ul", [
@@ -100,6 +101,8 @@ blocks = [
         ["Own faction", "You can't claim a target on a whole-faction contract against your own faction"],
     ], [0.3, 0.7]),
     ("p", "During a cooldown or suspension you can still press Attack and earn. Only claiming is blocked."),
+    ("p", "If a contract moves to another tier while you hold a claim on it, your claim is kept (on the new tier's "
+          "board) and you get a DM saying whether to use Stricken."),
 
     ("h1", "7. After you hit"),
     ("p", "The bot reads the attack log every 30 seconds, so allow up to a minute. It also re-reads the last hour "

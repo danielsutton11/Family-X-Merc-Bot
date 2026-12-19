@@ -58,10 +58,11 @@ public class InvoiceRepository {
     /** What the discount took off: list price minus billed, for hits billed at the contract's own tier. */
     public long discountOn(List<Long> hitIds, long contractId) {
         return jdbc.sql("""
-                        SELECT coalesce(sum(c.unit_price - h.billed_amount), 0)
+                        SELECT coalesce(sum(coalesce(h.discount_amount,
+                                   CASE WHEN h.billed_tier_id = c.tier_id THEN c.unit_price - h.billed_amount ELSE 0 END)), 0)
                         FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
                         JOIN contract c ON c.id = ct.contract_id
-                        WHERE h.id = ANY(?) AND c.id = ? AND h.billed_tier_id = c.tier_id""")
+                        WHERE h.id = ANY(?) AND c.id = ?""")
                 .params(hitIds.toArray(new Long[0]), contractId).query(Long.class).single();
     }
 

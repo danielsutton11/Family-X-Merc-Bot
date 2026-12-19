@@ -98,7 +98,9 @@ public class ClaimService {
         BoardTarget t = targets.running().stream().filter(x -> x.id() == targetId).findFirst()
                 .or(() -> targets.startingWithin(BoardRules.PRE_START).stream().filter(x -> x.id() == targetId).findFirst())
                 .orElse(null);
-        Tier tier = t == null ? null : tiers.find(t.tierId()).orElse(null);
+        // A Stricken (Gold) override is on that tier's board instead of its contract's.
+        Tier tier = t == null ? null : (t.hasOverride() ? targets.overrideTier(t.id()) : Optional.<Integer>empty())
+                .or(() -> Optional.of(t.tierId())).flatMap(tiers::find).orElse(null);
         Duration early = Duration.ofMinutes(settings.claimShowEarlyMinutes());
         boolean beforeStart = t != null && BoardRules.notStartedYet(t, now);
         if (t == null || tier == null || (beforeStart ? !BoardRules.preStart(t, now)

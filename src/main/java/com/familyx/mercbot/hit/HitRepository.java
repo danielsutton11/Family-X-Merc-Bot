@@ -34,6 +34,14 @@ public class HitRepository {
     }
 
     /** Which of these attack ids already have a hit recorded. One query for a whole batch. */
+    /** What came off this hit's list price (0 when it wasn't billed at a discounted price). */
+    public void setDiscount(long hitId, long amount) {
+        jdbc.sql("UPDATE hit SET discount_amount = ? WHERE id = ?").params(Math.max(0, amount), hitId).update();
+    }
+
+    /** Why a Stricken (Gold) override hit is billed above the contract's tier. */
+    public static final String STRICKEN_OVERRIDE = "Stricken override requested";
+
     public List<Long> seenAmong(java.util.Collection<Long> attackIds) {
         if (attackIds.isEmpty()) {
             return List.of();

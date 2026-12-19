@@ -210,6 +210,9 @@ public class HitService {
         return Stop.NONE;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.contract.TierSwitch> tierSwitch;
+
     /** Why this attack doesn't count towards this row, or null if it does (scope doc 7.2, 7.3). */
     String check(BoardTarget r, Contract c, TornAttack f) {
         // The attacker's faction as the attack log had it when they attacked.
@@ -273,6 +276,18 @@ public class HitService {
         String downgrade = HitRules.downgradeReason(contractTier, billed, f.stricken(), merits, perk, cap);
         long amount = billed.id() == contractTier.id() ? Pricing.discounted(c.unitPrice(), c.discountPct())
                 : hits.priceAt(billed.id(), c.createdAt());
+        // A Stricken (Gold) override: billed at that tier when the hit makes it, else as usual.
+        Optional<Tier> above = row.hasOverride() ? targets.overrideTier(row.id()).flatMap(tiers::find)
+                .filter(x -> x.id() != contractTier.id()) : Optional.empty();
+        if (above.isPresent() && HitRules.billedTier(active, above.get(), f.stricken(), merits, perk, false, false).id()
+                == above.get().id()) {
+            billed = above.get();
+            downgrade = HitRepository.STRICKEN_OVERRIDE;
+            amount = tierSwitch.getObject().option(c, above.get()).perHit();
+        }
+        // What came off the list price, kept on the hit: the contract's tier and price can change later.
+        long discountAmount = billed.id() == contractTier.id() ? c.unitPrice() - amount
+                : above.isPresent() && billed.id() == above.get().id() ? above.get().pricePerHit() - amount : 0;
         Terms terms = hits.terms(c.id());
         long cut = HitRules.factionCut(amount, terms.factionCutPct());
 
@@ -317,6 +332,7 @@ public class HitService {
         if (hitId.isEmpty()) {
             return; // another faction's poll got it first
         }
+        hits.setDiscount(hitId.get(), discountAmount);
         if (c.mercMe()) {
             for (Share s : shares) {
                 Merc m = s.mercId() == starter.tornId() ? starter : mercs.findByTorn(s.mercId()).orElse(null);

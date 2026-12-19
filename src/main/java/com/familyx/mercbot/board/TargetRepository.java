@@ -279,6 +279,33 @@ public class TargetRepository {
                 .list();
     }
 
+    /** As {@link #addOverride(long, String)}, as a hit at {@code tierId} (a Stricken, Gold hit); null for the contract's tier. */
+    public void addOverride(long targetId, String kind, Integer tierId) {
+        jdbc.sql("INSERT INTO target_override (contract_target_id, kind, tier_id) VALUES (?, ?, ?)")
+                .params(targetId, kind, tierId).update();
+    }
+
+    /** The tier of a target's unused override when it's a Stricken (Gold) hit, if it has one. */
+    public java.util.Optional<Integer> overrideTier(long targetId) {
+        return jdbc.sql("""
+                        SELECT tier_id FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL
+                          AND tier_id IS NOT NULL ORDER BY id LIMIT 1""")
+                .param(targetId).query(Integer.class).optional();
+    }
+
+    /** Target rows whose unused override is a hit at another tier: row → that tier. */
+    public java.util.Map<Long, Integer> overrideTiers() {
+        java.util.Map<Long, Integer> out = new java.util.HashMap<>();
+        jdbc.sql("""
+                        SELECT o.contract_target_id, o.tier_id FROM target_override o
+                        JOIN contract_target ct ON ct.id = o.contract_target_id JOIN contract c ON c.id = ct.contract_id
+                        WHERE o.used_hit_id IS NULL AND o.tier_id IS NOT NULL AND o.tier_id <> c.tier_id""")
+                .query(rs -> {
+                    out.put(rs.getLong(1), rs.getInt(2));
+                });
+        return out;
+    }
+
     public void addOverride(long targetId, String kind) {
         jdbc.sql("INSERT INTO target_override (contract_target_id, kind) VALUES (?, ?)").params(targetId, kind).update();
     }

@@ -51,6 +51,9 @@ public class RejectedHits {
         this.feedRepair = feedRepair;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ObjectProvider<com.familyx.mercbot.contract.TierSwitch> tierSwitch;
+
     public record Rejected(long hitId, Instant started, String targetName, long targetTornId, Long mercId,
                            String mercName, String reason) { }
 
@@ -134,6 +137,17 @@ public class RejectedHits {
         String downgrade = HitRules.downgradeReason(contractTier, billed, h.stricken(), merits, perk, cap);
         long amount = billed.id() == contractTier.id() ? Pricing.discounted(c.unitPrice(), c.discountPct())
                 : hits.priceAt(billed.id(), c.createdAt());
+        // A Stricken (Gold) override: billed at that tier when the hit makes it, else as usual.
+        Optional<Tier> above = row.hasOverride() ? targets.overrideTier(h.targetRowId()).flatMap(tiers::find)
+                .filter(x -> x.id() != contractTier.id()) : Optional.empty();
+        if (above.isPresent() && HitRules.billedTier(tiers.findActive(), above.get(), h.stricken(), merits, perk, false, false)
+                .id() == above.get().id()) {
+            billed = above.get();
+            downgrade = HitRepository.STRICKEN_OVERRIDE;
+            amount = tierSwitch.getObject().option(c, above.get()).perHit();
+        }
+        long discountAmount = billed.id() == contractTier.id() ? c.unitPrice() - amount
+                : above.isPresent() && billed.id() == above.get().id() ? above.get().pricePerHit() - amount : 0;
         HitRepository.Terms terms = hits.terms(c.id());
         long cut = HitRules.factionCut(amount, terms.factionCutPct());
 
@@ -145,6 +159,7 @@ public class RejectedHits {
         if (updated == 0) {
             return new Outcome(false, "That hit has just been accepted.");
         }
+        hits.setDiscount(hitId, discountAmount);
         hits.addShare(hitId, starter.tornId(), starter.factionId(), HitRules.Role.STARTER.name(), h.attackId(),
                 java.math.BigDecimal.valueOf(100), amount - cut);
         hits.countHit(h.targetRowId());

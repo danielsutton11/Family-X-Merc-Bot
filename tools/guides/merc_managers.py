@@ -109,6 +109,11 @@ blocks = [
     ("p", "Threads clear themselves up: once a contract is over and every invoice is paid, the bot posts "
           "\"All settled\" in the thread and deletes it 72 hours later. When there was nothing to pay "
           "(cancelled, rejected or no hits), it goes 20 minutes after the note, within about 30 minutes of the end."),
+    ("p", "<b>Change tier…</b> (Manage contract) moves a live or paused contract to another tier, for the requester, "
+          "their delegates or you, with no approval. Hits from then on are billed at the new tier's current price (a "
+          "Gold discount only on Gold); hits already made stay at their tier. Open claims are kept and move with "
+          "their targets to the new board, and their mercs get a DM (including whether to use Stricken). The new "
+          "tier's mercs are tagged in the thread."),
     ("table", ["Manage attacks ▾ (Merc Managers only)", "What it does"], [
         ["Accept a rejected hit…", "Counts a hit the bot turned down. Billed as it would have been."],
         ["Reject an accepted hit…", "Pick the merc, then the hit, then confirm. It comes off the bill, the merc's "
@@ -119,6 +124,9 @@ blocks = [
                                 "through the usual checks, then says what it decided: counted, rejected (and why), or "
                                 "why it can't count (not a merc, not a target, not a hospitalisation or mug)."],
     ], [0.3, 0.7]),
+    ("p", "On a contract below Gold, <b>Hit specific user</b> asks for a standard hit or a <b>Stricken (Gold) hit</b>. "
+          "A Stricken one shows on the Gold board only, flagged Override with Stricken required, and is billed at the "
+          "Gold price when made with Stricken (otherwise at the contract's tier)."),
     ("p", "Unused <b>Hit specific user</b> overrides are removed after 2 hours (Settings → Boards), and the thread "
           "is told so the requester can ask again."),
     ("p", "Each tier board has an <b>Active contracts</b> thread listing that tier's open contracts as read-only cards "
@@ -282,7 +290,7 @@ blocks = [
         ["Faction perks (hosp perk) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 273 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 277 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

@@ -232,7 +232,8 @@ public class InvoiceService {
                 .setTitle("🧾  " + Money.full(inv.total()) + " to pay")
                 .addField("✅  Hits", lines.size() + "\n-# " + tiers + Panels.GAP, true);
         if (inv.discountTotal() > 0) {
-            eb.addField("🏷️  Discount", c.discountPct().stripTrailingZeros().toPlainString() + "% off "
+            eb.addField("🏷️  Discount", (c.discountPct() != null && c.discountPct().signum() > 0
+                            ? c.discountPct().stripTrailingZeros().toPlainString() + "% off " : "On Gold hits ")
                     + "\n-# −" + Money.full(inv.discountTotal()) + Panels.GAP, true);
         }
         eb.addField("📅  Due", WHEN.format(inv.dueAt()) + " TCT\n-# within " + settings.paymentDueHours() + " h"
@@ -259,7 +260,7 @@ public class InvoiceService {
     /** Every hit on the invoice, one row each, for opening in a spreadsheet. */
     static String csv(List<Line> lines) {
         StringBuilder sb = new StringBuilder(
-                "Time (TCT),Target,Target ID,Billed tier,Why billed lower,Hospital time,Merc,Amount,Attack log\n");
+                "Time (TCT),Target,Target ID,Billed tier,Why billed at this tier,Hospital time,Merc,Amount,Attack log\n");
         for (Line l : lines) {
             sb.append(cell(CSV_TIME.format(l.started()))).append(',')
                     .append(cell(l.target())).append(',')
