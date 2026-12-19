@@ -91,6 +91,11 @@ public class MercsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         switch (id.sub()) {
             case "view" -> list(null).show(event);
             case "close" -> event.editMessage(new MessageEditBuilder().setReplace(true).setContent("Closed.").build())

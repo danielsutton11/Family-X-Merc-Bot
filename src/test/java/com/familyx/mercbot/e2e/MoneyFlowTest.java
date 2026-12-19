@@ -71,13 +71,15 @@ class MoneyFlowTest extends E2eTest {
         return invoiceFor(c);
     }
 
+    /** A leader marks it paid; the payee then puts the money in the mercs pool, which the deposit check sees. */
     private String payInFull(Map<String, Object> inv) {
         long total = ((Number) inv.get("total")).longValue();
+        long id = ((Number) inv.get("id")).longValue();
+        assertThat(invoices.payByHand(id, total, LEADER_DISCORD).recorded()).isTrue();
         String newsId = torn.deposit(CAPX, REQ, POOL_ACCOUNT, total);
         news.tick();
-        assertThat(one("SELECT invoice_id FROM faction_news_seen WHERE news_id = ?", Long.class, newsId))
-                .as("deposit matched to the invoice").isEqualTo(((Number) inv.get("id")).longValue());
-        invoices.pay(((Number) inv.get("id")).longValue(), total, newsId, LEADER_DISCORD); // Confirm paid
+        assertThat(one("SELECT news_id FROM deposit_check WHERE invoice_id = ?", String.class, id))
+                .as("deposit checked against the payment").isEqualTo(newsId);
         return newsId;
     }
 
@@ -107,7 +109,7 @@ class MoneyFlowTest extends E2eTest {
         pollAttacks();
         Map<String, Object> inv = invoiceFor(c);
         assertThat(inv).containsEntry("total", 2_900_000L).containsEntry("kind", "FINAL")
-                .containsEntry("payee_torn_id", PAYEE).containsEntry("status", "OPEN");
+                .containsEntry("status", "OPEN");
         assertThat(dms.to(REQ_D).stream().filter(RecordingDms.Sent::withFile).toList())
                 .as("invoice DM with the spreadsheet").hasSize(1);
 
@@ -456,7 +458,6 @@ class MoneyFlowTest extends E2eTest {
         long id = ((Number) inv.get("id")).longValue();
         var again = invoices.reissue(id, LEADER_DISCORD);
         assertThat(again.total()).isEqualTo(((Number) inv.get("total")).longValue());
-        assertThat(again.payeeTornId()).isNotNull();
         assertThat(count("SELECT count(*) FROM invoice WHERE contract_id = ?", c.id())).as("same invoice").isEqualTo(1);
         assertThat(count("SELECT count(*) FROM hit WHERE invoice_id = ?", id)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'INVOICE_REISSUED'")).isEqualTo(1);
@@ -754,8 +755,8 @@ class MoneyFlowTest extends E2eTest {
             torn.deposit(CAPX, VEXA, VEXA, 1_000 + i, paidAt.plusSeconds(i));
         }
         news.tick();
-        assertThat(one("SELECT invoice_id FROM faction_news_seen WHERE news_id = ?", Long.class, newsId))
-                .as("matched though it's not in the newest 100").isEqualTo(((Number) inv.get("id")).longValue());
+        assertThat(count("SELECT count(*) FROM faction_news_seen WHERE news_id = ?", newsId))
+                .as("seen though it's not in the newest 100").isEqualTo(1);
     }
 
     @Test
@@ -776,8 +777,7 @@ class MoneyFlowTest extends E2eTest {
         torn.deposit(CAPX, VEXA, VEXA, 5_000, busy);
         String newsId = torn.deposit(CAPX, REQ, POOL_ACCOUNT, total, busy);
         news.tick();
-        assertThat(one("SELECT invoice_id FROM faction_news_seen WHERE news_id = ?", Long.class, newsId))
-                .isEqualTo(((Number) inv.get("id")).longValue());
+        assertThat(count("SELECT count(*) FROM faction_news_seen WHERE news_id = ?", newsId)).isEqualTo(1);
     }
 
     @Test
@@ -900,5 +900,59 @@ class MoneyFlowTest extends E2eTest {
         assertThat(dms.fileNames).as("sent with both files").containsExactly(
                 List.of(c.ref() + "-invoice.csv", c.ref() + "-own-faction-hits.csv"));
         assertThat(dms.to(REQ_D).stream().filter(RecordingDms.Sent::withFile).toList()).hasSize(1);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.payment.DepositCheck depositCheck;
+
+    @Test
+    void aPaymentMarkedByHandIsCheckedAgainstDepositsWithinTenPercent() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long id = ((Number) inv.get("id")).longValue();
+        long total = ((Number) inv.get("total")).longValue();
+        invoices.payByHand(id, total, LEADER_DISCORD);
+        // 20% short: doesn't count.
+        torn.deposit(CAPX, REQ, POOL_ACCOUNT, Math.round(total * 0.8));
+        news.tick();
+        assertThat(one("SELECT news_id FROM deposit_check", String.class)).isNull();
+        // 5% short, a few minutes later: counts.
+        String good = torn.deposit(CAPX, REQ, POOL_ACCOUNT, Math.round(total * 0.95));
+        news.tick();
+        assertThat(one("SELECT news_id FROM deposit_check", String.class)).isEqualTo(good);
+        depositCheck.run(Instant.now().plus(Duration.ofHours(2)));
+        assertThat(one("SELECT alerted_at IS NULL FROM deposit_check", Boolean.class)).as("matched: no alert").isTrue();
+    }
+
+    @Test
+    void aPaymentMarkedByHandWithNoDepositIsFlaggedAfterAnHour() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long id = ((Number) inv.get("id")).longValue();
+        invoices.payByHand(id, ((Number) inv.get("total")).longValue(), LEADER_DISCORD);
+        depositCheck.run(Instant.now().plus(Duration.ofMinutes(30)));
+        assertThat(one("SELECT alerted_at IS NULL FROM deposit_check", Boolean.class)).as("not yet").isTrue();
+        depositCheck.run(Instant.now().plus(Duration.ofMinutes(61)));
+        assertThat(one("SELECT alerted_at IS NOT NULL FROM deposit_check", Boolean.class)).isTrue();
+        depositCheck.run(Instant.now().plus(Duration.ofHours(3)));
+        assertThat(count("SELECT count(*) FROM deposit_check WHERE alerted_at IS NOT NULL")).as("once").isEqualTo(1);
+    }
+
+    @Test
+    void aCopyOfAPaidInvoiceCanBeSentAgain() {
+        Contract c = gold(1, TAMSIN);
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        payInFull(inv);
+        int before = dms.to(REQ_D).size();
+        assertThat(invoices.resendCopy(((Number) inv.get("id")).longValue(), LEADER_DISCORD)).isTrue();
+        assertThat(dms.to(REQ_D)).hasSize(before + 1);
+        assertThat(dms.to(REQ_D).getLast().title()).contains("paid");
+        assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'INVOICE_COPY_SENT'")).isEqualTo(1);
     }
 }

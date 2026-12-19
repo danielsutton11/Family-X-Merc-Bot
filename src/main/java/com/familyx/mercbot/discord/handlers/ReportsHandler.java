@@ -124,6 +124,11 @@ public class ReportsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         switch (id.sub()) {
             case "view" -> slow(event, () -> report(Kind.REV, Period.D30, 0));
             case "show" -> slow(event, () -> report(Kind.valueOf(id.arg(0)), Period.valueOf(id.arg(1)), id.longArg(2)));

@@ -151,8 +151,25 @@ public class ContractThreads {
         send(contractId, true, line, embed, files, done, rows);
     }
 
+    /**
+     * An invoice (or reminder) carrying the payee buttons: as {@link #sendTaggedFiles}, also handing over
+     * the message with the buttons, so they can be kept up to date. {@code sent} gets (message, wasDm).
+     */
+    public void sendInvoice(long contractId, String line, MessageEmbed embed, List<net.dv8tion.jda.api.utils.FileUpload> files,
+                            java.util.function.BiConsumer<net.dv8tion.jda.api.entities.Message, Boolean> sent,
+                            java.util.function.Consumer<Boolean> done, net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
+        send(contractId, true, line, embed, files, done, sent, rows);
+    }
+
     private void send(long contractId, boolean tag, String line, MessageEmbed embed,
                       List<net.dv8tion.jda.api.utils.FileUpload> files, java.util.function.Consumer<Boolean> done,
+                      net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
+        send(contractId, tag, line, embed, files, done, null, rows);
+    }
+
+    private void send(long contractId, boolean tag, String line, MessageEmbed embed,
+                      List<net.dv8tion.jda.api.utils.FileUpload> files, java.util.function.Consumer<Boolean> done,
+                      java.util.function.BiConsumer<net.dv8tion.jda.api.entities.Message, Boolean> sent,
                       net.dv8tion.jda.api.components.actionrow.ActionRow... rows) {
         Contract c = contracts.find(contractId).orElse(null);
         if (c != null && c.mercMe()) {
@@ -172,7 +189,9 @@ public class ContractThreads {
                 }
                 return;
             }
-            if (!files.isEmpty()) {
+            if (sent != null) {
+                dms.send(requester, embed, files, m -> sent.accept(m, true), done == null ? ok -> { } : done, rows);
+            } else if (!files.isEmpty()) {
                 dms.send(requester, embed, files, done == null ? ok -> { } : done, rows);
             } else {
                 dms.send(requester, (com.familyx.mercbot.discord.Dms.Clean) null, embed, done == null ? ok -> { } : done, rows);
@@ -194,6 +213,9 @@ public class ContractThreads {
             msg.setFiles(files);
         }
         thread.sendMessage(msg.build()).queue(m -> {
+            if (sent != null) {
+                sent.accept(m, false);
+            }
             panels.moveToBottomSoon(contractId);
             if (done != null) {
                 done.accept(true);

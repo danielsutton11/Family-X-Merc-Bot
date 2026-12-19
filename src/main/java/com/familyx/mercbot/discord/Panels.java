@@ -231,25 +231,16 @@ public class Panels {
                 ? "✅ All factions have enough keys."
                 : "⚠️ **" + short_ + " of " + family.size() + "** factions need more keys. Use **Keys** to add one.") + GAP);
 
-        return new Panel(eb.build(), List.of(
-                ActionRow.of(
-                        Button.secondary(CustomId.of("lcon", "view"), "Contracts")
-                                .withEmoji(Emoji.fromUnicode("📋")),
-                        Button.secondary(CustomId.of("inv", "view"), "Invoices & payouts")
-                                .withEmoji(Emoji.fromUnicode("💰")),
-                        Button.secondary(CustomId.of("mercs", "view"), "Mercs")
-                                .withEmoji(Emoji.fromUnicode("🗡️")),
-                        Button.secondary(CustomId.of("reqs", "view"), "Requesters")
-                                .withEmoji(Emoji.fromUnicode("🧾"))),
-                ActionRow.of(
-                        Button.secondary(CustomId.of("tiers", "view"), "Tiers & pricing")
-                                .withEmoji(Emoji.fromUnicode("🏷️")),
-                        Button.secondary(CustomId.of("rep", "view"), "Reports")
-                                .withEmoji(Emoji.fromUnicode("📊")),
-                        Button.primary(CustomId.of("keys", "view"), "Keys")
-                                .withEmoji(Emoji.fromUnicode("🔑")),
-                        Button.primary(CustomId.of("settings", "view"), "Settings")
-                                .withEmoji(Emoji.fromUnicode("⚙️")))));
+        var open = SettingsMenu.actions("leaders").setPlaceholder("Open…");
+        SettingsMenu.option(open, "📋", "Contracts", "Live, waiting and finished contracts", "lcon", "view");
+        SettingsMenu.option(open, "💰", "Invoices & payouts", "Mark paid, remind, resend, payouts", "inv", "view");
+        SettingsMenu.option(open, "🗡️", "Mercs", "Signed-up mercs and their status", "mercs", "view");
+        SettingsMenu.option(open, "🧾", "Requesters", "Reputation, discounts, blacklist", "reqs", "view");
+        SettingsMenu.option(open, "🏷️", "Tiers & pricing", "Prices and requirements", "tiers", "view");
+        SettingsMenu.option(open, "📊", "Reports", "Revenue, hits and the audit log", "rep", "view");
+        SettingsMenu.option(open, "🔑", "Keys", "Leader API keys per faction", "keys", "view");
+        SettingsMenu.option(open, "⚙️", "Settings", "Every setting, by group", "settings", "view");
+        return new Panel(eb.build(), List.of(ActionRow.of(open.build())));
     }
 
     // ------------------------------------------------------------------ #merc-payouts

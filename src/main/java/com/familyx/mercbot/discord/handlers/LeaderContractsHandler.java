@@ -106,6 +106,11 @@ public class LeaderContractsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         long user = event.getUser().getIdLong();
         switch (id.sub()) {
             case "view" -> list(LeaderFilter.LIVE, null).show(event);

@@ -972,4 +972,28 @@ class UnitTests {
         org.assertj.core.api.Assertions.assertThat(com.familyx.mercbot.hit.HitService.hospitalStillThisHit(ended,
                 Instant.parse("2026-12-19T15:58:00Z"))).as("missed-hit check hours later").isFalse();
     }
+
+    @org.junit.jupiter.api.Test
+    void payeesAreOnlineFirstWithTheirStatusCircle() {
+        var P = com.familyx.mercbot.payment.PayeeButtons.class;
+        java.util.function.BiFunction<Long, String, com.familyx.mercbot.settings.BotSettings.Payee> payee =
+                (id, n) -> new com.familyx.mercbot.settings.BotSettings.Payee(id, n, id);
+        var seen = List.of(
+                new com.familyx.mercbot.payment.PayeeButtons.Seen(payee.apply(1L, "Off"),
+                        com.familyx.mercbot.payment.PayeeButtons.Status.OFFLINE, 100),
+                new com.familyx.mercbot.payment.PayeeButtons.Seen(payee.apply(2L, "On"),
+                        com.familyx.mercbot.payment.PayeeButtons.Status.ONLINE, 50),
+                new com.familyx.mercbot.payment.PayeeButtons.Seen(payee.apply(3L, "Idle"),
+                        com.familyx.mercbot.payment.PayeeButtons.Status.IDLE, 90),
+                new com.familyx.mercbot.payment.PayeeButtons.Seen(payee.apply(4L, "On2"),
+                        com.familyx.mercbot.payment.PayeeButtons.Status.ONLINE, 80));
+        var rows = com.familyx.mercbot.payment.PayeeButtons.rows(seen);
+        org.assertj.core.api.Assertions.assertThat(rows).hasSize(1);
+        var buttons = rows.getFirst().getButtons();
+        org.assertj.core.api.Assertions.assertThat(buttons).extracting(b -> b.getLabel())
+                .containsExactly("Trade On2", "Trade On", "Trade Idle", "Trade Off");
+        org.assertj.core.api.Assertions.assertThat(buttons).extracting(b -> b.getEmoji().getName())
+                .containsExactly("🟢", "🟢", "🟠", "⚫");
+        org.assertj.core.api.Assertions.assertThat(buttons.getFirst().getUrl()).endsWith("userID=4");
+    }
 }

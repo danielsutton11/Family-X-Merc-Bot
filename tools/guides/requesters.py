@@ -9,7 +9,8 @@ blocks = [
           "that meet what you asked for."),
     ("p", "Everything after your first click happens in private messages that only you can see, and in your "
           "contract's private thread. Nobody else sees what you asked for, and you're never named in public "
-          "channels. The bot doesn't DM you."),
+          "channels. The bot only DMs you when it has to: an invoice copy you asked for, or anything for a contract "
+          "whose thread has gone."),
 
     ("h1", "2. Before you start"),
     ("ul", [
@@ -106,13 +107,13 @@ blocks = [
     ("p", "Your <b>control panel</b> is the last message in your contract thread and updates itself. When people "
           "talk in the thread, it moves back to the bottom once things go quiet for a minute. It shows the hits so "
           "far, the bill so far, how many targets are on the boards and the conditions. Everything you can change is "
-          "under <b>Manage ▾</b>. Merc Managers can use it too, and the thread says when they change something."),
+          "under <b>Manage contract ▾</b>. Merc Managers can use it too, and the thread says when they change something."),
     ("p", "Not sure what an option does? Press <b>Help</b> under the menu. It shows a short guide to every "
           "option and how to pay, and only you can see it."),
     ("p", "Once the contract is over and everything is paid, the bot says so in the thread and deletes it 72 "
           "hours later. If it ended with no hits, there's nothing to pay and the thread goes within about 30 "
           "minutes. Copy anything you want to keep before then."),
-    ("table", ["Manage ▾", "What it does"], [
+    ("table", ["Manage contract ▾", "What it does"], [
         ["Pause / Resume", "Takes your targets off the boards, or puts them back. Hits while paused are rejected."],
         ["Change conditions", "Status, revivable, early discharge, players abroad, hit count or end time. Applies "
                               "to later hits, with no approval needed. Tier and attack type need a new contract."],
@@ -124,11 +125,10 @@ blocks = [
                             "After Start), then the member lists for the Selected options, then <b>Save</b>. Price "
                             "and discount don't change."],
         ["Hit specific member", "Allows one hit on a member your conditions hide: pick them from the lists, or press "
-                                "Enter ID, name or link. They show on the board marked Override."],
+                                "Enter ID, name or link. They show on the board marked Override. If nobody hits them "
+                                "within 2 hours, the override is removed and your thread is told: ask again if you "
+                                "still need it."],
         ["Remove override…", "Takes back a one-off hit that hasn't been used yet. Only shows when there is one."],
-        ["Accept a rejected hit…", "Counts a hit the bot turned down (for example, it started just before your "
-                                   "window). It's added to your bill like any other hit. Only shows while there is one "
-                                   "and before the final invoice."],
         ["Delegate control…", "Share control with members of your faction who are in our Discord: tick them in the "
                               "list and press <b>Save</b>. They're added to the thread and can do everything on the "
                               "panel except payment; the invoice stays in your name. Untick someone to take control "
@@ -136,6 +136,8 @@ blocks = [
         ["End now", "Ends the contract. The invoice follows a few minutes later."],
         ["Cancel", "Only before the first accepted hit. Nothing is billed."],
     ], [0.3, 0.7]),
+    ("p", "There's a second dropdown, <b>Manage attacks ▾</b>, for Merc Managers only. Think a hit was wrongly "
+          "rejected, or missed? Say so in your thread and they can check it."),
 
     ("h1", "8. Your invoice"),
     ("p", "When the contract ends (its end time, its last hit, or End now), the panel's Invoice box says \"Final "
@@ -146,13 +148,16 @@ blocks = [
     ("ul", [
         "every hit: merc, target, time, the tier it was billed at (and why, if lower), and a link to the attack log;",
         "any discount, and the total;",
-        "the due time (48 hours) and who to pay, with a <b>Start trade</b> button;",
+        "the due time (48 hours), and a <b>Trade</b> button for each payee with a circle for whether they're "
+        "online (green), idle (orange) or offline (black) on Torn (kept up to date until you've paid; online payees are on the left);",
         "a spreadsheet of every hit, attached.",
     ]),
-    ("note", "<b>To pay:</b> trade the total to the payee named on the invoice and put the contract number (e.g. "
-             "C-0143) in the trade description. A leader confirms the payment and \"Paid in full\" is posted in your "
-             "thread. You can pay in parts: the thread shows what's left each time."),
-    ("p", "If it's not paid by the due time, a reminder with a trade link is posted in your thread. If your contract has no end "
+    ("note", "<b>To pay:</b> trade the total to any of the payees on the invoice (an online one is quickest) and put "
+             "the contract number (e.g. C-0143) in the trade description. A Capacity X leader marks it paid and "
+             "\"Paid in full\" is posted in your thread. You can pay in parts: the thread shows what's left each time."),
+    ("p", "Lost your invoice, or didn't get it in time? Ask in your thread: a Merc Manager can send you a copy by "
+          "DM, even after it's paid."),
+    ("p", "If it's not paid by the due time, a reminder with the payee buttons is posted in your thread. If your contract has no end "
           "time, you get an interim invoice each week (Monday 00:00 TCT) for the hits so far."),
 
     ("h1", "9. What you're billed"),
@@ -162,7 +167,9 @@ blocks = [
         "<b>A hit can be billed at a lower tier than you asked for.</b> On a Gold contract, a hit made without the "
         "Stricken bonus, or on a revivable target, is billed at the Silver price. The invoice says which and why.",
         "<b>Attacks that started before the end count</b>, even if they finish just after. Attacks that start after "
-        "the end never do.",
+        "the end never do. An attack that starts a moment before your start time counts if it ended at or after it.",
+        "<b>On a whole-faction contract, hits by mercs who are in that faction aren't billed.</b> They're listed in a "
+        "separate file with your invoice, in case you want to settle them inside your faction.",
         "<b>Discounts are Gold only.</b> Your faction's discount applies when you protect your own faction, attack "
         "your war enemy, or attack Family X players; your personal discount applies to everything else (and Hit "
         "Me). The quote says which applied. A discount is fixed when you accept the quote.",

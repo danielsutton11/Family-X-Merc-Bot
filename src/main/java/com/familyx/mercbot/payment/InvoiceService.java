@@ -193,18 +193,17 @@ public class InvoiceService {
         }
         long total = invoices.sumBilled(hitIds);
         long discount = invoices.discountOn(hitIds, c.id());
-        Optional<Payee> payee = payeeChooser.choose();
         Instant due = Instant.now().plus(Duration.ofHours(settings.paymentDueHours()));
-        long id = invoices.create(c.id(), kind, total, discount, payee.map(Payee::tornId).orElse(null),
-                payee.map(Payee::name).orElse(null), due, periodStart, periodEnd, hitIds);
+        // Every payee is offered on the invoice (trade buttons with their status), so none is picked.
+        long id = invoices.create(c.id(), kind, total, discount, null, null, due, periodStart, periodEnd, hitIds);
         Invoice inv = invoices.find(id).orElseThrow();
         deliver(c, inv, ok -> {
             if (!ok) {
                 undelivered(c, inv, "invoice");
             }
         });
-        if (payee.isEmpty()) {
-            log.warn("Invoice {} for {} has no payee: set payees in Settings → Payments", id, c.ref());
+        if (settings.payees().isEmpty()) {
+            log.warn("Invoice {} for {} has no payees to show: set payees in Settings → Payments", id, c.ref());
         }
         audit.log(null, "INVOICE_ISSUED", "invoice:" + id, null, Map.of("total", total, "kind", kind),
                 ("INTERIM".equals(kind) ? "Interim invoice" : "Invoice") + " for **" + c.ref() + "**: " + Money.full(total));
@@ -216,10 +215,10 @@ public class InvoiceService {
         lines.forEach(l -> byTier.merge(l.tier() == null ? "?" : l.tier(), 1L, Long::sum));
         String tiers = byTier.entrySet().stream().map(e -> e.getValue() + " " + e.getKey())
                 .collect(java.util.stream.Collectors.joining(" · "));
-        String how = inv.payeeTornId() == null
+        String how = settings.payees().isEmpty()
                 ? "A Capacity X leader will tell you who to pay."
-                : "Start a trade with **" + inv.payeeName() + " [" + inv.payeeTornId() + "]** using the button below "
-                + "and put **exactly " + Money.full(inv.total()) + "** in it.\n**Put `" + c.ref()
+                : "Start a trade with **any of the payees below** and put **exactly " + Money.full(inv.total())
+                + "** in it. 🟢 online · 🟠 idle · ⚫ offline: online is quickest.\n**Put `" + c.ref()
                 + "` in the trade description** so we know which contract it's for.";
         StringBuilder preview = new StringBuilder("```\n");
         lines.stream().limit(LINES_SHOWN).forEach(l -> preview.append(line(l)).append('\n'));
@@ -238,7 +237,7 @@ public class InvoiceService {
         }
         eb.addField("📅  Due", WHEN.format(inv.dueAt()) + " TCT\n-# within " + settings.paymentDueHours() + " h"
                         + Panels.GAP, true)
-                .addField("💸  How to pay", how + "\n-# Exact amounts are matched automatically.", false)
+                .addField("💸  How to pay", how + "\n-# A Capacity X leader marks it paid once it's received.", false)
                 .addField("", preview.toString(), false);
         if (!own.isEmpty()) {
             eb.addField("🤝  Own-faction hits · not billed", own.size() + (own.size() == 1 ? " hit" : " hits")
@@ -318,13 +317,70 @@ public class InvoiceService {
             files.add(FileUpload.fromData(ownFactionCsv(own).getBytes(StandardCharsets.UTF_8),
                     name + "-own-faction-hits.csv"));
         }
-        List<Button> buttons = new java.util.ArrayList<>();
-        if (inv.payeeTornId() != null) {
-            buttons.add(Button.link(TRADE + inv.payeeTornId(), "Start trade with " + inv.payeeName() + " ↗")
-                    .withEmoji(Emoji.fromUnicode("💸")));
+        threads.getObject().sendInvoice(c.id(), line, embed, files, (m, dm) -> payeeButtons.track(inv.id(), m, dm),
+                done, payeeButtons.rows().toArray(new ActionRow[0]));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private PayeeButtons payeeButtons;
+
+    /**
+     * A copy of the invoice for the requester, paid or not (they may not have got it in time): always by
+     * DM, and in the contract thread too while it exists. Unpaid copies carry the payee buttons.
+     */
+    public boolean resendCopy(long invoiceId, long by) {
+        Invoice inv = invoices.find(invoiceId).orElseThrow();
+        Contract c = contracts.find(inv.contractId()).orElseThrow();
+        var requester = requesters.requester(c.requesterId());
+        if (requester.isEmpty()) {
+            return false;
         }
-        threads.getObject().sendTaggedFiles(c.id(), line, embed, files, done,
-                buttons.isEmpty() ? new ActionRow[0] : new ActionRow[] {ActionRow.of(buttons)});
+        boolean paid = "PAID".equals(inv.status());
+        List<Line> lines = invoices.lines(inv.id());
+        List<Line> own = invoices.ownFactionLines(inv.id());
+        MessageEmbed embed = invoiceEmbed(c, inv, lines, own);
+        if (paid) {
+            embed = new EmbedBuilder(embed).setColor(Panels.GOOD)
+                    .setTitle("✅  " + Money.full(inv.total()) + " · paid" + (inv.paidAt() == null ? ""
+                            : " " + WHEN.format(inv.paidAt()) + " TCT"))
+                    .clearFields().addField("", "A copy of your invoice. Nothing more to pay.", false)
+                    .build();
+        }
+        String name = c.ref() + ("INTERIM".equals(inv.kind()) ? "-interim-" + inv.id() : "");
+        java.util.function.Supplier<List<FileUpload>> files = () -> {
+            List<FileUpload> f = new java.util.ArrayList<>(List.of(
+                    FileUpload.fromData(csv(lines).getBytes(StandardCharsets.UTF_8), name + "-invoice.csv")));
+            if (!own.isEmpty()) {
+                f.add(FileUpload.fromData(ownFactionCsv(own).getBytes(StandardCharsets.UTF_8), name + "-own-faction-hits.csv"));
+            }
+            return f;
+        };
+        ActionRow[] rows = paid ? new ActionRow[0] : payeeButtons.rows().toArray(new ActionRow[0]);
+        java.util.concurrent.CompletableFuture<Boolean> dmDone = new java.util.concurrent.CompletableFuture<>();
+        dms.send(requester.get().discordId(), embed, files.get(), m -> {
+            if (!paid) {
+                payeeButtons.track(inv.id(), m, true);
+            }
+        }, dmDone::complete, rows);
+        JDA api = jda.getIfAvailable();
+        if (api != null && c.threadId() != null && api.getThreadChannelById(c.threadId()) != null) {
+            threads.getObject().sendInvoice(c.id(), "📄 A copy of this invoice, as asked for.", embed, files.get(),
+                    (m, dm) -> {
+                        if (!paid) {
+                            payeeButtons.track(inv.id(), m, dm);
+                        }
+                    }, null, rows);
+        }
+        boolean ok;
+        try {
+            ok = dmDone.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception e) {
+            ok = false;
+        }
+        audit.log(by, "INVOICE_COPY_SENT", "invoice:" + invoiceId, null, Map.of("dm", ok),
+                "Sent a copy of the " + (paid ? "paid " : "") + "invoice for **" + c.ref() + "** to the requester"
+                        + (ok ? "" : " (the DM didn't get through)"));
+        return ok;
     }
 
     // ------------------------------------------------------------------ invoice not delivered
@@ -514,19 +570,14 @@ public class InvoiceService {
             throw new IllegalStateException("only an unpaid invoice can be re-issued");
         }
         Contract c = contracts.find(before.contractId()).orElseThrow();
-        Optional<Payee> payee = payeeChooser.choose();
-        invoices.setPayee(invoiceId, payee.map(Payee::tornId).orElse(null), payee.map(Payee::name).orElse(null));
-        Invoice inv = invoices.find(invoiceId).orElseThrow();
-        deliver(c, inv, "🔄 This invoice has been re-issued and replaces the earlier one"
-                + (inv.payeeName() == null ? "." : ": pay **" + inv.payeeName() + "**."), ok -> {
+        Invoice inv = before;
+        deliver(c, inv, "🔄 This invoice has been re-issued and replaces the earlier one.", ok -> {
                     if (!ok) {
                         undelivered(c, inv, "invoice");
                     }
                 });
-        audit.log(by, "INVOICE_REISSUED", "invoice:" + invoiceId,
-                Map.of("payee", before.payeeName() == null ? "none" : before.payeeName()),
-                Map.of("payee", inv.payeeName() == null ? "none" : inv.payeeName()),
-                "Re-issued the invoice for **" + c.ref() + "**" + (inv.payeeName() == null ? "" : " · payee " + inv.payeeName()));
+        audit.log(by, "INVOICE_REISSUED", "invoice:" + invoiceId, null, null,
+                "Re-issued the invoice for **" + c.ref() + "**");
         return inv;
     }
 
@@ -570,8 +621,15 @@ public class InvoiceService {
 
     /** A leader typed in a payment by hand (no news entry behind it). */
     public PayResult payByHand(long invoiceId, long amount, long leader) {
-        return pay(invoiceId, amount, null, leader);
+        PayResult r = pay(invoiceId, amount, null, leader);
+        if (r.recorded() && depositCheck != null) {
+            depositCheck.marked(invoiceId, amount, leader);
+        }
+        return r;
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DepositCheck depositCheck;
 
     /** Records a payment; refused, with nothing changed, if the invoice is already paid or the news entry already counted. */
     public PayResult pay(long invoiceId, long amount, String newsId, long leader) {
@@ -597,8 +655,7 @@ public class InvoiceService {
                 .setDescription(Money.full(inv.amountPaid()) + " received. Nothing more to pay on this invoice.").build()
                 : new EmbedBuilder().setColor(Panels.WARN).setAuthor(author).setTitle("🧾  Part payment received")
                 .setDescription(Money.full(inv.amountPaid()) + " of " + Money.full(inv.total()) + " received. **"
-                        + Money.full(inv.due()) + "** still to pay" + (inv.payeeName() == null ? "."
-                        : " to " + inv.payeeName() + " [" + inv.payeeTornId() + "].")).build(), null, null);
+                        + Money.full(inv.due()) + "** still to pay.").build(), null, null);
         if ("PAID".equals(inv.status())) {
             // The guarded update means only one caller ever moves an invoice to PAID.
             reputation.getObject().paid(c, inv);
@@ -650,19 +707,19 @@ public class InvoiceService {
     public void remind(Invoice inv, boolean withCard) {
         Contract c = contracts.find(inv.contractId()).orElseThrow();
         var requester = requesters.requester(c.requesterId());
-        threads.getObject().sendTagged(c.id(), null,
+        threads.getObject().sendInvoice(c.id(), null,
                 new EmbedBuilder().setColor(Panels.WARN)
                 .setAuthor("REMINDER · " + c.ref() + " · " + feed.targetName(c, contracts.targetCount(c.id())).toUpperCase())
                 .setTitle("⏰  " + Money.full(inv.due()) + " is overdue")
                 .setDescription("This invoice was due " + WHEN.format(inv.dueAt()) + " TCT. "
-                        + (inv.payeeTornId() == null ? "A Capacity X leader will tell you who to pay"
-                        : "[Start a trade with " + inv.payeeName() + " [" + inv.payeeTornId() + "]](" + TRADE
-                        + inv.payeeTornId() + ") in Torn and put it in") + ".")
-                .build(), null, ok -> {
+                        + (settings.payees().isEmpty() ? "A Capacity X leader will tell you who to pay."
+                        : "Start a trade with any of the payees below and put it in, with `" + c.ref()
+                        + "` in the trade description."))
+                .build(), List.of(), (m, dm) -> payeeButtons.track(inv.id(), m, dm), ok -> {
                     if (!ok) {
                         undelivered(c, inv, "overdue reminder");
                     }
-                });
+                }, payeeButtons.rows().toArray(new ActionRow[0]));
         Long card = null;
         if (withCard) {
             long daysLate = Math.max(1, Duration.between(inv.dueAt(), Instant.now()).toDays());

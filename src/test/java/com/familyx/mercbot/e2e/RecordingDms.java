@@ -124,6 +124,16 @@ public class RecordingDms extends Dms {
     }
 
     @Override
+    public void send(long discordId, MessageEmbed embed, List<FileUpload> files,
+                     Consumer<net.dv8tion.jda.api.entities.Message> sent, Consumer<Boolean> done, ActionRow... rows) {
+        boolean ok = record(discordId, null, embed, null, !files.isEmpty(), rows.length);
+        if (ok && !files.isEmpty()) {
+            fileNames.add(files.stream().map(FileUpload::getName).toList());
+        }
+        done.accept(ok); // no real message to track in tests
+    }
+
+    @Override
     public boolean sendNow(long discordId, MessageEmbed embed) {
         return record(discordId, null, embed, null, false, 0);
     }

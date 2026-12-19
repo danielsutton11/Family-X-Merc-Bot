@@ -45,6 +45,9 @@ public class NewsReconciler {
         this.settings = settings;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DepositCheck depositCheck;
+
     @Scheduled(fixedDelay = 300_000, initialDelay = 90_000)
     public void tick() {
         long faction = settings.paymentFactionId();
@@ -71,13 +74,15 @@ public class NewsReconciler {
             }
             Deposit d = new Deposit(id, Instant.ofEpochSecond(n.path("timestamp").asLong()), p.get().actorId(),
                     p.get().actorName(), p.get().accountId(), p.get().amount());
-            if (invoices.remember(faction, d, p.get().direction(), p.get().before(), p.get().after())) {
-                try {
-                    service.depositSpotted(d);
-                } catch (Exception e) {
-                    log.warn("Couldn't match deposit {}: {}", id, e.getMessage());
-                }
+            // Payments are marked by hand now: deposits are only kept, to check those payments against.
+            invoices.remember(faction, d, p.get().direction(), p.get().before(), p.get().after());
+        }
+        try {
+            if (depositCheck != null) {
+                depositCheck.run(Instant.now());
             }
+        } catch (Exception e) {
+            log.warn("Deposit check failed: {}", e.getMessage());
         }
         creditPayouts(faction, news);
     }

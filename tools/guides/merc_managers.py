@@ -5,18 +5,20 @@ blocks = [
     ("h1", "1. Your role"),
     ("p", "Merc Managers run the service: approve requests, watch contracts, talk to requesters in their contract "
           "chats, handle mercs and requesters, set prices and settings, and keep an eye on the money. Almost "
-          "everything happens from the pinned leader panel in <b>#merc-management</b>, and from cards the bot posts "
-          "there when something needs you."),
-    ("table", ["Leader panel button", "What you do there"], [
+          "everything happens from the pinned leader panel in <b>#merc-management</b> (its <b>Open…</b> dropdown), and "
+          "from cards the bot posts there when something needs you."),
+    ("table", ["Open… option", "What you do there"], [
         ["Contracts", "List by status; open one for targets, hits, conditions, notes, a link to its chat and any "
                       "messages from the old inbox; approve, reprioritise, pause, end or cancel"],
         ["Invoices &amp; payouts", "Pending, owed and credited totals; owed per faction with settlement status; "
-                                   "invoices by Open, Overdue, Paid in 30 days and All; Mark paid…, Remind again and Re-issue (unpaid only: "
-                                   "picks the payee again and reposts the invoice in the thread)"],
+                                   "invoices by Open, Overdue, Paid in 30 days and All; Mark paid…, Remind again, Re-issue (unpaid only: "
+                                   "posts the invoice in the thread again, with every payee's trade button) and "
+                                   "<b>Resend a copy</b> (any invoice, paid or not: DMed to the requester, and posted "
+                                   "in the contract thread too if it's still there)"],
         ["Mercs", "Find a merc: roles, stats, claim history, no-shows; suspend or lift claiming, Re-check now, remove "
                   "(optionally blacklist)"],
         ["Requesters", "Reputation and history, adjust score, blacklist, personal discounts, faction discounts"],
-        ["Tiers &amp; pricing", "Create, edit or retire tiers and set what each needs (Silver: 10/10 merits + hosp "
+        ["Tiers &amp; pricing", "Create, edit or retire tiers and set what each needs (Silver: hosp merits + hosp "
                                 "perk or Stricken); every price change is a new version, so live contracts keep their "
                                 "price"],
         ["Reports", "Revenue, mercs, contracts, hospital time, requesters, and the audit log, over 7 d, 30 d, 90 d or "
@@ -33,8 +35,8 @@ blocks = [
         "<b>Settings → Factions</b>: set each family faction and its leader role, and any protected factions "
         "requesters can't target.",
         "Each faction's leaders add at least 2 leader keys with faction API access (<b>Keys</b>).",
-        "<b>Settings → Payments</b>: choose the payees (who requesters pay; each invoice goes to whichever payee was on Torn most recently, taking turns if Torn can't be read), check the "
-        "mercs pool account, the due time and the settlement period.",
+        "<b>Settings → Payments</b>: choose the payees (who requesters pay: every invoice shows each of them as a "
+        "Trade button with their Torn status), check the mercs pool account, the due time and the settlement period.",
         "<b>Tiers &amp; pricing</b>: check prices and expected hospital times.",
     ]),
 
@@ -70,6 +72,18 @@ blocks = [
           "The <b>final invoice waits</b> until every family faction's attack log has been read past the end plus 5½ "
           "minutes (a Torn fight lasts at most 5), so it never goes out short: usually about 6 minutes after the "
           "end. Meanwhile the contract's Invoice box says \"Final invoice in a few minutes\"."),
+    ("h2", "Which hits count"),
+    ("ul", [
+        "An attack that starts a moment before the contract's start still counts if it ended at or after the start "
+        "(the hospitalisation landed inside the window). One that was over before the start doesn't.",
+        "On a whole-faction contract, hits by mercs who are in that faction aren't billed (\"own faction member\"), "
+        "and they can't claim its targets. They're listed in a separate own-faction file with the invoice, so the "
+        "faction can settle them inside if it wants. Player contracts and Hit Me aren't affected.",
+        "The board keeps a record of how each target stood (for example away 30+ minutes, abroad, revivable) for "
+        "7 days. Hits the bot only reads later are judged on how the target stood when the attack started. If the "
+        "board wasn't watching the target then (the bot was restarting, for example), the hit is rejected with "
+        "<b>no record of the target's status at the time</b>, for you to check and accept if it's right.",
+    ]),
     ("note", "If a faction's attack log can't be read (for example its leader keys stopped working), the Invoice box "
              "changes to <b>\"Final invoice waiting for attack logs\"</b> after 10 minutes and the invoice holds until "
              "a working key is added. The KEY PROBLEM card tells you which faction."),
@@ -80,27 +94,45 @@ blocks = [
           "and <b>@Merc Managers</b>, plus the contract tier's merc role (for example @Gold Mercs), which adds you all and "
           "pings you once per new contract. Requesters can only see their own threads; Merc Managers can see them all. "
           "Talk to the requester there."),
-    ("p", "15 minutes before a contract with a set start time begins, the tier's mercs get a \"⏰ Starting soon\" ping "
+    ("p", "15 minutes before a contract with a set start time begins, the tier's mercs get a \"Starting soon\" ping "
           "in their tier channel (the same people a new-contract ping reaches, so it follows each merc's Pings "
-          "setting). It stays up until the contract starts, then it goes."),
+          "setting). From then, targets who'll be hittable at the start are on the board, ready to claim. The ping "
+          "stays up until the contract starts, then it goes."),
+    ("p", "At <b>09:00 TCT</b> each day, one \"Starting today\" message in <b>#mercs-chat</b> lists every contract "
+          "starting later that day, by tier, and tags those tiers' mercs. It's deleted when the last one starts."),
     ("p", "The requester's <b>control panel</b> is always the last message: once the thread has been quiet for a "
-          "minute it's moved back under the newest message (silently, so nobody is notified). You can use its "
-          "Manage ▾ too; the thread says which Merc Manager changed what. Everything the bot used to DM the "
+          "minute it's moved back under the newest message (silently, so nobody is notified). It has two dropdowns: "
+          "<b>Manage contract ▾</b> for the requester, their delegates and you (the thread says which Merc Manager "
+          "changed what), and <b>Manage attacks ▾</b>, for Merc Managers only (below). Everything the bot used to DM the "
           "requester is posted in the thread instead: approval, invoices, payment notes, overdue reminders and the "
           "defensive pause notice. Requesters don't need DMs open any more."),
     ("p", "Threads clear themselves up: once a contract is over and every invoice is paid, the bot posts "
-          "\"🧹 All settled\" in the thread and deletes it 72 hours later. When there was nothing to pay "
+          "\"All settled\" in the thread and deletes it 72 hours later. When there was nothing to pay "
           "(cancelled, rejected or no hits), it goes 20 minutes after the note, within about 30 minutes of the end."),
-    ("p", "Mercs see every open contract as a read-only card in <b>#active-contracts</b>, updated as it changes and "
-          "removed when it ends. Cards don't show the requester, the price or the bill."),
+    ("table", ["Manage attacks ▾ (Merc Managers only)", "What it does"], [
+        ["Accept a rejected hit…", "Counts a hit the bot turned down. Billed as it would have been."],
+        ["Reject an accepted hit…", "Pick the merc, then the hit, then confirm. It comes off the bill, the merc's "
+                                    "share is removed, the target gets the hit back and a used override is put back. "
+                                    "It then shows as rejected by you, so it can be accepted again. Hits already on "
+                                    "an invoice can't be taken back."],
+        ["Check a missed hit…", "Paste an attack log link the bot didn't count. It looks the attack up and runs it "
+                                "through the usual checks, then says what it decided: counted, rejected (and why), or "
+                                "why it can't count (not a merc, not a target, not a hospitalisation or mug)."],
+    ], [0.3, 0.7]),
+    ("p", "Unused <b>Hit specific user</b> overrides are removed after 2 hours (Settings → Boards), and the thread "
+          "is told so the requester can ask again."),
+    ("p", "Each tier board has an <b>Active contracts</b> thread listing that tier's open contracts as read-only cards "
+          "(live first, then soonest start), updated as they change and removed when they end. The tier's mercs are "
+          "added to it, so it stays in their channel list. <b>#all-active-contracts</b>, just below #merc-management, "
+          "lists every tier's contracts for Merc Managers only. Cards don't show the requester, the price or the bill."),
     ("p", "The tier boards are for that tier's mercs only. Merc Managers don't see them unless they're signed up "
           "as mercs too: only signed-up mercs' hits count, so hits from the board by anyone else would be ignored. "
-          "To follow a contract without signing up, use its card in <b>#active-contracts</b> or its thread."),
-    ("p", "Messages sent through the old inbox still show on the contract (Leader panel → Contracts). /merc-setup "
+          "To follow a contract without signing up, use <b>#all-active-contracts</b> or its thread."),
+    ("p", "Messages sent through the old inbox still show on the contract (Leader panel → Open… → Contracts). /merc-setup "
           "removes #merc-inbox once no request is waiting for approval."),
 
     ("h1", "5. Cards that need you"),
-    ("p", "Cards that need someone to act tag <b>@Merc Managers</b>: approvals, and invoice, payment, "
+    ("p", "Cards that need someone to act tag <b>@Merc Managers</b>: approvals, and invoice, "
           "defensive-service and claim no-show cards, all in #merc-management. Information-only notes aren't "
           "tagged. A KEY PROBLEM card tags that faction's own leader role instead."),
     ("table", ["Card in #merc-management", "When", "What you can do"], [
@@ -120,7 +152,7 @@ blocks = [
          "Nothing needed (a KEY PROBLEM card follows if a faction drops below 2 keys). Deleted after 1 day"],
         ["Merc taken out of service / Leader key removed", "A key has been broken for 7 days. The merc is told by DM",
          "Nothing needed. Deleted after 1 day"],
-        ["Payment and invoice cards", "Payments spotted, overdue and undelivered invoices",
+        ["Invoice cards", "Overdue and undelivered invoices",
          "Handled by Capacity X leaders (and you)"],
     ], [0.27, 0.38, 0.35]),
     ("p", "Outsiders <i>mugging or attacking</i> 3 of a contract's targets in 30 minutes (a likely offensive service) "
@@ -168,8 +200,9 @@ blocks = [
     ]),
 
     ("h1", "8. Money"),
-    ("p", "Requesters pay a payee into Capacity X's mercs pool. The bot spots the deposit in faction news and a "
-          "Capacity X leader confirms it. Each merc's share then goes <b>Pending → Owed → Credited</b>. Capacity X "
+    ("p", "Requesters trade any payee, who adds the money to Capacity X's mercs pool. A Capacity X leader marks "
+          "the invoice paid (<b>Mark paid…</b>). The bot checks that a deposit within 10% of it reaches the mercs "
+          "account within an hour either side, and flags it privately if not. Each merc's share then goes <b>Pending → Owed → Credited</b>. Capacity X "
           "credits its own mercs; other factions are credited by their own leaders once Capacity X has settled with "
           "them (Owed → Sent → Received)."),
     ("table", ["Thing", "How it works"], [
@@ -183,16 +216,19 @@ blocks = [
     ], [0.27, 0.73]),
 
     ("h1", "9. Settings"),
-    ("p", "Leader panel → Settings. Every change is logged in #merc-audit with who made it and the before and after "
+    ("p", "Leader panel → Open… → Settings. Pick a group from the dropdown, then a setting from <b>Change a "
+          "setting…</b>: each value opens in its own box. A second dropdown jumps to another group. Every change is logged in #merc-audit with who made it and the before and after "
           "values. Numbers out of range are refused with nothing changed."),
     ("table", ["Group", "What's in it"], [
-        ["Factions", "Family factions, their leader roles, protected factions"],
+        ["Factions", "Family factions, their leader roles, protected factions; the hosp perk level that counts "
+                     "(Hospitalization 8–10, default 10) and the hosp merits a merc needs (8–10/10, default 10). "
+                     "Changing the merits level re-checks every merc"],
         ["Requests", "Auto-accept and its threshold, quote validity, and the defaults for each kind of request: tier, "
                      "attack type, conditions (including players abroad) and length"],
         ["Tiers", "Exclusive tiers (mercs hold only their highest), auto-disable empty tiers"],
         ["Boards", "Target checks (fast 5–60 s, default 10; slow 30–600 s, default 60), ping grouping window (default "
                    "0 = off: targets are pinged as soon as the board sees them; above 0, later targets wait for the "
-                   "window to end), ranked-war outsider window (60 s)"],
+                   "window to end), ranked-war outsider window (60 s), unused override removed after (1–72 h, default 2)"],
         ["Reputation", "Starting score and each +/− value"],
         ["Claims", "On or off, show-early minutes, lock length, max claims, cooldown and leader-alert thresholds"],
         ["Billing", "Faction cut, the starter's share of an unclaimed target, the claimer's share when they take no "
@@ -229,20 +265,24 @@ blocks = [
     ("h1", "12. Behind the scenes"),
     ("table", ["What", "How often"], [
         ["Board targets checked", "Every 10 s (Settings → Boards), others every 60 s"],
-        ["Attack logs read", "Every 30 s"],
-        ["Faction news read (payments, credits)", "Every 5 min"],
+        ["Attack logs read", "Every 30 s, and the last hour read again every 10 min to catch attacks Torn shows late"],
+        ["Faction news read (deposit check, credits)", "Every 5 min"],
+        ["Payee status on unpaid invoices", "About every minute"],
+        ["Unused overrides removed", "After 2 h (checked every minute)"],
+        ["Starting today list in #mercs-chat", "09:00 TCT"],
         ["Final invoice after a contract ends", "About 6 min, once every attack log is read"],
         ["War contracts switched to every member", "Within a minute of the war starting"],
         ["Contract thread opened", "When the quote is accepted (any missed are retried every minute)"],
         ["Control panel moved to the bottom", "Checked every minute; moves once the thread has been quiet a minute"],
         ["Finished, paid-up threads", "Checked every 5 minutes; \"All settled\" note, then deleted 72 hours later "
                                       "(20 minutes later when there were no hits)"],
-        ["#active-contracts cards", "Updated as contracts change; added or removed within a minute"],
+        ["#all-active-contracts and tier Active contracts cards", "Updated as contracts change; added or removed "
+                                                                   "within a minute"],
         ["Merits re-checked", "Daily"],
-        ["Faction perks (Hospitalization X) re-checked, for the faction's current war or peace state", "Hourly"],
+        ["Faction perks (hosp perk) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 197 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs 273 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 

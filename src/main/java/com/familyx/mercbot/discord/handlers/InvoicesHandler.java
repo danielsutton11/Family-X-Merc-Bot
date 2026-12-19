@@ -127,6 +127,11 @@ public class InvoicesHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         if (!canOpen(event)) {
             return;
         }
@@ -182,10 +187,17 @@ public class InvoicesHandler implements InteractionHandler {
                     }
                     InteractionHook hook = Screen.deferInPlace(event);
                     Invoice now = service.reissue(inv.id(), event.getUser().getIdLong());
-                    invoice(now, event.getMember(), "🔄 Re-issued in the contract thread"
-                            + (now.payeeName() == null ? "." : ", payee **" + now.payeeName() + "**.")).show(hook);
+                    invoice(now, event.getMember(), "🔄 Re-issued in the contract thread, with every payee's "
+                            + "trade button.").show(hook);
                 });
             }
+            case "copy" -> withInvoice(event, id, inv -> {
+                InteractionHook hook = Screen.deferInPlace(event);
+                boolean ok = service.resendCopy(inv.id(), event.getUser().getIdLong());
+                invoice(invoices.find(inv.id()).orElse(inv), event.getMember(), ok
+                        ? "📄 Copy sent to the requester by DM" + (threadOpen(inv) ? " and in the contract thread." : ".")
+                        : "❌ Couldn't DM the requester" + (threadOpen(inv) ? "; the copy is in the contract thread." : ".")).show(hook);
+            });
             default -> list(LeaderList.OPEN, null).show(event);
         }
     }
@@ -314,7 +326,7 @@ public class InvoicesHandler implements InteractionHandler {
                         ? WHEN.format(inv.paidAt()) + " TCT" : inv.amountPaid() > 0 ? "part paid" : "nothing yet")
                         + Panels.GAP, true)
                 .addField("Due", (inv.dueAt() == null ? "–" : WHEN.format(inv.dueAt()) + " TCT") + "\n-# "
-                        + (inv.payeeTornId() == null ? "no payee set" : "payee: " + inv.payeeName() + " ["
+                        + (inv.payeeTornId() == null ? "any payee" : "payee: " + inv.payeeName() + " ["
                         + inv.payeeTornId() + "]") + Panels.GAP, true);
         List<Button> buttons = new ArrayList<>();
         boolean canAct = capX(viewer) && !paid;
@@ -332,8 +344,20 @@ public class InvoicesHandler implements InteractionHandler {
         }
         buttons.add(Button.primary(CustomId.of("inv", "list", paid ? "PAID" : "OPEN"), "Back")
                 .withEmoji(Emoji.fromUnicode("⬅️")));
-        return Screen.of(eb.build(), ActionRow.of(buttons));
+        return Screen.of(eb.build(), ActionRow.of(buttons), ActionRow.of(
+                Button.secondary(CustomId.of("inv", "copy", inv.id()), "Resend a copy")
+                        .withEmoji(Emoji.fromUnicode("📄"))));
     }
+
+    /** Whether the invoice's contract still has its thread. */
+    private boolean threadOpen(Invoice inv) {
+        var api = jda.getIfAvailable();
+        return api != null && contracts.find(inv.contractId()).map(c -> c.threadId() != null
+                && api.getThreadChannelById(c.threadId()) != null).orElse(false);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<net.dv8tion.jda.api.JDA> jda;
 
     /** Owed per family faction, and where its latest settlement with Capacity X stands. */
     private String byFaction() {
