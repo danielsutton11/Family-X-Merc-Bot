@@ -1,5 +1,8 @@
 package com.familyx.mercbot.discord.handlers;
 
+import java.util.List;
+import com.familyx.mercbot.discord.SettingsMenu;
+import com.familyx.mercbot.discord.SettingsBoxes;
 import com.familyx.mercbot.audit.AuditService;
 import com.familyx.mercbot.board.BoardRules;
 import com.familyx.mercbot.board.BoardService;
@@ -55,14 +58,15 @@ public class BoardSettingsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         if ("edit".equals(id.sub())) {
             event.replyModal(Modal.create(CustomId.of("boardset", "save",
                                     Long.toString(System.nanoTime() % 1_000_000_000L, 36)), "Board settings")
-                    .addComponents(
-                            box("fast", "Fast check (seconds, 5–60)", settings.boardFastSeconds(), "e.g. 10"),
-                            box("slow", "Slow check (seconds, 30–600)", settings.boardSlowSeconds(), "e.g. 60"),
-                            box("group", "Ping grouping window (minutes, 0–10)", settings.pingGroupMinutes(), "e.g. 2"),
-                            box("war", "Ranked-war outsider window (seconds)", settings.warLockSeconds(), "e.g. 60"))
+                    .addComponents(SettingsBoxes.open(boxes(), id.args().isEmpty() ? null : id.arg(0)))
                     .build()).queue();
             return;
         }
@@ -77,7 +81,11 @@ public class BoardSettingsHandler implements InteractionHandler {
         Integer slow = number(event, "slow");
         Integer group = number(event, "group");
         Integer war = number(event, "war");
+        Integer override = number(event, "override");
         String error = check(fast, slow, group, war);
+        if (error == null && (override == null || override < 1 || override > 72)) {
+            error = "Override removal should be 1 to 72 hours.";
+        }
         if (error != null) {
             screen("❌ " + error + " Nothing was changed.").show(hook);
             return;
@@ -87,6 +95,7 @@ public class BoardSettingsHandler implements InteractionHandler {
         settings.set(BotSettings.BOARD_SLOW_S, slow, user);
         settings.set(BotSettings.BOARD_GROUP_MIN, group, user);
         settings.set(BotSettings.BOARD_WAR_S, war, user);
+        settings.set(BotSettings.OVERRIDE_EXPIRY_H, override, user);
         BoardRules.warLock(Duration.ofSeconds(war));
         Map<String, Object> after = current();
         if (!before.equals(after)) {
@@ -105,6 +114,22 @@ public class BoardSettingsHandler implements InteractionHandler {
                 : war == null || war < 0 || war > 300 ? "Ranked-war outsider window should be 0 to 300 seconds." : null;
     }
 
+    /** The values typed into boxes, each its own option in the "Change a setting…" menu. */
+    private List<Label> boxes() {
+        return List.of(
+                box("fast", "Fast check (seconds, 5–60)", settings.boardFastSeconds(), "e.g. 10"),
+                            box("slow", "Slow check (seconds, 30–600)", settings.boardSlowSeconds(), "e.g. 60"),
+                            box("group", "Ping grouping window (minutes, 0–10)", settings.pingGroupMinutes(), "e.g. 2"),
+                            box("war", "Ranked-war outsider window (seconds)", settings.warLockSeconds(), "e.g. 60"),
+                            box("override", "Unused override removed after (hours, 1–72)",
+                                    settings.overrideExpiryHours(), "e.g. 2"));
+    }
+
+    /** The "Change a setting…" menu. */
+    private net.dv8tion.jda.api.components.selections.StringSelectMenu.Builder menu() {
+        return SettingsBoxes.menu("boardset", boxes());
+    }
+
     private Screen screen(String notice) {
         String body = (notice == null ? "" : notice + "\n\n")
                 + "Target checks: every **" + settings.boardFastSeconds() + " s** on the board or about to come out · "
@@ -112,12 +137,12 @@ public class BoardSettingsHandler implements InteractionHandler {
                 + "Ping grouping window: **" + (settings.pingGroupMinutes() == 0 ? "off (each target pings on its own)"
                 : settings.pingGroupMinutes() + " min") + "**\n"
                 + "Ranked-war outsider window: **" + settings.warLockSeconds() + " s**\n"
+                + "Unused \"Hit specific user\" override removed after: **" + settings.overrideExpiryHours() + " h**\n"
                 + "-# Key pool use right now: " + monitor.usageLine() + Panels.GAP;
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS")
                         .setTitle("📋  Boards").setDescription(body).build(),
-                ActionRow.of(
-                        Button.primary(CustomId.of("boardset", "edit"), "Edit numbers").withEmoji(Emoji.fromUnicode("✏️")),
-                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(menu().build()),
+                SettingsMenu.groups("boardset"));
     }
 
     private Map<String, Object> current() {
@@ -126,6 +151,7 @@ public class BoardSettingsHandler implements InteractionHandler {
         m.put("slowCheckSeconds", settings.boardSlowSeconds());
         m.put("pingGroupMinutes", settings.pingGroupMinutes());
         m.put("warLockSeconds", settings.warLockSeconds());
+        m.put("overrideExpiryHours", settings.overrideExpiryHours());
         return m;
     }
 
@@ -134,10 +160,10 @@ public class BoardSettingsHandler implements InteractionHandler {
                 .setPlaceholder(placeholder).setValue(Integer.toString(value)).build());
     }
 
-    private static Integer number(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private Integer number(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         try {
-            return v == null ? null : Integer.parseInt(v.getAsString().trim());
+            return v == null ? null : Integer.parseInt(v.trim());
         } catch (NumberFormatException e) {
             return null;
         }

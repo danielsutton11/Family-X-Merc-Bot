@@ -66,6 +66,11 @@ public class RequestDefaultsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         long user = event.getUser().getIdLong();
         switch (id.sub()) {
             case "view" -> list(null).show(event);
@@ -209,8 +214,10 @@ public class RequestDefaultsHandler implements InteractionHandler {
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS · REQUESTS")
                         .setTitle("📝  Request defaults").setDescription(body.toString()).build(),
                 ActionRow.of(pick.build()),
-                ActionRow.of(Button.secondary(CustomId.of("reqdef", "invite"), "Discord invite…").withEmoji(Emoji.fromUnicode("🔗")),
-                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(com.familyx.mercbot.discord.SettingsMenu.option(
+                        com.familyx.mercbot.discord.SettingsMenu.actions("reqdef"), "🔗", "Discord invite",
+                        "Now: " + settings.discordInvite(), "reqdef", "invite").build()),
+                com.familyx.mercbot.discord.SettingsMenu.groups("reqdef"));
     }
 
     private Screen scenario(Key k, String notice) {
@@ -257,31 +264,25 @@ public class RequestDefaultsHandler implements InteractionHandler {
         }
         re.setDefaultValues(e.revivable() + "." + e.early().name() + "." + e.overseas());
 
-        Button mins = Button.secondary(CustomId.of("reqdef", "mins", k.name()), "Change idle mins")
-                .withEmoji(Emoji.fromUnicode("⏳"));
-        Button amount;
-        if (e.mode() == Mode.HITS) {
-            amount = Button.secondary(CustomId.of("reqdef", "hits", k.name()), "Change hits").withEmoji(Emoji.fromUnicode("🔢"));
-            if (mercMe) {
-                amount = amount.asDisabled();
-            }
-        } else {
-            amount = Button.secondary(CustomId.of("reqdef", "len", k.name()), k.lengthEditable() ? "Change length" : "Ends at war start")
-                    .withEmoji(Emoji.fromUnicode("🕒"));
-            if (!k.lengthEditable()) {
-                amount = amount.asDisabled();
-            }
+        var change = com.familyx.mercbot.discord.SettingsMenu.actions("reqdef").setPlaceholder("More changes…");
+        if (e.status() == Status.AWAY) {
+            com.familyx.mercbot.discord.SettingsMenu.option(change, "⏳", "Change idle minutes", null, "reqdef", "mins", k.name());
         }
-        List<Button> buttons = new java.util.ArrayList<>(List.of(
-                e.status() == Status.AWAY ? mins : mins.asDisabled(),
-                amount,
-                Button.secondary(CustomId.of("reqdef", "reset", k.name()), "Reset to scope doc").withEmoji(Emoji.fromUnicode("↩️"))));
+        if (e.mode() == Mode.HITS) {
+            if (!mercMe) {
+                com.familyx.mercbot.discord.SettingsMenu.option(change, "🔢", "Change hits", null, "reqdef", "hits", k.name());
+            }
+        } else if (k.lengthEditable()) {
+            com.familyx.mercbot.discord.SettingsMenu.option(change, "🕒", "Change length", null, "reqdef", "len", k.name());
+        }
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "↩️", "Reset to scope doc", "Put this scenario back to the original defaults",
+                "reqdef", "reset", k.name());
         if (k == Key.G_DEF || k == Key.G_OFF) {
             Key other = k == Key.G_DEF ? Key.G_OFF : Key.G_DEF;
-            buttons.add(Button.secondary(CustomId.of("reqdef", "open", other.name()),
-                    other == Key.G_OFF ? "Offensive" : "Defensive").withEmoji(Emoji.fromUnicode("🔁")));
+            com.familyx.mercbot.discord.SettingsMenu.option(change, "🔁", other == Key.G_OFF ? "Open Offensive" : "Open Defensive",
+                    null, "reqdef", "open", other.name());
         }
-        buttons.add(Button.primary(CustomId.of("reqdef", "view"), "All scenarios").withEmoji(Emoji.fromUnicode("⬅️")));
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "⬅️", "All scenarios", null, "reqdef", "view");
 
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("REQUEST DEFAULTS")
                         .setTitle(k.title).setDescription(body).build(),
@@ -289,7 +290,7 @@ public class RequestDefaultsHandler implements InteractionHandler {
                 ActionRow.of(mercMe ? am.build().asDisabled() : am.build()),
                 ActionRow.of(status.build()),
                 ActionRow.of(re.build()),
-                ActionRow.of(buttons));
+                ActionRow.of(change.build()));
     }
 
     // ------------------------------------------------------------------ helpers

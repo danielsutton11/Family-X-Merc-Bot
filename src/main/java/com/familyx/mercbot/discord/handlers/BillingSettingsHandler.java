@@ -1,5 +1,8 @@
 package com.familyx.mercbot.discord.handlers;
 
+import java.util.List;
+import com.familyx.mercbot.discord.SettingsMenu;
+import com.familyx.mercbot.discord.SettingsBoxes;
 import com.familyx.mercbot.audit.AuditService;
 import com.familyx.mercbot.discord.Access;
 import com.familyx.mercbot.discord.CustomId;
@@ -53,14 +56,15 @@ public class BillingSettingsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         if ("edit".equals(id.sub())) {
             event.replyModal(Modal.create(CustomId.of("billset", "save",
                                     Long.toString(System.nanoTime() % 1_000_000_000L, 36)), "Billing settings")
-                    .addComponents(
-                            box("cut", "Faction cut (%, 0–50)", settings.factionCutPct(), "e.g. 1"),
-                            box("starter", "Starter's share, unclaimed target (%)", settings.starterPct(), "e.g. 75"),
-                            box("claimer", "Claimer's share if they take no part (%)", settings.claimerNoShowPct(),
-                                    "e.g. 100"))
+                    .addComponents(SettingsBoxes.open(boxes(), id.args().isEmpty() ? null : id.arg(0)))
                     .build()).queue();
             return;
         }
@@ -113,6 +117,20 @@ public class BillingSettingsHandler implements InteractionHandler {
         }
     }
 
+    /** The values typed into boxes, each its own option in the "Change a setting…" menu. */
+    private List<Label> boxes() {
+        return List.of(
+                box("cut", "Faction cut (%, 0–50)", settings.factionCutPct(), "e.g. 1"),
+                            box("starter", "Starter's share, unclaimed target (%)", settings.starterPct(), "e.g. 75"),
+                            box("claimer", "Claimer's share if they take no part (%)", settings.claimerNoShowPct(),
+                                    "e.g. 100"));
+    }
+
+    /** The "Change a setting…" menu. */
+    private net.dv8tion.jda.api.components.selections.StringSelectMenu.Builder menu() {
+        return SettingsBoxes.menu("billset", boxes());
+    }
+
     private Screen screen(String notice) {
         BigDecimal starter = settings.starterPct();
         String body = (notice == null ? "" : notice + "\n\n")
@@ -125,9 +143,8 @@ public class BillingSettingsHandler implements InteractionHandler {
                 + Panels.GAP;
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS")
                         .setTitle("💷  Billing").setDescription(body).build(),
-                ActionRow.of(
-                        Button.primary(CustomId.of("billset", "edit"), "Edit numbers").withEmoji(Emoji.fromUnicode("✏️")),
-                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(menu().build()),
+                SettingsMenu.groups("billset"));
     }
 
     private Map<String, Object> current() {
@@ -147,8 +164,8 @@ public class BillingSettingsHandler implements InteractionHandler {
                 .setPlaceholder(placeholder).setValue(show(value)).build());
     }
 
-    private static BigDecimal pct(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
-        return v == null ? null : parsePercent(v.getAsString());
+    private BigDecimal pct(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
+        return v == null ? null : parsePercent(v);
     }
 }

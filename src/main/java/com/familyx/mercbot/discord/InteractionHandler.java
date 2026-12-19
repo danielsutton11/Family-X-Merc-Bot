@@ -25,6 +25,19 @@ public interface InteractionHandler {
         throw new UnsupportedOperationException(id.toString());
     }
 
+    /**
+     * An action picked from a "Change…" menu: the menu's option value is the custom id the action
+     * would have had as a button. Handlers whose screens use these menus override this.
+     */
+    default void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event,
+                     CustomId id) throws Exception {
+        if (event instanceof ButtonInteractionEvent b) {
+            button(b, id);
+            return;
+        }
+        throw new UnsupportedOperationException(id.toString());
+    }
+
     default void stringSelect(StringSelectInteractionEvent event, CustomId id) throws Exception {
         throw new UnsupportedOperationException(id.toString());
     }

@@ -57,6 +57,12 @@ public class InteractionRouter extends ListenerAdapter {
 
     @Override
     public void onStringSelectInteraction(StringSelectInteractionEvent event) {
+        CustomId menu = CustomId.parse(event.getComponentId());
+        if (menu != null && SettingsMenu.MENU.equals(menu.sub()) && !event.getValues().isEmpty()) {
+            // An action menu: the picked option is the custom id of the action, routed like a button press.
+            route(event, event.getValues().getFirst(), (h, id) -> () -> h.act(event, id));
+            return;
+        }
         route(event, event.getComponentId(), (h, id) -> () -> h.stringSelect(event, id));
     }
 

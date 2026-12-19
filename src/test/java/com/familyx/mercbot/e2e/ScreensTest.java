@@ -83,11 +83,11 @@ class ScreensTest extends E2eTest {
         Clicks.Answer out = new Clicks.Answer();
         String modalId = CustomId.of("boardset", "save", "x");
         byAction.get("boardset").modal(Clicks.modal(modalId, USER, Clicks.member(USER),
-                Map.of("fast", "5", "slow", "60", "group", "0", "war", "60"), out), CustomId.parse(modalId));
+                Map.of("fast", "5", "slow", "60", "group", "0", "war", "60", "override", "2"), out), CustomId.parse(modalId));
         assertThat(settings.boardFastSeconds()).isEqualTo(5);
         assertThat(settings.pingGroupMinutes()).isZero();
         byAction.get("boardset").modal(Clicks.modal(modalId, USER, Clicks.member(USER),
-                Map.of("fast", "4", "slow", "60", "group", "2", "war", "60"), out), CustomId.parse(modalId));
+                Map.of("fast", "4", "slow", "60", "group", "2", "war", "60", "override", "2"), out), CustomId.parse(modalId));
         assertThat(settings.boardFastSeconds()).as("4 s refused").isEqualTo(5);
         assertThat(count("SELECT count(*) FROM audit_event WHERE entity = 'settings:boards'")).isEqualTo(1);
     }
@@ -179,5 +179,17 @@ class ScreensTest extends E2eTest {
         settingsRepo.put(com.familyx.mercbot.settings.BotSettings.HOSP_MERITS_MIN, 1, USER);
         assertThat(settings.hospPerkMinLevel()).isEqualTo(8);
         assertThat(settings.hospMeritsMinLevel()).isEqualTo(8);
+    }
+
+    @Test
+    void oneSettingCanBeChangedOnItsOwn() throws Exception {
+        int fast = settings.boardFastSeconds();
+        Clicks.Answer open = press(CustomId.of("boardset", "edit", "override"));
+        assertThat(open.modals).singleElement().satisfies(m -> assertThat(m.getComponents()).hasSize(1));
+        String modalId = CustomId.of("boardset", "save", "y");
+        byAction.get("boardset").modal(Clicks.modal(modalId, USER, Clicks.member(USER), Map.of("override", "5"),
+                new Clicks.Answer()), CustomId.parse(modalId));
+        assertThat(settings.overrideExpiryHours()).isEqualTo(5);
+        assertThat(settings.boardFastSeconds()).as("the others keep their values").isEqualTo(fast);
     }
 }

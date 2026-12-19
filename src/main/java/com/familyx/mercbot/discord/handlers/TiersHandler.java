@@ -82,6 +82,11 @@ public class TiersHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         long user = event.getUser().getIdLong();
         switch (id.sub()) {
             case "view" -> list(null).show(event);
@@ -283,13 +288,15 @@ public class TiersHandler implements InteractionHandler {
         if (!active.isEmpty()) {
             rows.add(ActionRow.of(pick.build()));
         }
-        rows.add(ActionRow.of(
-                Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️")),
-                Button.primary(CustomId.of("tiers", "add"), "Add tier").withEmoji(Emoji.fromUnicode("➕")),
-                Button.secondary(CustomId.of("tiers", "exclusive"), "Exclusive tiers: " + (exclusive ? "On" : "Off"))
-                        .withEmoji(Emoji.fromUnicode("🔀")),
-                Button.secondary(CustomId.of("tiers", "autodisable"), "Auto-disable: " + (autoDisable ? "On" : "Off"))
-                        .withEmoji(Emoji.fromUnicode("💤"))));
+        var change = com.familyx.mercbot.discord.SettingsMenu.actions("tiers");
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "➕", "Add tier", "Name, price and requirements",
+                "tiers", "add");
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "🔀", "Turn exclusive tiers " + (exclusive ? "off" : "on"),
+                "Now: " + (exclusive ? "On" : "Off"), "tiers", "exclusive");
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "💤", "Turn auto-disable " + (autoDisable ? "off" : "on"),
+                "Now: " + (autoDisable ? "On" : "Off"), "tiers", "autodisable");
+        rows.add(ActionRow.of(change.build()));
+        rows.add(com.familyx.mercbot.discord.SettingsMenu.groups("tiers"));
         return new Screen(eb.build(), rows);
     }
 
@@ -324,13 +331,19 @@ public class TiersHandler implements InteractionHandler {
                 .setDefaultValues(needs).build();
         return Screen.of(eb.build(),
                 ActionRow.of(needsMenu),
-                ActionRow.of(
-                        Button.secondary(CustomId.of("tiers", "view"), "Tiers").withEmoji(Emoji.fromUnicode("⬅️")),
-                        Button.primary(CustomId.of("tiers", "edit", t.id()), "Edit details").withEmoji(Emoji.fromUnicode("✏️")),
-                        t.enabled()
-                                ? Button.secondary(CustomId.of("tiers", "toggle", t.id()), "Switch off").withEmoji(Emoji.fromUnicode("⏸️"))
-                                : Button.success(CustomId.of("tiers", "toggle", t.id()), "Switch on").withEmoji(Emoji.fromUnicode("▶️")),
-                        Button.danger(CustomId.of("tiers", "retire", t.id()), "Retire").withEmoji(Emoji.fromUnicode("🗑️"))));
+                ActionRow.of(tierActions(t).build()),
+                com.familyx.mercbot.discord.SettingsMenu.groups("tiers"));
+    }
+
+    private StringSelectMenu.Builder tierActions(Tier t) {
+        var change = com.familyx.mercbot.discord.SettingsMenu.actions("tiers").setPlaceholder("Change " + t.name() + "…");
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "✏️", "Edit details", "Name, price, colour, rank",
+                "tiers", "edit", t.id());
+        com.familyx.mercbot.discord.SettingsMenu.option(change, t.enabled() ? "⏸️" : "▶️", t.enabled() ? "Switch off" : "Switch on",
+                t.enabled() ? "Hidden from new requests" : "Offered on new requests", "tiers", "toggle", t.id());
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "🗑️", "Retire", "Asks to confirm", "tiers", "retire", t.id());
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "⬅️", "All tiers", null, "tiers", "view");
+        return change;
     }
 
     /** "2-4" or "1.5–3" hours → {min, max} seconds; null when it doesn't read. */
@@ -392,7 +405,7 @@ public class TiersHandler implements InteractionHandler {
 
     // ------------------------------------------------------------------ helpers
 
-    private void withTier(CustomId id, ButtonInteractionEvent event, java.util.function.Function<Tier, Screen> work) {
+    private void withTier(CustomId id, net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, java.util.function.Function<Tier, Screen> work) {
         Optional<Tier> t = tiers.find(Integer.parseInt(id.arg(0)));
         if (t.isEmpty()) {
             list("That tier no longer exists.").show(event);

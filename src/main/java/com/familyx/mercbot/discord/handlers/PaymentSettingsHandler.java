@@ -1,5 +1,7 @@
 package com.familyx.mercbot.discord.handlers;
 
+import com.familyx.mercbot.discord.SettingsMenu;
+import com.familyx.mercbot.discord.SettingsBoxes;
 import com.familyx.mercbot.audit.AuditService;
 import com.familyx.mercbot.discord.Access;
 import com.familyx.mercbot.discord.CustomId;
@@ -65,18 +67,19 @@ public class PaymentSettingsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         switch (id.sub()) {
             case "payees" -> {
                 InteractionHook hook = Screen.deferInPlace(event);
                 payeePicker(event.getGuild(), null).show(hook);
             }
-            case "numbers" -> event.replyModal(Modal.create(CustomId.of("payset", "save",
+            case "numbers", "edit" -> event.replyModal(Modal.create(CustomId.of("payset", "save",
                             Long.toString(System.nanoTime() % 1_000_000_000L, 36)), "Payment settings")
-                    .addComponents(
-                            Label.of("Mercs pool account (Torn ID)", TextInput.create("pool", TextInputStyle.SHORT)
-                                    .setRequired(true).setMaxLength(10).setValue(Long.toString(settings.poolAccountId())).build()),
-                            Label.of("Payment due within (hours)", TextInput.create("due", TextInputStyle.SHORT)
-                                    .setRequired(true).setMaxLength(4).setValue(Integer.toString(settings.paymentDueHours())).build()))
+                    .addComponents(SettingsBoxes.open(boxes(), id.args().isEmpty() ? null : id.arg(0)))
                     .build()).queue();
             default -> screen(null).show(event);
         }
@@ -125,8 +128,8 @@ public class PaymentSettingsHandler implements InteractionHandler {
         InteractionHook hook = Screen.deferInPlace(event);
         long user = event.getUser().getIdLong();
         try {
-            long pool = Long.parseLong(event.getValue("pool").getAsString().trim());
-            int due = Integer.parseInt(event.getValue("due").getAsString().trim());
+            long pool = Long.parseLong(SettingsBoxes.raw(event, "pool", boxes()).trim());
+            int due = Integer.parseInt(SettingsBoxes.raw(event, "due", boxes()).trim());
             if (pool <= 0 || due < 1 || due > 720) {
                 throw new NumberFormatException();
             }
@@ -150,6 +153,14 @@ public class PaymentSettingsHandler implements InteractionHandler {
         }
     }
 
+    private List<Label> boxes() {
+        return List.of(
+                Label.of("Mercs pool account (Torn ID)", TextInput.create("pool", TextInputStyle.SHORT)
+                        .setRequired(true).setMaxLength(10).setValue(Long.toString(settings.poolAccountId())).build()),
+                Label.of("Payment due within (hours)", TextInput.create("due", TextInputStyle.SHORT)
+                        .setRequired(true).setMaxLength(4).setValue(Integer.toString(settings.paymentDueHours())).build()));
+    }
+
     private Screen screen(String notice) {
         List<Payee> payees = settings.payees();
         String body = (notice == null ? "" : notice + "\n\n")
@@ -168,10 +179,10 @@ public class PaymentSettingsHandler implements InteractionHandler {
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS")
                         .setTitle("💳  Payments").setDescription(body).build(),
                 ActionRow.of(period),
-                ActionRow.of(
-                        Button.primary(CustomId.of("payset", "payees"), "Edit payees").withEmoji(Emoji.fromUnicode("👤")),
-                        Button.secondary(CustomId.of("payset", "numbers"), "Edit numbers").withEmoji(Emoji.fromUnicode("✏️")),
-                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(SettingsBoxes.addTo(SettingsMenu.option(SettingsMenu.actions("payset"), "👤", "Payees",
+                        payees.isEmpty() ? "None set" : "Now: " + names(payees), "payset", "payees"), "payset", boxes())
+                        .build()),
+                SettingsMenu.groups("payset"));
     }
 
     /** Capacity X leaders as a multi-pick; the current payees are pre-selected. */

@@ -302,6 +302,14 @@ public class BotSettings {
         return repo.get(BOARD_GROUP_MIN, Integer.class).orElse(0); // 0: ping as soon as the board sees them
     }
 
+    /** Hours an unused "Hit specific user" override stays before it's removed (1-72). */
+    public static final String OVERRIDE_EXPIRY_H = "boards.overrideExpiryHours";
+
+    public int overrideExpiryHours() {
+        int v = repo.get(OVERRIDE_EXPIRY_H, Integer.class).orElse(2);
+        return Math.max(1, Math.min(72, v));
+    }
+
     /** How long after a ranked-war target leaves hospital before outsiders can attack. */
     public int warLockSeconds() {
         return repo.get(BOARD_WAR_S, Integer.class).orElse(60);

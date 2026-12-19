@@ -585,6 +585,8 @@ public class ControlPanelService {
                         manage.addOption("Accept a rejected hit…", "accepthit", "Count a hit the bot turned down",
                                 Emoji.fromUnicode("✅"));
                     }
+                    manage.addOption("Check a missed hit…", "missedhit", "Paste an attack log link the bot didn't count",
+                            Emoji.fromUnicode("🔎"));
                     if (list.stream().anyMatch(BoardTarget::hasOverride)) {
                         manage.addOption("Remove override…", "unoverride", "Take back a one-off hit that hasn't been used",
                                 Emoji.fromUnicode("📌"));

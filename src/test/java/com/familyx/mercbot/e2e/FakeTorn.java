@@ -315,6 +315,32 @@ public class FakeTorn extends TornClient {
                 }
                 return out;
             }
+            if (path.equals("/torn/attacklog")) {
+                String code = params.get("log");
+                ObjectNode found = null;
+                synchronized (attacks) {
+                    for (List<ObjectNode> l : attacks.values()) {
+                        for (ObjectNode a : l) {
+                            if (a.path("code").asText().equals(code)) {
+                                found = a;
+                            }
+                        }
+                    }
+                }
+                if (found == null) {
+                    throw new TornApiException(6, "Incorrect ID-entity relation (fake)");
+                }
+                ObjectNode out = json.createObjectNode();
+                ArrayNode lines = out.putObject("attacklog").putArray("log");
+                long t = found.path("started").asLong();
+                for (String text : List.of("initiated an attack", "hit", found.path("result").asText())) {
+                    ObjectNode line = lines.addObject().put("text", text).put("timestamp", t);
+                    line.set("attacker", found.get("attacker").deepCopy());
+                    line.putObject("defender").put("id", found.path("defender").path("id").asLong());
+                    t += 4;
+                }
+                return out;
+            }
             if (path.equals("/faction/attacks")) {
                 long from = Long.parseLong(params.getOrDefault("from", "0"));
                 int limit = Integer.parseInt(params.getOrDefault("limit", "100"));

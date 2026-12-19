@@ -264,6 +264,21 @@ public class TargetRepository {
                 .param(targetId).update() > 0;
     }
 
+    /** An unused override that was removed for being too old. */
+    public record ExpiredOverride(long contractId, String targetName) { }
+
+    /** Removes unused overrides requested more than {@code hours} ago; returns what went. */
+    public List<ExpiredOverride> expireOverrides(int hours) {
+        return jdbc.sql("""
+                        DELETE FROM target_override o USING contract_target ct
+                        WHERE ct.id = o.contract_target_id AND o.used_hit_id IS NULL
+                          AND o.created_at < now() - make_interval(hours => ?)
+                        RETURNING ct.contract_id, coalesce(ct.target_name, 'Player ' || ct.target_torn_id)""")
+                .param(hours)
+                .query((rs, n) -> new ExpiredOverride(rs.getLong(1), rs.getString(2)))
+                .list();
+    }
+
     public void addOverride(long targetId, String kind) {
         jdbc.sql("INSERT INTO target_override (contract_target_id, kind) VALUES (?, ?)").params(targetId, kind).update();
     }

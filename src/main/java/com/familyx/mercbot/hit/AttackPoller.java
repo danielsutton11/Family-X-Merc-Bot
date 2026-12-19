@@ -65,8 +65,13 @@ public class AttackPoller {
         this.settings = settings;
     }
 
+    /** How far back the slower re-read goes, to catch attacks Torn's log showed late. */
+    static final long DEEP_LOOKBACK_S = 3600;
+    /** Page limit for the re-read: an hour of a busy faction's log. */
+    private static final int DEEP_MAX_PAGES = 20;
+
     @Scheduled(fixedDelay = 30_000, initialDelay = 45_000)
-    public void tick() {
+    public synchronized void tick() {
         if (!needed()) {
             return; // nothing a hit could count towards: no Torn calls (the read floor covers the gap)
         }
@@ -179,6 +184,48 @@ public class AttackPoller {
                 .query(Long.class).single());
     }
 
+    /**
+     * Every 10 minutes, each faction's last hour is read again. Torn's log sometimes shows an attack
+     * late (seen around its midnight reset), after the 30-second pass has moved past it; this picks
+     * those up. Hits already recorded are skipped, so nothing is counted twice. The cursor isn't moved.
+     */
+    @Scheduled(fixedDelay = 600_000, initialDelay = 300_000)
+    public synchronized void reread() {
+        if (!needed()) {
+            return;
+        }
+        long now = Instant.now().getEpochSecond();
+        long floor = oldestRunningContract().map(t -> t - OVERLAP_S).orElse(now - IDLE_LOOKBACK_S);
+        long from = Math.max(floor, now - DEEP_LOOKBACK_S);
+        Map<Long, TornAttack> combined = new java.util.LinkedHashMap<>();
+        for (FamilyFaction f : factions.findActive()) {
+            try {
+                read(f.tornFactionId(), from, null, DEEP_MAX_PAGES, combined);
+            } catch (Exception e) {
+                log.info("Re-read of the attack log for faction {} failed: {}", f.tornFactionId(), e.getMessage());
+            }
+        }
+        int found = hits.process(new java.util.ArrayList<>(combined.values()), Instant.now().minusSeconds(20));
+        if (found > 0) {
+            log.warn("Re-read of the attack logs found {} hit(s) the regular pass missed", found);
+        }
+    }
+
+    /**
+     * Reads one faction's log between two times (epoch seconds; {@code to} null for up to now) and
+     * runs what it finds through the usual checks. Used to look up one attack a leader says was
+     * missed. Returns the attacks read.
+     */
+    public synchronized List<TornAttack> lookBack(long factionId, long from, long to) throws Exception {
+        Map<Long, TornAttack> combined = new java.util.LinkedHashMap<>();
+        read(factionId, from, to, DEEP_MAX_PAGES, combined);
+        List<TornAttack> batch = new java.util.ArrayList<>(combined.values());
+        hits.process(batch, Instant.now().minusSeconds(20));
+        return batch;
+    }
+
+    private record Read(boolean complete, long newest) { }
+
     /** Reads one faction's log into {@code combined}; true if it was read right up to now. */
     private boolean poll(long factionId, Map<Long, TornAttack> combined) throws Exception {
         String key = "attacks.cursor." + factionId;
@@ -189,44 +236,9 @@ public class AttackPoller {
         // weeks-old attacks and, if Torn returns nothing for those, never move on.
         long floor = oldestRunningContract().map(t -> t - OVERLAP_S).orElse(now - IDLE_LOOKBACK_S);
         long from = Math.max(floor, cursor - OVERLAP_S);
-        long newest = cursor;
-        boolean complete = false;
-        // The first page starts from a time. Torn's "from" returns attacks strictly after it, so later
-        // pages go by attack id instead (sortby=id): ids are unique, so a page break can never land
-        // part-way through a busy second and skip the rest of it.
-        Long afterId = null;
-        for (int page = 0; page < MAX_PAGES; page++) {
-            Map<String, String> params = afterId == null
-                    ? Map.of("from", Long.toString(from), "sort", "ASC", "limit", Integer.toString(PAGE))
-                    : Map.of("sortby", "id", "from", Long.toString(afterId), "sort", "ASC",
-                    "limit", Integer.toString(PAGE));
-            JsonNode res = pool.call(Scope.faction(factionId), "/faction/attacks", params);
-            List<TornAttack> batch = TornAttack.parse(res.path("attacks"));
-            if (batch.isEmpty()) {
-                complete = true;
-                break;
-            }
-            int added = 0;
-            for (TornAttack a : batch) {
-                if (combined.putIfAbsent(a.id(), a) == null) {
-                    added++;
-                }
-            }
-            newest = Math.max(newest, batch.stream().mapToLong(a -> a.started().getEpochSecond()).max().orElse(from));
-            if (batch.size() < PAGE) {
-                complete = true;
-                break;
-            }
-            long maxId = batch.stream().mapToLong(TornAttack::id).max().orElseThrow();
-            if (added == 0 || (afterId != null && maxId <= afterId)) {
-                // No progress: shouldn't happen with id paging, but never loop on the same page or
-                // report the log as read in full when it may not be.
-                log.warn("Attack log for faction {} stopped moving at attack {}; some attacks may be missed",
-                        factionId, maxId);
-                break;
-            }
-            afterId = maxId;
-        }
+        Read r = read(factionId, from, null, MAX_PAGES, combined);
+        long newest = Math.max(cursor, r.newest());
+        boolean complete = r.complete();
         if (complete) {
             // Read right up to now: move on even if nothing new came back, so an empty read
             // never leaves the cursor stuck in the past. The overlap re-reads the last minutes.
@@ -244,5 +256,56 @@ public class AttackPoller {
             }
         }
         return complete;
+    }
+
+    /**
+     * Reads attacks that started from {@code from} (epoch seconds) up to {@code to} (or now), at most
+     * {@code maxPages} pages. Complete means everything up to {@code to} (or now) was read.
+     */
+    private Read read(long factionId, long from, Long to, int maxPages, Map<Long, TornAttack> combined) throws Exception {
+        long newest = from;
+        boolean complete = false;
+        // The first page starts from a time. Torn's "from" returns attacks strictly after it, so later
+        // pages go by attack id instead (sortby=id): ids are unique, so a page break can never land
+        // part-way through a busy second and skip the rest of it.
+        Long afterId = null;
+        for (int page = 0; page < maxPages; page++) {
+            Map<String, String> params = afterId == null
+                    ? Map.of("from", Long.toString(from), "sort", "ASC", "limit", Integer.toString(PAGE))
+                    : Map.of("sortby", "id", "from", Long.toString(afterId), "sort", "ASC",
+                    "limit", Integer.toString(PAGE));
+            JsonNode res = pool.call(Scope.faction(factionId), "/faction/attacks", params);
+            List<TornAttack> batch = TornAttack.parse(res.path("attacks"));
+            if (batch.isEmpty()) {
+                complete = true;
+                break;
+            }
+            int added = 0;
+            boolean pastTo = false;
+            for (TornAttack a : batch) {
+                if (to != null && a.started().getEpochSecond() > to) {
+                    pastTo = true;
+                    continue;
+                }
+                if (combined.putIfAbsent(a.id(), a) == null) {
+                    added++;
+                }
+            }
+            newest = Math.max(newest, batch.stream().mapToLong(a -> a.started().getEpochSecond()).max().orElse(from));
+            if (batch.size() < PAGE || pastTo) {
+                complete = true;
+                break;
+            }
+            long maxId = batch.stream().mapToLong(TornAttack::id).max().orElseThrow();
+            if (added == 0 || (afterId != null && maxId <= afterId)) {
+                // No progress: shouldn't happen with id paging, but never loop on the same page or
+                // report the log as read in full when it may not be.
+                log.warn("Attack log for faction {} stopped moving at attack {}; some attacks may be missed",
+                        factionId, maxId);
+                break;
+            }
+            afterId = maxId;
+        }
+        return new Read(complete, newest);
     }
 }

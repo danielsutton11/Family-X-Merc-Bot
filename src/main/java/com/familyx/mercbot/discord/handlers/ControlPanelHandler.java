@@ -83,6 +83,8 @@ public class ControlPanelHandler implements InteractionHandler {
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.hit.RejectedHits rejectedHits;
     @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.hit.MissedHitCheck missedHits;
+    @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.contract.DelegateRepository delegates;
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.settings.BotSettings botSettings;
@@ -279,6 +281,15 @@ public class ControlPanelHandler implements InteractionHandler {
                     });
                     return;
                 }
+                if ("missedhit".equals(v)) {
+                    event.replyModal(Modal.create(CustomId.of("cp", "missedsave", c.id()), "Check a missed hit")
+                            .addComponents(Label.of("Attack log link", TextInput.create("log", TextInputStyle.SHORT)
+                                    .setRequired(true).setMaxLength(200)
+                                    .setPlaceholder("https://www.torn.com/page.php?sid=attackLog&ID=…").build()))
+                            .build()).queue();
+                    Thread.ofVirtual().start(() -> panels.forceRefresh(c.id()));
+                    return;
+                }
                 if ("start".equals(v)) {
                     if (c.startsAt() == null || !c.startsAt().isAfter(Instant.now())) {
                         closing(event, "**" + c.ref() + "** has already started. Use Pause to hold it.");
@@ -366,7 +377,8 @@ public class ControlPanelHandler implements InteractionHandler {
                 event.editMessage(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
                                 .setColor(Panels.GOOD).setTitle("🎯  One hit allowed on " + t.get().name())
                                 .setDescription("They show on the board, flagged \"📌 Requester Override (1 hit)\", as soon "
-                                        + "as they can be hit.").build()).build())
+                                        + "as they can be hit. If nobody hits them within " + botSettings.overrideExpiryHours()
+                                        + " h, the override is removed and this thread is told.").build()).build())
                         .queue(h -> AutoDismiss.after(h, AutoDismiss.REPORT));
             }
             case "acchit" -> {
@@ -446,6 +458,17 @@ public class ControlPanelHandler implements InteractionHandler {
         }
         Contract c = found.get();
         String text = event.getValue(fieldOf(id.sub())) == null ? "" : event.getValue(fieldOf(id.sub())).getAsString().trim();
+        if ("missedsave".equals(id.sub())) {
+            var out = missedHits.check(text);
+            if (out.found()) {
+                changed(c.id());
+            }
+            hook.editOriginal(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
+                            .setColor(out.found() ? Panels.GOOD : Panels.WARN).setTitle("🔎  Missed hit check")
+                            .setDescription(out.message()).build()).build())
+                    .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
+            return;
+        }
         if ("oversave".equals(id.sub())) {
             List<BoardTarget> list = targets.forContract(c.id());
             Object found2 = findTarget(text, list);
@@ -1215,6 +1238,7 @@ public class ControlPanelHandler implements InteractionHandler {
             case "hitsave" -> "hits";
             case "startsave" -> "start";
             case "oversave" -> "who";
+            case "missedsave" -> "log";
             default -> "notes";
         };
     }

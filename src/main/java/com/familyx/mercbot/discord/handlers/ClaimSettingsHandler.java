@@ -1,5 +1,8 @@
 package com.familyx.mercbot.discord.handlers;
 
+import java.util.List;
+import com.familyx.mercbot.discord.SettingsMenu;
+import com.familyx.mercbot.discord.SettingsBoxes;
 import com.familyx.mercbot.audit.AuditService;
 import com.familyx.mercbot.board.BoardService;
 import com.familyx.mercbot.discord.Access;
@@ -50,6 +53,11 @@ public class ClaimSettingsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         long user = event.getUser().getIdLong();
         switch (id.sub()) {
             case "toggle" -> {
@@ -63,18 +71,7 @@ public class ClaimSettingsHandler implements InteractionHandler {
             }
             case "edit" -> event.replyModal(Modal.create(CustomId.of("claimset", "save",
                                     Long.toString(System.nanoTime() % 1_000_000_000L, 36)), "Claim settings")
-                    .addComponents(
-                            box("early", "Show-early window (minutes)", settings.claimShowEarlyMinutes(), "e.g. 2"),
-                            box("lock", "Claim lock (seconds)", settings.claimLockSeconds(), "e.g. 60"),
-                            box("max", "Max claims per merc", settings.maxClaims(), "e.g. 2"),
-                            Label.of("No-show cooldown: in a row / minutes", TextInput.create("cooldown",
-                                    TextInputStyle.SHORT).setRequired(true).setMaxLength(9).setPlaceholder("e.g. 2 / 10")
-                                    .setValue(settings.claimCooldownNoShows() + " / " + settings.claimCooldownMinutes())
-                                    .build()),
-                            Label.of("Leader alert: no-shows / hours", TextInput.create("alert",
-                                    TextInputStyle.SHORT).setRequired(true).setMaxLength(9).setPlaceholder("e.g. 3 / 24")
-                                    .setValue(settings.claimAlertNoShows() + " / " + settings.claimAlertHours())
-                                    .build()))
+                    .addComponents(SettingsBoxes.open(boxes(), id.args().isEmpty() ? null : id.arg(0)))
                     .build()).queue();
             default -> screen(null).show(event);
         }
@@ -116,6 +113,32 @@ public class ClaimSettingsHandler implements InteractionHandler {
         screen("✅ Claim settings saved.").show(hook);
     }
 
+    /** The values typed into boxes, each its own option in the "Change a setting…" menu. */
+    private List<Label> boxes() {
+        return List.of(
+                box("early", "Show-early window (minutes)", settings.claimShowEarlyMinutes(), "e.g. 2"),
+                            box("lock", "Claim lock (seconds)", settings.claimLockSeconds(), "e.g. 60"),
+                            box("max", "Max claims per merc", settings.maxClaims(), "e.g. 2"),
+                            Label.of("No-show cooldown: in a row / minutes", TextInput.create("cooldown",
+                                    TextInputStyle.SHORT).setRequired(true).setMaxLength(9).setPlaceholder("e.g. 2 / 10")
+                                    .setValue(settings.claimCooldownNoShows() + " / " + settings.claimCooldownMinutes())
+                                    .build()),
+                            Label.of("Leader alert: no-shows / hours", TextInput.create("alert",
+                                    TextInputStyle.SHORT).setRequired(true).setMaxLength(9).setPlaceholder("e.g. 3 / 24")
+                                    .setValue(settings.claimAlertNoShows() + " / " + settings.claimAlertHours())
+                                    .build()));
+    }
+
+    /** The "Change a setting…" menu. */
+    private net.dv8tion.jda.api.components.selections.StringSelectMenu.Builder menu() {
+        boolean on = settings.claimsOn();
+        var m = SettingsMenu.actions("claimset");
+        SettingsMenu.option(m, on ? "⏸️" : "▶️", on ? "Turn claims off" : "Turn claims on",
+                on ? "Releases open claims and hides the claim buttons" : "Claim buttons come back on the boards",
+                "claimset", "toggle");
+        return SettingsBoxes.addTo(m, "claimset", boxes());
+    }
+
     private Screen screen(String notice) {
         boolean on = settings.claimsOn();
         String body = (notice == null ? "" : notice + "\n\n")
@@ -129,13 +152,8 @@ public class ClaimSettingsHandler implements InteractionHandler {
                 + "-# No-shows are counted once hits are tracked." + Panels.GAP;
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS")
                         .setTitle("🔒  Claims").setDescription(body).build(),
-                ActionRow.of(
-                        on ? Button.secondary(CustomId.of("claimset", "toggle"), "Turn claims off")
-                                .withEmoji(Emoji.fromUnicode("⏸️"))
-                                : Button.success(CustomId.of("claimset", "toggle"), "Turn claims on")
-                                .withEmoji(Emoji.fromUnicode("▶️")),
-                        Button.primary(CustomId.of("claimset", "edit"), "Edit numbers").withEmoji(Emoji.fromUnicode("✏️")),
-                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(menu().build()),
+                SettingsMenu.groups("claimset"));
     }
 
     private Map<String, Object> current() {
@@ -153,22 +171,22 @@ public class ClaimSettingsHandler implements InteractionHandler {
                 .setPlaceholder(placeholder).setValue(Integer.toString(value)).build());
     }
 
-    private static Integer number(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private Integer number(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         try {
-            return v == null ? null : Integer.parseInt(v.getAsString().trim());
+            return v == null ? null : Integer.parseInt(v.trim());
         } catch (NumberFormatException e) {
             return null;
         }
     }
 
     /** "2 / 10", "2/10" or "2 10" → {2, 10}. */
-    private static int[] pair(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private int[] pair(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         if (v == null) {
             return null;
         }
-        String[] parts = v.getAsString().trim().split("\\s*[/ ,]\\s*");
+        String[] parts = v.trim().split("\\s*[/ ,]\\s*");
         try {
             return parts.length == 2 ? new int[] {Integer.parseInt(parts[0]), Integer.parseInt(parts[1])} : null;
         } catch (NumberFormatException e) {

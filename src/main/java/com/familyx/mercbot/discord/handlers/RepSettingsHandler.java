@@ -1,5 +1,8 @@
 package com.familyx.mercbot.discord.handlers;
 
+import java.util.List;
+import com.familyx.mercbot.discord.SettingsMenu;
+import com.familyx.mercbot.discord.SettingsBoxes;
 import com.familyx.mercbot.audit.AuditService;
 import com.familyx.mercbot.discord.Access;
 import com.familyx.mercbot.discord.CustomId;
@@ -47,21 +50,18 @@ public class RepSettingsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         if (!"edit".equals(id.sub())) {
             screen(null).show(event);
             return;
         }
         event.replyModal(Modal.create(CustomId.of("repset", "save", Long.toString(System.nanoTime() % 1_000_000_000L, 36)),
                         "Reputation settings")
-                .addComponents(
-                        Label.of("Starting score (0–100)", TextInput.create("start", TextInputStyle.SHORT).setRequired(true)
-                                .setMaxLength(3).setValue(Integer.toString(settings.repStart())).build()),
-                        pair("plus", "Paid on time / completed: points added",
-                                settings.repOnTime() + " / " + settings.repCompleted(), "e.g. 5 / 2"),
-                        Label.of("Taken off: late / part paid / unpaid 7 days", TextInput.create("minus",
-                                TextInputStyle.SHORT).setRequired(true).setMaxLength(14).setPlaceholder("e.g. 10 / 15 / 25")
-                                .setValue(settings.repLate() + " / " + settings.repPartial() + " / " + settings.repUnpaidWeek())
-                                .build()))
+                .addComponents(SettingsBoxes.open(boxes(), id.args().isEmpty() ? null : id.arg(0)))
                 .build()).queue();
     }
 
@@ -95,6 +95,24 @@ public class RepSettingsHandler implements InteractionHandler {
         screen("✅ Reputation settings saved.").show(hook);
     }
 
+    /** The values typed into boxes, each its own option in the "Change a setting…" menu. */
+    private List<Label> boxes() {
+        return List.of(
+                Label.of("Starting score (0–100)", TextInput.create("start", TextInputStyle.SHORT).setRequired(true)
+                                .setMaxLength(3).setValue(Integer.toString(settings.repStart())).build()),
+                        pair("plus", "Paid on time / completed: points added",
+                                settings.repOnTime() + " / " + settings.repCompleted(), "e.g. 5 / 2"),
+                        Label.of("Taken off: late / part paid / unpaid 7 days", TextInput.create("minus",
+                                TextInputStyle.SHORT).setRequired(true).setMaxLength(14).setPlaceholder("e.g. 10 / 15 / 25")
+                                .setValue(settings.repLate() + " / " + settings.repPartial() + " / " + settings.repUnpaidWeek())
+                                .build()));
+    }
+
+    /** The "Change a setting…" menu. */
+    private net.dv8tion.jda.api.components.selections.StringSelectMenu.Builder menu() {
+        return SettingsBoxes.menu("repset", boxes());
+    }
+
     private Screen screen(String notice) {
         String body = (notice == null ? "" : notice + "\n\n")
                 + "Starting score: **" + settings.repStart() + "**\n"
@@ -104,8 +122,8 @@ public class RepSettingsHandler implements InteractionHandler {
                 + "-# Scores stay between 0 and 100. The auto-accept threshold is in Settings → Requests." + Panels.GAP;
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS").setTitle("⭐  Reputation")
                         .setDescription(body).build(),
-                ActionRow.of(Button.primary(CustomId.of("repset", "edit"), "Edit…").withEmoji(Emoji.fromUnicode("✏️")),
-                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(menu().build()),
+                SettingsMenu.groups("repset"));
     }
 
     private Map<String, Object> current() {
@@ -116,12 +134,12 @@ public class RepSettingsHandler implements InteractionHandler {
         return m;
     }
 
-    private static int[] triple(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private int[] triple(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         if (v == null) {
             return null;
         }
-        String[] parts = v.getAsString().split("/");
+        String[] parts = v.split("/");
         if (parts.length != 3) {
             return null;
         }
@@ -138,12 +156,12 @@ public class RepSettingsHandler implements InteractionHandler {
                 .setPlaceholder(placeholder).setValue(value).build());
     }
 
-    private static int[] pair(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private int[] pair(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         if (v == null) {
             return null;
         }
-        String[] parts = v.getAsString().split("/");
+        String[] parts = v.split("/");
         if (parts.length != 2) {
             return null;
         }
@@ -154,10 +172,10 @@ public class RepSettingsHandler implements InteractionHandler {
         }
     }
 
-    private static Integer number(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private Integer number(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         try {
-            return v == null ? null : Integer.parseInt(v.getAsString().trim());
+            return v == null ? null : Integer.parseInt(v.trim());
         } catch (NumberFormatException e) {
             return null;
         }

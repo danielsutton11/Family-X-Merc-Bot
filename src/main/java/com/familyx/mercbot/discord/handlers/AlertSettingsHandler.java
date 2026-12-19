@@ -1,5 +1,8 @@
 package com.familyx.mercbot.discord.handlers;
 
+import java.util.List;
+import com.familyx.mercbot.discord.SettingsMenu;
+import com.familyx.mercbot.discord.SettingsBoxes;
 import com.familyx.mercbot.audit.AuditService;
 import com.familyx.mercbot.discord.Access;
 import com.familyx.mercbot.discord.CustomId;
@@ -47,22 +50,18 @@ public class AlertSettingsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         if (!"edit".equals(id.sub())) {
             screen(null).show(event);
             return;
         }
         event.replyModal(Modal.create(CustomId.of("alertset", "save", Long.toString(System.nanoTime() % 1_000_000_000L, 36)),
                         "Alert settings")
-                .addComponents(
-                        pair("offensive", "Offensive service trigger: count / minutes",
-                                settings.offensiveCount() + " / " + settings.offensiveMinutes(), "e.g. 3 / 30"),
-                        pair("pings", "Urgent pings: how many / minutes apart",
-                                settings.urgentPings() + " / " + settings.urgentPingGapMinutes(), "e.g. 3 / 10"),
-                        pair("defensive", "Defensive service trigger: count / minutes",
-                                settings.defensiveCount() + " / " + settings.defensiveMinutes(), "e.g. 3 / 30"),
-                        Label.of("Availability-off reminder gap (hours)", TextInput.create("avail",
-                                TextInputStyle.SHORT).setRequired(true).setMaxLength(3).setPlaceholder("e.g. 6")
-                                .setValue(Integer.toString(settings.availabilityOffHours())).build()))
+                .addComponents(SettingsBoxes.open(boxes(), id.args().isEmpty() ? null : id.arg(0)))
                 .build()).queue();
     }
 
@@ -100,6 +99,25 @@ public class AlertSettingsHandler implements InteractionHandler {
         screen("✅ Alert settings saved.").show(hook);
     }
 
+    /** The values typed into boxes, each its own option in the "Change a setting…" menu. */
+    private List<Label> boxes() {
+        return List.of(
+                pair("offensive", "Offensive service trigger: count / minutes",
+                                settings.offensiveCount() + " / " + settings.offensiveMinutes(), "e.g. 3 / 30"),
+                        pair("pings", "Urgent pings: how many / minutes apart",
+                                settings.urgentPings() + " / " + settings.urgentPingGapMinutes(), "e.g. 3 / 10"),
+                        pair("defensive", "Defensive service trigger: count / minutes",
+                                settings.defensiveCount() + " / " + settings.defensiveMinutes(), "e.g. 3 / 30"),
+                        Label.of("Availability-off reminder gap (hours)", TextInput.create("avail",
+                                TextInputStyle.SHORT).setRequired(true).setMaxLength(3).setPlaceholder("e.g. 6")
+                                .setValue(Integer.toString(settings.availabilityOffHours())).build()));
+    }
+
+    /** The "Change a setting…" menu. */
+    private net.dv8tion.jda.api.components.selections.StringSelectMenu.Builder menu() {
+        return SettingsBoxes.menu("alertset", boxes());
+    }
+
     private Screen screen(String notice) {
         String body = (notice == null ? "" : notice + "\n\n")
                 + "Offensive service trigger: **" + settings.offensiveCount() + " in " + settings.offensiveMinutes() + " min**\n"
@@ -111,8 +129,8 @@ public class AlertSettingsHandler implements InteractionHandler {
                 + "-# The no-show leader alert is in Settings → Claims." + Panels.GAP;
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS").setTitle("🚨  Alerts")
                         .setDescription(body).build(),
-                ActionRow.of(Button.primary(CustomId.of("alertset", "edit"), "Edit…").withEmoji(Emoji.fromUnicode("✏️")),
-                        Button.secondary(CustomId.of("settings", "view"), "Back").withEmoji(Emoji.fromUnicode("⬅️"))));
+                ActionRow.of(menu().build()),
+                SettingsMenu.groups("alertset"));
     }
 
     private Map<String, Object> current() {
@@ -129,12 +147,12 @@ public class AlertSettingsHandler implements InteractionHandler {
                 .setPlaceholder(placeholder).setValue(value).build());
     }
 
-    private static int[] pair(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private int[] pair(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         if (v == null) {
             return null;
         }
-        String[] parts = v.getAsString().split("/");
+        String[] parts = v.split("/");
         if (parts.length != 2) {
             return null;
         }
@@ -145,10 +163,10 @@ public class AlertSettingsHandler implements InteractionHandler {
         }
     }
 
-    private static Integer number(ModalInteractionEvent event, String id) {
-        var v = event.getValue(id);
+    private Integer number(ModalInteractionEvent event, String id) {
+        String v = SettingsBoxes.raw(event, id, boxes());
         try {
-            return v == null ? null : Integer.parseInt(v.getAsString().trim());
+            return v == null ? null : Integer.parseInt(v.trim());
         } catch (NumberFormatException e) {
             return null;
         }

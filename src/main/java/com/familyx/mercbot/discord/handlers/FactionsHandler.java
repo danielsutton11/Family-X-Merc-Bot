@@ -79,6 +79,11 @@ public class FactionsHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        act(event, id);
+    }
+
+    @Override
+    public void act(net.dv8tion.jda.api.events.interaction.component.GenericComponentInteractionCreateEvent event, CustomId id) {
         switch (id.sub()) {
             case "view" -> list(null).show(event);
             case "add" -> event.replyModal(Modal.create(CustomId.of("factions", "addsubmit"), "Add a family faction")
@@ -231,11 +236,14 @@ public class FactionsHandler implements InteractionHandler {
         }
         perk.setDefaultValues(Integer.toString(perkLevel));
         merit.setDefaultValues(Integer.toString(meritLevel));
-        return Screen.of(eb.build(), ActionRow.of(perk.build()), ActionRow.of(merit.build()), ActionRow.of(
-                Button.secondary(CustomId.of("settings", "view"), "Settings").withEmoji(Emoji.fromUnicode("⬅️")),
-                Button.primary(CustomId.of("factions", "add"), "Add faction").withEmoji(Emoji.fromUnicode("➕")),
-                Button.secondary(CustomId.of("factions", "role"), "Set leader role").withEmoji(Emoji.fromUnicode("👑")),
-                Button.danger(CustomId.of("factions", "remove"), "Remove faction").withEmoji(Emoji.fromUnicode("🗑️"))));
+        var change = com.familyx.mercbot.discord.SettingsMenu.actions("factions");
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "➕", "Add faction", "By Torn faction ID", "factions", "add");
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "👑", "Set leader role", "Which Discord role leads a faction",
+                "factions", "role");
+        com.familyx.mercbot.discord.SettingsMenu.option(change, "🗑️", "Remove faction", "Take a faction out of the family",
+                "factions", "remove");
+        return Screen.of(eb.build(), ActionRow.of(perk.build()), ActionRow.of(merit.build()),
+                ActionRow.of(change.build()), com.familyx.mercbot.discord.SettingsMenu.groups("factions"));
     }
 
     private Screen picker(String title, String prompt, String sub, boolean excludeHome) {

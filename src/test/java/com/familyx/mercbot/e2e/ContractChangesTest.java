@@ -18,6 +18,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Requester changes after acceptance: moving the start, and narrowing a faction contract to chosen members. */
 class ContractChangesTest extends E2eTest {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.board.OverrideExpiry overrideExpiry;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.hit.MissedHitCheck missedHitCheck;
+
 
     static final long REQ = 2000001, REQ_D = 7000001;
     static final long BC = 930001;
@@ -228,6 +234,66 @@ class ContractChangesTest extends E2eTest {
         requester(REQ, REQ_D, "Requester", CAPX);
         target(A, "Ahmed", null);
         return live(placeDuration(REQ_D, "Silver", start, end, A));
+    }
+
+    @Test
+    void anUnusedOverrideIsRemovedAfterTheSetHours() {
+        Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS);
+        Contract c = scheduled(start, start.plus(Duration.ofHours(6)));
+        long row = ((Number) rows("SELECT id FROM contract_target WHERE contract_id = ? AND target_torn_id = ?", c.id(), A)
+                .getFirst().get("id")).longValue();
+        targetRepo.addOverride(row, "STATUS");
+        jdbc.sql("UPDATE target_override SET created_at = now() - interval '3 hours'").update();
+        targetRepo.addOverride(row, "STATUS"); // a newer one stays
+        var expiry = overrideExpiry;
+        assertThat(expiry.expire()).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM target_override")).isEqualTo(1);
+
+        settingsRepo.put(com.familyx.mercbot.settings.BotSettings.OVERRIDE_EXPIRY_H, 4, 1L);
+        jdbc.sql("UPDATE target_override SET created_at = now() - interval '3 hours'").update();
+        assertThat(expiry.expire()).as("4 hours now").isZero();
+    }
+
+    @Test
+    void anAttackTornShowsLateIsPickedUpByTheReread() {
+        Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS);
+        Contract c = scheduled(start, start.plus(Duration.ofHours(6)));
+        placedAgo(c, Duration.ofMinutes(60));
+        jdbc.sql("UPDATE contract SET starts_at = now() - interval '50 minutes' WHERE id = ?").param(c.id()).update();
+        merc(2100002, 7100002, "Shade", MEDX, true);
+        pollAttacks(); // the regular pass moves on
+        // Torn shows an attack from 20 minutes ago only now: behind the regular pass.
+        hosp(2100002, MEDX, A, Instant.now().minus(Duration.ofMinutes(20)));
+        pollAttacks();
+        assertThat(count("SELECT count(*) FROM hit")).as("too late for the regular pass").isZero();
+        attackPoller.reread();
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
+        attackPoller.reread();
+        assertThat(count("SELECT count(*) FROM hit")).as("never counted twice").isEqualTo(1);
+    }
+
+    @Test
+    void aLeaderCanHaveAMissedHitCheckedFromItsAttackLogLink() {
+        Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS);
+        Contract c = scheduled(start, start.plus(Duration.ofHours(6)));
+        placedAgo(c, Duration.ofHours(3));
+        jdbc.sql("UPDATE contract SET starts_at = now() - interval '2 hours' WHERE id = ?").param(c.id()).update();
+        merc(2100002, 7100002, "Shade", MEDX, true);
+        pollAttacks();
+        // Older than the re-read's hour: only a leader's check finds it.
+        torn.attack(MEDX, 2100002, A, "Hospitalized", Instant.now().minus(Duration.ofMinutes(90)),
+                Instant.now().minus(Duration.ofMinutes(89)), true, "1bbeeff888697419339d17de7f1d5069");
+        attackPoller.reread();
+        assertThat(count("SELECT count(*) FROM hit")).isZero();
+
+        var check = missedHitCheck;
+        assertThat(check.check("not a link").found()).isFalse();
+        var out = check.check("https://www.torn.com/page.php?sid=attackLog&ID=1bbeeff888697419339d17de7f1d5069");
+        assertThat(out.found()).isTrue();
+        assertThat(out.message()).startsWith("✅").contains("Ahmed");
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(1);
+        assertThat(check.check("1bbeeff888697419339d17de7f1d5069").message()).as("asking again just reports it").startsWith("✅");
+        assertThat(count("SELECT count(*) FROM hit")).isEqualTo(1);
     }
 
     @Test
