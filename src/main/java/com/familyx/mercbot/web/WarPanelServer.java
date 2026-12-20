@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
  *
  * <pre>
  * GET  /api/war-panel/me                          who you are and your war contracts
+ * GET  /api/war-panel/targets                     every target on your war contracts, for marking the war lists
  * GET  /api/war-panel/contracts/{id}              the control panel
  * GET  /api/war-panel/contracts/{id}/form/{what}  what a modal shows
  * POST /api/war-panel/contracts/{id}/{action}     pause, resume, end, cancel, conditions, start, tier,
@@ -144,6 +145,9 @@ public class WarPanelServer {
         boolean post = "POST".equals(method);
         if (get && "/api/war-panel/me".equals(path)) {
             return service.me(u);
+        }
+        if (get && "/api/war-panel/targets".equals(path)) {
+            return service.targets(u);
         }
         if ("/api/war-panel/merc-me".equals(path)) {
             if (get) {

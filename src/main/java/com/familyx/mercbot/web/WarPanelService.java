@@ -55,6 +55,8 @@ public class WarPanelService {
     private final BotProperties props;
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<net.dv8tion.jda.api.JDA> jda;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.board.TargetRepository targetRepo;
 
     public WarPanelService(ContractRepository contracts, DelegateRepository delegates, RequestRepositories requesters,
                            ControlPanelService panels, ControlPanelHandler handler, RequestService requests,
@@ -272,6 +274,73 @@ public class WarPanelService {
             throw new WebError(422, out.substring(1).strip());
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------ targets in the war lists
+
+    /**
+     * Every target on the player's live or paused war contracts, for marking rows in Torn's war
+     * lists: where each stands on the board now, and what a one-off hit (override) would cost.
+     */
+    public Map<String, Object> targets(TornUser u) {
+        Instant now = Instant.now();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<Map<String, Object>> priced = new ArrayList<>();
+        for (Contract c : warContracts(u)) {
+            if (!"ACTIVE".equals(c.status()) && !"PAUSED".equals(c.status())) {
+                continue;
+            }
+            actingAs(c, u);
+            var o = handler.webOverrides(c);
+            Map<String, Object> price = new LinkedHashMap<>();
+            price.put("id", c.id());
+            price.put("ref", c.ref());
+            price.put("tier", o.tierName());
+            price.put("perHit", o.perHit());
+            price.put("stricken", o.stricken());
+            priced.add(price);
+            boolean started = c.startsAt() == null || !c.startsAt().isAfter(now);
+            for (var t : targetRepo.forContract(c.id())) {
+                var v = com.familyx.mercbot.board.BoardRules.verdict(t, now);
+                String state = t.hasOverride() ? "override"
+                        : "PAUSED".equals(c.status()) ? "paused"
+                        : !started ? "notyet"
+                        : v == com.familyx.mercbot.board.BoardRules.Verdict.SHOW ? "on"
+                        : v.hiddenByConditions() ? "hidden"
+                        : v == com.familyx.mercbot.board.BoardRules.Verdict.DONE ? "done" : "notyet";
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("tornId", t.tornId());
+                m.put("rowId", t.id());
+                m.put("contractId", c.id());
+                m.put("state", state);
+                m.put("why", why(v, c, started));
+                m.put("hitsDone", t.hitsDone());
+                m.put("hitsRequired", t.hitsRequired());
+                m.put("canOverride", !t.hasOverride() && !c.mercMe());
+                rows.add(m);
+            }
+        }
+        return Map.of("contracts", priced, "targets", rows);
+    }
+
+    private static String why(com.familyx.mercbot.board.BoardRules.Verdict v, Contract c, boolean started) {
+        if ("PAUSED".equals(c.status())) {
+            return "contract paused";
+        }
+        if (!started) {
+            return "contract hasn't started";
+        }
+        return switch (v) {
+            case SHOW -> "on the board";
+            case NOT_YET -> "not hittable yet (hospital, jail or war window)";
+            case HIDDEN_REVIVABLE -> "hidden: revivable";
+            case HIDDEN_ONLINE -> "hidden: not away long enough";
+            case HIDDEN_OFFLINE -> "hidden: not online";
+            case HIDDEN_EARLY_DISCHARGE -> "hidden: early discharge";
+            case HIDDEN_TRAVELLING -> "hidden: abroad";
+            case DONE -> "all hits done";
+            default -> "not on the board";
+        };
     }
 
     // ------------------------------------------------------------------ Merc Me

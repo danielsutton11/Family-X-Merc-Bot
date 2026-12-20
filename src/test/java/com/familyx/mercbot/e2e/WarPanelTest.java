@@ -211,6 +211,30 @@ class WarPanelTest extends E2eTest {
         }
     }
 
+
+    @Test
+    void targetsListsEachTargetWithWhereItStandsAndTheOverridePrice() throws Exception {
+        Contract c = protect();
+        var out = web.targets(user(REQ));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("targets");
+        assertThat(rows).extracting(r -> r.get("tornId")).containsExactly(A);
+        assertThat(rows.getFirst().get("canOverride")).isEqualTo(true);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> priced = (List<Map<String, Object>>) out.get("contracts");
+        assertThat(priced).extracting(r -> r.get("ref")).containsExactly(c.ref());
+
+        long row = ((Number) rows.getFirst().get("rowId")).longValue();
+        web.act(c.id(), "override", mapper.createObjectNode().put("rowId", row), user(REQ));
+        @SuppressWarnings("unchecked")
+        var after = (List<Map<String, Object>>) web.targets(user(REQ)).get("targets");
+        assertThat(after.getFirst().get("state")).isEqualTo("override");
+        assertThat(after.getFirst().get("canOverride")).isEqualTo(false);
+
+        requests.gate(OTHER_D, null);
+        assertThat((List<?>) web.targets(user(OTHER)).get("targets")).as("not theirs").isEmpty();
+    }
+
     // ------------------------------------------------------------------ New contract from the war page
 
     @Test
