@@ -57,6 +57,8 @@ public class WarPanelService {
     private org.springframework.beans.factory.ObjectProvider<net.dv8tion.jda.api.JDA> jda;
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.board.TargetRepository targetRepo;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.BotSettings botSettings;
 
     public WarPanelService(ContractRepository contracts, DelegateRepository delegates, RequestRepositories requesters,
                            ControlPanelService panels, ControlPanelHandler handler, RequestService requests,
@@ -98,7 +100,47 @@ public class WarPanelService {
         out.put("tornId", u.tornId());
         out.put("name", u.name());
         out.put("contracts", list);
+        out.put("inDiscord", inDiscord(u));
+        out.put("invite", botSettings.discordInvite());
         return out;
+    }
+
+    private record Seen(boolean in, Instant at) { }
+    private final Map<Long, Seen> discordSeen = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Whether the player is in our Discord (their Torn-linked Discord account is a member), checked
+     * at most every 10 minutes. New contract is only offered to members; the request gate checks again.
+     */
+    boolean inDiscord(TornUser u) {
+        Instant now = Instant.now();
+        Seen seen = discordSeen.get(u.tornId());
+        if (seen != null && seen.at().isAfter(now.minus(java.time.Duration.ofMinutes(10)))) {
+            return seen.in();
+        }
+        java.util.Optional<Long> discordId;
+        try {
+            discordId = lookups.discordIdForTorn(u.tornId());
+        } catch (Exception e) {
+            return true; // Torn didn't answer: don't hide anything (not remembered), the gate still checks
+        }
+        boolean in;
+        try {
+            var api = jda.getIfAvailable();
+            var guild = api == null ? null : api.getGuildById(props.guildId());
+            if (discordId.isEmpty()) {
+                in = false;
+            } else if (guild == null) {
+                return true; // Discord not connected right now: don't hide anything, the gate still checks
+            } else {
+                in = guild.retrieveMemberById(discordId.get()).complete() != null;
+            }
+        } catch (Exception e) {
+            in = false; // not a member (Discord: unknown member)
+        }
+        discordSeen.values().removeIf(x -> x.at().isBefore(now.minus(java.time.Duration.ofMinutes(10))));
+        discordSeen.put(u.tornId(), new Seen(in, now));
+        return in;
     }
 
     /** The Discord account acting for this player on the contract: as requester, else as delegate. */

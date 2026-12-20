@@ -235,6 +235,16 @@ class WarPanelTest extends E2eTest {
         assertThat((List<?>) web.targets(user(OTHER)).get("targets")).as("not theirs").isEmpty();
     }
 
+
+    @Test
+    void meSaysWhetherTheyreInOurDiscordWithTheInvite() throws Exception {
+        var me = web.me(user(REQ));
+        assertThat(me.get("inDiscord")).isEqualTo(true);
+        assertThat((String) me.get("invite")).startsWith("https://discord.gg/");
+        target(B + 2, "NoLink", BC);
+        assertThat(web.me(user(B + 2)).get("inDiscord")).as("no Discord linked in Torn").isEqualTo(false);
+    }
+
     // ------------------------------------------------------------------ New contract from the war page
 
     @Test
