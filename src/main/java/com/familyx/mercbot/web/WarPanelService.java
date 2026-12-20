@@ -357,7 +357,7 @@ public class WarPanelService {
      * The request panel's own gate for this player, found from Torn: their linked Discord account
      * (cached a day), then the same checks as in Discord (Verified role, blacklist).
      */
-    private Draft draft(TornUser u) throws Exception {
+    Draft draft(TornUser u) throws Exception {
         long discordId = lookups.discordIdForTorn(u.tornId())
                 .orElseThrow(() -> new WebError(403, "Link your Discord account in Torn (Settings → Discord) first."));
         net.dv8tion.jda.api.entities.Member member = null;

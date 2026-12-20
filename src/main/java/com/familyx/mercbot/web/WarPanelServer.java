@@ -37,6 +37,11 @@ import java.util.regex.Pattern;
  *                                                 members, override, unoverride, delegate
  * GET  /api/war-panel/merc-me                     what Merc Me would do
  * POST /api/war-panel/merc-me                     do it ({"expect": "override" | "hitme"})
+ * GET  /api/war-panel/request                     New contract: what can be requested
+ * POST /api/war-panel/request/start               Protect Faction or Attack Faction ({"kind", "faction"})
+ * POST /api/war-panel/request/update              a change on the form, then a fresh quote
+ * POST /api/war-panel/request/accept              accept the quote last shown
+ * POST /api/war-panel/request/cancel              drop the draft
  * </pre>
  *
  * Every call carries the player's Torn API key in the X-Torn-Key header. Only www.torn.com pages can
@@ -56,6 +61,7 @@ public class WarPanelServer {
     private final int port;
     private final TornKeyAuth auth;
     private final WarPanelService service;
+    private final WarPanelRequests requests;
     private final ObjectMapper json;
     private final Map<Long, Window> calls = new ConcurrentHashMap<>();
     private HttpServer server;
@@ -63,10 +69,11 @@ public class WarPanelServer {
     private record Window(long minute, AtomicInteger count) { }
 
     public WarPanelServer(@Value("${mercbot.web-port:0}") int port, TornKeyAuth auth, WarPanelService service,
-                          ObjectMapper json) {
+                          WarPanelRequests requests, ObjectMapper json) {
         this.port = port;
         this.auth = auth;
         this.service = service;
+        this.requests = requests;
         this.json = json;
     }
 
@@ -144,6 +151,31 @@ public class WarPanelServer {
             }
             if (post) {
                 return Map.of("message", service.mercMeGo(u, body(ex).path("expect").asText("")));
+            }
+        }
+        if (path.startsWith("/api/war-panel/request")) {
+            String step = path.substring("/api/war-panel/request".length());
+            if (get && step.isEmpty()) {
+                return requests.options(u);
+            }
+            if (post) {
+                JsonNode b = body(ex);
+                switch (step) {
+                    case "/start" -> {
+                        return requests.start(u, b.path("kind").asText(""), b.path("faction").asText(""));
+                    }
+                    case "/update" -> {
+                        return requests.update(u, b);
+                    }
+                    case "/accept" -> {
+                        return requests.accept(u);
+                    }
+                    case "/cancel" -> {
+                        requests.cancel(u);
+                        return Map.of("ok", true);
+                    }
+                    default -> { }
+                }
             }
         }
         Matcher m = PANEL.matcher(path);

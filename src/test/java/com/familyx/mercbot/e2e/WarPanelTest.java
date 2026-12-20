@@ -39,6 +39,7 @@ class WarPanelTest extends E2eTest {
 
     @Autowired TornKeyAuth auth;
     @Autowired WarPanelService web;
+    @Autowired com.familyx.mercbot.web.WarPanelRequests webRequests;
     @Autowired TargetRepository targetRepo;
     @Autowired ObjectMapper mapper;
 
@@ -181,7 +182,7 @@ class WarPanelTest extends E2eTest {
         try (ServerSocket s = new ServerSocket(0)) {
             port = s.getLocalPort();
         }
-        WarPanelServer server = new WarPanelServer(port, auth, web, mapper);
+        WarPanelServer server = new WarPanelServer(port, auth, web, webRequests, mapper);
         server.start();
         try {
             HttpClient http = HttpClient.newHttpClient();
@@ -208,5 +209,75 @@ class WarPanelTest extends E2eTest {
         } finally {
             server.stop();
         }
+    }
+
+    // ------------------------------------------------------------------ New contract from the war page
+
+    @Test
+    void protectFactionWithAWarComingIsPickedBeforeThenEveryone() throws Exception {
+        Instant warStart = Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS);
+        torn.rankedWar(BC, ENEMY, warStart);
+        var opts = webRequests.options(user(REQ));
+        assertThat(opts.get("inFaction")).isEqualTo(true);
+        assertThat(opts.get("enemyId")).isEqualTo(ENEMY);
+
+        var st = webRequests.start(user(REQ), "protect", "");
+        assertThat(st.get("targetMode")).as("as Discord: picked before the war").isEqualTo("WAR_SWITCH");
+        assertThat(st.get("denied")).as("nothing picked yet").isNotNull();
+
+        st = webRequests.update(user(REQ), mapper.createObjectNode().set("picked", mapper.createArrayNode().add(A)));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> q = (Map<String, Object>) st.get("quote");
+        assertThat(q).isNotNull();
+        assertThat(q.get("targetCount")).isEqualTo(1);
+        assertThat(q.get("attack")).as("Protect Faction always hospitalizes").isEqualTo("Hospitalize");
+
+        var placed = webRequests.accept(user(REQ));
+        assertThat(placed.get("placed")).isEqualTo(true);
+        Contract c = contracts.find(((Number) placed.get("id")).longValue()).orElseThrow();
+        assertThat(c.factionTarget()).isTrue();
+        assertThat(c.targetFactionId()).isEqualTo(BC);
+        assertThat(c.allMembersAt()).isEqualTo(warStart);
+        assertThat(targetRepo.forContract(c.id())).extracting(TargetRepository.BoardTarget::tornId).containsExactly(A);
+        assertThat((List<?>) web.me(user(REQ)).get("contracts")).as("shows in the strip").hasSize(1);
+    }
+
+    @Test
+    void attackFactionFillsInTheWarEnemyAndTakesChanges() throws Exception {
+        torn.faction(ENEMY, "Enemy Corp");
+        target(B + 10, "Eve", ENEMY);
+        target(B + 11, "Ezra", ENEMY);
+        torn.rankedWar(BC, ENEMY, Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
+        var st = webRequests.start(user(REQ), "attack", Long.toString(ENEMY));
+        assertThat(st.get("kind")).isEqualTo("attack");
+        assertThat(st.get("factionName")).isEqualTo("Enemy Corp");
+        assertThat(st.get("targetMode")).isEqualTo("ALL");
+        assertThat(st.get("quote")).isNotNull();
+
+        int silver = tierId("Silver");
+        var body = mapper.createObjectNode().put("tierId", silver);
+        body.putObject("conditions").put("status", "ONLINE").put("revivable", false).put("abroad", true).put("early", false);
+        st = webRequests.update(user(REQ), body);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> q = (Map<String, Object>) st.get("quote");
+        assertThat(q.get("tier")).isEqualTo("Silver");
+
+        var placed = webRequests.accept(user(REQ));
+        Contract c = contracts.find(((Number) placed.get("id")).longValue()).orElseThrow();
+        assertThat(c.tierId()).isEqualTo(silver);
+        assertThat(c.conditions().status()).isEqualTo(Choices.Status.ONLINE);
+        assertThat(c.conditions().allowOverseas()).isTrue();
+        assertThat(c.targetFactionId()).isEqualTo(ENEMY);
+    }
+
+    @Test
+    void badTimesAndAnExpiredDraftAreRefused() throws Exception {
+        torn.rankedWar(BC, ENEMY, Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
+        webRequests.start(user(REQ), "protect", "");
+        assertThatThrownBy(() -> webRequests.update(user(REQ), mapper.createObjectNode().put("start", "tomorrow")))
+                .isInstanceOf(WarPanelService.WebError.class).hasMessageContaining("12/12/2026 18:00");
+        webRequests.cancel(user(REQ));
+        assertThatThrownBy(() -> webRequests.accept(user(REQ)))
+                .isInstanceOf(WarPanelService.WebError.class).hasMessageContaining("expired");
     }
 }
