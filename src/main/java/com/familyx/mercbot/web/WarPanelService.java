@@ -53,6 +53,8 @@ public class WarPanelService {
     private final RequestService requests;
     private final TornLookups lookups;
     private final BotProperties props;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<net.dv8tion.jda.api.JDA> jda;
 
     public WarPanelService(ContractRepository contracts, DelegateRepository delegates, RequestRepositories requesters,
                            ControlPanelService panels, ControlPanelHandler handler, RequestService requests,
@@ -351,10 +353,27 @@ public class WarPanelService {
         return contracts.recentFor(u.tornId(), 5).stream().filter(Contract::mercMe).filter(Contract::open).findFirst();
     }
 
+    /**
+     * The request panel's own gate for this player, found from Torn: their linked Discord account
+     * (cached a day), then the same checks as in Discord (Verified role, blacklist).
+     */
     private Draft draft(TornUser u) throws Exception {
-        long discordId = requesters.requester(u.tornId()).map(RequestRepositories.Requester::discordId)
-                .orElseThrow(() -> new WebError(403, "Open the request panel in our Discord once first, so the bot "
-                        + "knows your Discord account."));
-        return requests.webDraft(u.tornId(), discordId);
+        long discordId = lookups.discordIdForTorn(u.tornId())
+                .orElseThrow(() -> new WebError(403, "Link your Discord account in Torn (Settings → Discord) first."));
+        net.dv8tion.jda.api.entities.Member member = null;
+        var api = jda.getIfAvailable();
+        var guild = api == null ? null : api.getGuildById(props.guildId());
+        if (guild != null) {
+            try {
+                member = guild.retrieveMemberById(discordId).complete();
+            } catch (Exception e) {
+                throw new WebError(403, "Join our Discord first, then try again.");
+            }
+        }
+        var gate = requests.gate(discordId, member);
+        if (gate instanceof RequestService.Gate.Blocked b) {
+            throw new WebError(403, b.reason());
+        }
+        return ((RequestService.Gate.Ok) gate).draft();
     }
 }

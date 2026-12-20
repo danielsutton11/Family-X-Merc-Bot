@@ -673,22 +673,6 @@ public class RequestService {
         return quote(d);
     }
 
-    /** The draft for a player identified by their Torn ID (the war page), with their Discord account. */
-    public Draft webDraft(long tornId, long discordId) throws Exception {
-        Player p = torn.player(tornId);
-        Draft d = new Draft();
-        d.requesterDiscordId = discordId;
-        d.requesterTornId = p.id();
-        d.requesterName = p.name();
-        d.requesterFactionId = p.factionId();
-        d.requesterRevivable = p.revivable();
-        if (p.factionId() != null) {
-            d.requesterFactionName = factions.find(p.factionId()).map(FamilyFaction::name)
-                    .orElseGet(() -> safeFactionName(p.factionId()));
-        }
-        return d;
-    }
-
     /** Merc me: the requester is the only target, always Gold, one hit (scope doc 4.1, scenario F). */
     public void prepareMercMe(Draft d) {
         d.mercMe = true;

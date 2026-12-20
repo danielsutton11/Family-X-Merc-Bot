@@ -150,7 +150,6 @@ class WarPanelTest extends E2eTest {
 
     @Test
     void mercMeWithNoProtectContractOpensAHitMe() throws Exception {
-        requests.gate(REQ_D, null); // they've used the request panel before
         var what = web.mercMe(user(REQ));
         assertThat(what.get("kind")).isEqualTo("hitme");
         assertThat(web.mercMeGo(user(REQ), "hitme")).contains("is live");
@@ -161,9 +160,11 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
-    void mercMeNeedsTheirDiscordLinkFirst() throws Exception {
-        assertThatThrownBy(() -> web.mercMe(user(REQ))).isInstanceOf(WarPanelService.WebError.class)
-                .hasMessageContaining("request panel");
+    void mercMeFindsTheirDiscordFromTornAndNeedsALink() throws Exception {
+        assertThat(web.mercMe(user(OTHER)).get("kind")).as("never used the request panel").isEqualTo("hitme");
+        target(B + 1, "Unlinked", BC);
+        assertThatThrownBy(() -> web.mercMe(user(B + 1))).isInstanceOf(WarPanelService.WebError.class)
+                .hasMessageContaining("Link your Discord");
     }
 
     @Test
