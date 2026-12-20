@@ -483,4 +483,43 @@ class BoardsAndClaimsTest extends E2eTest {
         org.mockito.Mockito.verify(pings, org.mockito.Mockito.never()).startingToday(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong());
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.familyx.mercbot.board.TargetRepository targetRepo;
+
+    private String rowVersion(Contract c, long tornId) {
+        return jdbc.sql("SELECT xmin::text FROM contract_target WHERE contract_id = ? AND target_torn_id = ?")
+                .params(c.id(), tornId).query(String.class).single();
+    }
+
+    @Test
+    void anUnchangedStatusFromTornIsntSavedAgain() {
+        Contract c = gold(TAMSIN);
+        watch(); // first read: saved
+        String saved = rowVersion(c, TAMSIN);
+        watch(); // the same status again
+        assertThat(rowVersion(c, TAMSIN)).as("row not rewritten").isEqualTo(saved);
+
+        torn.status(TAMSIN, "Hospital", Instant.now().plus(Duration.ofMinutes(30)), null);
+        watch();
+        assertThat(rowVersion(c, TAMSIN)).as("a change is saved").isNotEqualTo(saved);
+        assertThat(rowsOn("Gold")).isEmpty();
+    }
+
+    @Test
+    void eachRunningTargetCarriesItsOwnContractsTargetCount() {
+        Contract two = gold(TAMSIN, GRIMLY);
+        Contract one = gold(OSKAR);
+        jdbc.sql("UPDATE contract_target SET roster_status = 'LEFT' WHERE contract_id = ? AND target_torn_id = ?")
+                .params(two.id(), GRIMLY).update(); // left targets don't count
+        Contract three = gold(TAMSIN, GRIMLY, OSKAR);
+        var counts = new java.util.HashMap<Long, Integer>();
+        for (var t : targetRepo.running()) {
+            counts.merge(t.contractId(), t.targetCount(), (a, b) -> {
+                assertThat(a).as("same count on every row of a contract").isEqualTo(b);
+                return a;
+            });
+        }
+        assertThat(counts).containsEntry(two.id(), 1).containsEntry(one.id(), 1).containsEntry(three.id(), 3);
+    }
 }

@@ -197,7 +197,7 @@ public class TargetWatcher {
                     m.has("level") ? m.path("level").asInt() : null, text(m.path("name")),
                     TornState.inHospitalAbroad(m.path("status").path("state").asText(null),
                             text(m.path("status").path("description"))));
-            targets.updateState(t.id(), s, availableAt(t, s, inWar, now), inWar);
+            targets.updateStateIfChanged(t, s, availableAt(t, s, inWar, now), inWar);
             wentIntoHospital(t, s, now);
         }
     }
@@ -217,7 +217,7 @@ public class TargetWatcher {
                 p.has("level") ? p.path("level").asInt() : null, text(p.path("name")),
                 TornState.inHospitalAbroad(p.path("status").path("state").asText(null),
                         text(p.path("status").path("description"))));
-        targets.updateState(t.id(), s, availableAt(t, s, false, now), false);
+        targets.updateStateIfChanged(t, s, availableAt(t, s, false, now), false);
         wentIntoHospital(t, s, now);
     }
 

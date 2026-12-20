@@ -79,14 +79,17 @@ public class TargetRepository {
                 .query(Long.class).list());
     }
 
-    /** Targets of contracts that are live or paused right now (inside their time window). */
+    /**
+     * Targets of contracts that are live or paused right now (inside their time window). Every active
+     * target of each included contract is in the result, so its target count is counted over the
+     * result in one pass (was a separate count for every row).
+     */
     public List<BoardTarget> running() {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
                                c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
-                               (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
-                                    AND x.roster_status = 'ACTIVE') AS target_count,
+                               count(*) OVER (PARTITION BY ct.contract_id) AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
                                     AND o.used_hit_id IS NULL) AS has_override
                         FROM contract_target ct JOIN contract c ON c.id = ct.contract_id
@@ -102,8 +105,7 @@ public class TargetRepository {
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
                                c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
-                               (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
-                                    AND x.roster_status = 'ACTIVE') AS target_count,
+                               count(*) OVER (PARTITION BY ct.contract_id) AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
                                     AND o.used_hit_id IS NULL) AS has_override
                         FROM contract_target ct JOIN contract c ON c.id = ct.contract_id
@@ -181,6 +183,32 @@ public class TargetRepository {
                 .query((org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getLong("target_torn_id"),
                         rs.getLong("id")));
         return out;
+    }
+
+    /**
+     * Saves a target's status from Torn, unless it's exactly what {@code before} (the row as just
+     * read) already says: most reads find nothing changed, and each save rewrites the row.
+     */
+    public void updateStateIfChanged(BoardTarget before, TornState s, Instant availableAt, boolean inRankedWar) {
+        if (!sameState(before, s, availableAt, inRankedWar)) {
+            updateState(before.id(), s, availableAt, inRankedWar);
+        }
+    }
+
+    /** Whether saving {@code s} would leave the row as it is ({@code level} and {@code name} keep their value when null). */
+    static boolean sameState(BoardTarget b, TornState s, Instant availableAt, boolean inRankedWar) {
+        return java.util.Objects.equals(b.lastState(), s.state())
+                && java.util.Objects.equals(b.statusUntil(), s.until())
+                && java.util.Objects.equals(b.statusDetails(), s.details())
+                && java.util.Objects.equals(b.revivable(), s.revivable())
+                && java.util.Objects.equals(b.earlyDischarge(), s.earlyDischarge())
+                && java.util.Objects.equals(b.lastActionAt(), s.lastActionAt())
+                && java.util.Objects.equals(b.lastActionStatus(), s.lastActionStatus())
+                && (s.level() == null || s.level().equals(b.level()))
+                && (s.name() == null || s.name().equals(b.name()))
+                && java.util.Objects.equals(b.availableAt(), availableAt)
+                && b.inRankedWar() == inRankedWar
+                && b.hospitalAbroad() == s.hospitalAbroad();
     }
 
     public void updateState(long id, TornState s, Instant availableAt, boolean inRankedWar) {
