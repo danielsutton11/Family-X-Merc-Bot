@@ -1,0 +1,360 @@
+package com.familyx.mercbot.web;
+
+import com.familyx.mercbot.config.BotProperties;
+import com.familyx.mercbot.contract.ControlPanelService;
+import com.familyx.mercbot.contract.DelegateRepository;
+import com.familyx.mercbot.discord.handlers.ControlPanelHandler;
+import com.familyx.mercbot.request.ContractRepository;
+import com.familyx.mercbot.request.ContractRepository.Contract;
+import com.familyx.mercbot.request.Draft;
+import com.familyx.mercbot.request.Pricing;
+import com.familyx.mercbot.request.RequestRepositories;
+import com.familyx.mercbot.request.RequestService;
+import com.familyx.mercbot.request.TornLookups;
+import com.familyx.mercbot.web.TornKeyAuth.TornUser;
+import com.fasterxml.jackson.databind.JsonNode;
+import net.dv8tion.jda.api.components.selections.StringSelectMenu;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The war panel userscript's side of the bot: which contracts a player controls for their
+ * faction's war, the control panel as data, and the panel's actions (through the same handler the
+ * Discord panel uses). Only the requester and their delegates can see or change a contract here.
+ */
+@Service
+public class WarPanelService {
+
+    /** A refusal the script shows as it is (HTTP status and message). */
+    public static class WebError extends RuntimeException {
+        final int status;
+
+        public WebError(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    private static final Set<String> FORMS = Set.of("conditions", "start", "tier", "members", "override", "unoverride",
+            "delegate");
+
+    private final ContractRepository contracts;
+    private final DelegateRepository delegates;
+    private final RequestRepositories requesters;
+    private final ControlPanelService panels;
+    private final ControlPanelHandler handler;
+    private final RequestService requests;
+    private final TornLookups lookups;
+    private final BotProperties props;
+
+    public WarPanelService(ContractRepository contracts, DelegateRepository delegates, RequestRepositories requesters,
+                           ControlPanelService panels, ControlPanelHandler handler, RequestService requests,
+                           TornLookups lookups, BotProperties props) {
+        this.contracts = contracts;
+        this.delegates = delegates;
+        this.requesters = requesters;
+        this.panels = panels;
+        this.handler = handler;
+        this.requests = requests;
+        this.lookups = lookups;
+        this.props = props;
+    }
+
+    // ------------------------------------------------------------------ which contracts
+
+    /**
+     * The player's open faction contracts for their war: protecting their own faction, or against
+     * the faction they're at war with (or about to be).
+     */
+    public List<Contract> warContracts(TornUser u) {
+        if (u.factionId() == null) {
+            return List.of();
+        }
+        Long opponent = lookups.war(u.factionId()).map(w -> w.opponentId()).orElse(null);
+        return contracts.openControlledBy(u.tornId()).stream()
+                .filter(c -> c.factionTarget() && c.targetFactionId() != null)
+                .filter(c -> c.targetFactionId().equals(u.factionId()) || c.targetFactionId().equals(opponent))
+                .toList();
+    }
+
+    public Map<String, Object> me(TornUser u) {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Contract c : warContracts(u)) {
+            list.add(Map.of("id", c.id(), "ref", c.ref(), "target", c.targetFactionName() == null ? "Faction"
+                    : c.targetFactionName(), "defensive", c.targetFactionId().equals(u.factionId())));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tornId", u.tornId());
+        out.put("name", u.name());
+        out.put("contracts", list);
+        return out;
+    }
+
+    /** The Discord account acting for this player on the contract: as requester, else as delegate. */
+    long actingAs(Contract c, TornUser u) {
+        if (c.requesterId() == u.tornId()) {
+            return requesters.requester(u.tornId()).map(RequestRepositories.Requester::discordId)
+                    .orElseThrow(() -> new WebError(403, "Your Discord account isn't linked to this contract."));
+        }
+        return delegates.forContract(c.id()).stream().filter(d -> d.tornId() == u.tornId()).findFirst()
+                .map(DelegateRepository.Delegate::discordId)
+                .orElseThrow(() -> new WebError(403, "Only the requester and their delegates can use this contract."));
+    }
+
+    Contract contract(long id, TornUser u) {
+        Contract c = contracts.find(id).orElseThrow(() -> new WebError(404, "That contract doesn't exist."));
+        actingAs(c, u);
+        return c;
+    }
+
+    // ------------------------------------------------------------------ the panel
+
+    public Map<String, Object> panel(long id, TornUser u) {
+        Contract c = contract(id, u);
+        var drawn = panels.render(c);
+        var embed = drawn.getEmbeds().get(0);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", c.id());
+        out.put("ref", c.ref());
+        out.put("status", c.status());
+        out.put("open", c.open());
+        String author = embed.getAuthor() == null ? "" : embed.getAuthor().getName();
+        out.put("state", author.replaceFirst("^CONTRACT \\S+ · ", ""));
+        out.put("title", embed.getTitle());
+        out.put("description", embed.getDescription() == null ? "" : embed.getDescription().strip());
+        out.put("colour", embed.getColorRaw());
+        out.put("role", c.requesterId() == u.tornId() ? "requester" : "delegate");
+        out.put("tier", embed.getTitle() == null ? "" : embed.getTitle().replaceFirst(".* · ", ""));
+        out.put("target", c.targetFactionName() == null ? "Faction" : c.targetFactionName());
+        out.put("summary", panels.summary(c));
+        out.put("thread", c.threadId() == null ? null
+                : "https://discord.com/channels/" + props.guildId() + "/" + c.threadId());
+        List<Map<String, Object>> fields = new ArrayList<>();
+        for (var f : embed.getFields()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", f.getName() == null ? "" : f.getName());
+            m.put("value", f.getValue() == null ? "" : f.getValue().strip());
+            m.put("inline", f.isInline());
+            fields.add(m);
+        }
+        out.put("fields", fields);
+        out.put("actions", actions(drawn));
+        out.put("at", Instant.now().toString());
+        return out;
+    }
+
+    /** The panel's Manage menu, as Discord draws it right now (what can be done depends on the state). */
+    static List<Map<String, String>> actions(net.dv8tion.jda.api.utils.messages.MessageEditData drawn) {
+        List<Map<String, String>> out = new ArrayList<>();
+        for (var top : drawn.getComponents()) {
+            for (var child : top.asActionRow().getComponents()) {
+                if (child instanceof StringSelectMenu menu && menu.getCustomId().contains("manage")) {
+                    for (var o : menu.getOptions()) {
+                        Map<String, String> m = new LinkedHashMap<>();
+                        m.put("value", o.getValue());
+                        m.put("label", o.getLabel());
+                        m.put("description", o.getDescription() == null ? "" : o.getDescription());
+                        m.put("emoji", o.getEmoji() == null ? "" : o.getEmoji().getFormatted());
+                        out.add(m);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private boolean offered(Contract c, String action) {
+        return actions(panels.render(c)).stream().anyMatch(a -> a.get("value").equals(action));
+    }
+
+    // ------------------------------------------------------------------ forms (what each modal shows)
+
+    public Object form(long id, String action, TornUser u) throws Exception {
+        Contract c = contract(id, u);
+        long user = actingAs(c, u);
+        if (!FORMS.contains(action) || !offered(c, formAction(action))) {
+            throw new WebError(400, "That can't be changed on " + c.ref() + " now.");
+        }
+        return switch (action) {
+            case "conditions" -> Map.of("conditions", handler.webConditions(c),
+                    "hospitalize", c.attack() == com.familyx.mercbot.request.Choices.Attack.HOSPITALIZE);
+            case "start" -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("start", c.startsAt() == null ? null : java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                        .withZone(java.time.ZoneOffset.UTC).format(c.startsAt()));
+                yield m;
+            }
+            case "tier" -> Map.of("tiers", handler.webTiers(c));
+            case "members" -> handler.webMembers(c, user);
+            case "override" -> handler.webOverrides(c);
+            case "unoverride" -> Map.of("targets", handler.webOverrides(c).targets().stream()
+                    .filter(ControlPanelHandler.WebTarget::hasOverride).toList());
+            case "delegate" -> {
+                var d = handler.webDelegates(c, user);
+                // Discord IDs are bigger than JavaScript numbers can hold exactly, so they go as text.
+                List<Map<String, Object>> people = new ArrayList<>();
+                for (var p : d.people()) {
+                    people.add(Map.of("id", Long.toString(p.discordId()), "tornId", p.tornId(),
+                            "name", p.name() == null ? "Player " + p.tornId() : p.name(), "chosen", p.chosen()));
+                }
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("factionName", d.factionName());
+                m.put("people", people);
+                m.put("invite", d.invite());
+                yield m;
+            }
+            default -> throw new WebError(400, "Unknown option.");
+        };
+    }
+
+    /** The Manage menu's value for a form or action. */
+    static String formAction(String action) {
+        return switch (action) {
+            case "conditions" -> "edit";
+            default -> action;
+        };
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    public String act(long id, String action, JsonNode body, TornUser u) {
+        Contract c = contract(id, u);
+        long user = actingAs(c, u);
+        if (!c.open()) {
+            throw new WebError(409, c.ref() + " has finished, so it can't be changed.");
+        }
+        if (!offered(c, formAction(action))) {
+            throw new WebError(409, "That can't be done on " + c.ref() + " now.");
+        }
+        String out = switch (action) {
+            case "pause" -> handler.webPause(c, user, true);
+            case "resume" -> handler.webPause(c, user, false);
+            case "end" -> handler.webEnd(c, user);
+            case "cancel" -> handler.webCancel(c, user);
+            case "conditions" -> handler.webSaveConditions(c, user, new ControlPanelHandler.WebConditions(
+                    body.path("status").asText(""), body.path("awayMinutes").asInt(0), body.path("revivable").asBoolean(false),
+                    body.path("early").isBoolean() ? body.path("early").asBoolean() : null, body.path("abroad").asBoolean(false),
+                    body.path("hits").isNumber() ? body.path("hits").asInt() : null,
+                    body.path("end").isTextual() ? body.path("end").asText() : null));
+            case "start" -> handler.changeStart(c, body.path("start").asText("").trim(), user).replace("**", "");
+            case "tier" -> handler.webTier(c, user, body.path("tierId").asInt(0));
+            case "members" -> {
+                List<Long> chosen = new ArrayList<>();
+                body.path("chosen").forEach(n -> chosen.add(n.asLong()));
+                yield handler.webSaveMembers(c, user, body.path("mode").asText(""), chosen);
+            }
+            case "override" -> handler.webOverride(c, user, body.path("rowId").isNumber() ? body.path("rowId").asLong() : null,
+                    body.path("who").asText(""), body.path("stricken").asBoolean(false));
+            case "unoverride" -> handler.webUnoverride(c, user, body.path("rowId").asLong(0));
+            case "delegate" -> {
+                List<Long> ids = new ArrayList<>();
+                body.path("ids").forEach(n -> {
+                    try {
+                        ids.add(Long.parseLong(n.asText()));
+                    } catch (NumberFormatException ignored) {
+                        // not a Discord ID: left out
+                    }
+                });
+                yield handler.webSaveDelegates(c, user, ids);
+            }
+            default -> throw new WebError(400, "Unknown option.");
+        };
+        if (out.startsWith("❌")) {
+            throw new WebError(422, out.substring(1).strip());
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ Merc Me
+
+    /** The contract protecting the player's own faction that they control, if there is one. */
+    Optional<Contract> defensive(TornUser u) {
+        return warContracts(u).stream().filter(c -> c.targetFactionId().equals(u.factionId()))
+                .filter(c -> "ACTIVE".equals(c.status()) || "PAUSED".equals(c.status())).findFirst();
+    }
+
+    /** What Merc Me would do now, for the confirm box. */
+    public Map<String, Object> mercMe(TornUser u) throws Exception {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Optional<Contract> own = defensive(u);
+        if (own.isPresent()) {
+            Contract c = own.get();
+            out.put("kind", "override");
+            out.put("ref", c.ref());
+            out.put("tier", panels.render(c).getEmbeds().get(0).getTitle().replaceFirst(".* · ", ""));
+            out.put("perHit", Pricing.discounted(c.unitPrice(), c.discountPct()));
+            return out;
+        }
+        Optional<Contract> live = liveHitMe(u);
+        if (live.isPresent()) {
+            out.put("kind", "none");
+            out.put("reason", "Your Hit Me " + live.get().ref() + " is already live.");
+            return out;
+        }
+        Draft d = draft(u);
+        var q = requests.webHitMeQuote(d);
+        if (q instanceof RequestService.QuoteResult.Ready r) {
+            out.put("kind", "hitme");
+            out.put("tier", r.quote().tier().name());
+            out.put("perHit", r.quote().perHit());
+            out.put("hits", d.hits);
+        } else {
+            out.put("kind", "none");
+            out.put("reason", q instanceof RequestService.QuoteResult.Denied den ? den.reason() : "Hit Me isn't available.");
+        }
+        return out;
+    }
+
+    /** Does what the confirm box said ({@code expect}), or refuses if that's changed since. */
+    public String mercMeGo(TornUser u, String expect) throws Exception {
+        Optional<Contract> own = defensive(u);
+        if (own.isPresent()) {
+            if (!"override".equals(expect)) {
+                throw new WebError(409, "Your faction's contract " + own.get().ref() + " has just started. Try again.");
+            }
+            Contract c = own.get();
+            String out = handler.webOverrideSelf(c, actingAs(c, u), u.tornId(), u.name(), u.level(), u.factionId());
+            if (out.startsWith("❌")) {
+                throw new WebError(422, out.substring(1).strip());
+            }
+            return out;
+        }
+        if (!"hitme".equals(expect)) {
+            throw new WebError(409, "Your faction's contract isn't running any more. Try again.");
+        }
+        Optional<Contract> live = liveHitMe(u);
+        if (live.isPresent()) {
+            throw new WebError(409, "Your Hit Me " + live.get().ref() + " is already live.");
+        }
+        Draft d = draft(u);
+        var q = requests.webHitMeQuote(d);
+        if (!(q instanceof RequestService.QuoteResult.Ready r)) {
+            throw new WebError(422, q instanceof RequestService.QuoteResult.Denied den ? den.reason() : "Hit Me isn't available.");
+        }
+        var result = requests.accept(d, r.quote(), d.requesterDiscordId);
+        return switch (result) {
+            case RequestService.AcceptResult.Placed p -> "🎯 Hit Me " + p.contract().ref() + " is live. When a Gold merc "
+                    + "hits you, pay them $" + String.format("%,d", r.quote().perHit()) + " directly in Torn. They'll message you.";
+            case RequestService.AcceptResult.Denied den -> throw new WebError(422, den.reason());
+            default -> throw new WebError(409, "That quote expired. Try again.");
+        };
+    }
+
+    private Optional<Contract> liveHitMe(TornUser u) {
+        return contracts.recentFor(u.tornId(), 5).stream().filter(Contract::mercMe).filter(Contract::open).findFirst();
+    }
+
+    private Draft draft(TornUser u) throws Exception {
+        long discordId = requesters.requester(u.tornId()).map(RequestRepositories.Requester::discordId)
+                .orElseThrow(() -> new WebError(403, "Open the request panel in our Discord once first, so the bot "
+                        + "knows your Discord account."));
+        return requests.webDraft(u.tornId(), discordId);
+    }
+}

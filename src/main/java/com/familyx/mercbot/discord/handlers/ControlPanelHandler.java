@@ -1209,6 +1209,359 @@ public class ControlPanelHandler implements InteractionHandler {
         return new Screen(eb.build(), rows);
     }
 
+    // ------------------------------------------------------------------ war panel userscript
+    //
+    // The same actions as the panel's buttons and menus, for the Torn war page script. {@code user} is
+    // the Discord account of the requester or delegate (found from their Torn ID), so feed lines,
+    // thread notes and audit read exactly as if they'd used the panel in Discord. Messages starting
+    // with ❌ are refusals; nothing was changed.
+
+    public String webPause(Contract c, long user, boolean pause) {
+        if (pause) {
+            stops.beforeStop(c.id());
+        }
+        if (!(pause ? contracts.setStatus(c.id(), List.of("ACTIVE"), "PAUSED")
+                : contracts.setStatus(c.id(), List.of("PAUSED"), "ACTIVE"))) {
+            return pause ? "❌ Only a live contract can be paused." : "❌ Only a paused contract can be resumed.";
+        }
+        String live = "";
+        if (pause) {
+            live = stops.afterStop(c, false, by(c, user));
+        } else {
+            stops.resumed(c.id());
+        }
+        feed.contract(c, pause ? "⏸️" : "▶️", (pause ? "paused by " : "resumed by ") + by(c, user),
+                (pause ? "off the boards until resumed" : "back on the boards") + (live.isEmpty() ? "" : " · " + live));
+        noteChange(c, user, pause ? "paused it" : "resumed it");
+        changed(c.id());
+        return pause ? "⏸️ " + c.ref() + " is paused." : "▶️ " + c.ref() + " is back on the boards.";
+    }
+
+    public String webEnd(Contract c, long user) {
+        stops.beforeStop(c.id());
+        if (!contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "ENDED")) {
+            return "❌ That contract isn't running any more.";
+        }
+        String live = stops.afterStop(c, true, by(c, user));
+        feed.contract(c, "⏹️", "ended early by " + by(c, user), feed.hitsLanded(c) + (live.isEmpty() ? "" : " · " + live));
+        noteChange(c, user, "ended it");
+        invoices.getObject().contractEnded(c);
+        changed(c.id());
+        return "⏹️ " + c.ref() + " has ended. No more hits will count"
+                + (live.isEmpty() ? "." : ", except from mercs who had already claimed a target (" + live + ").");
+    }
+
+    public String webCancel(Contract c, long user) {
+        boolean wasPending = "PENDING_APPROVAL".equals(c.status());
+        if (contracts.cancelIfNoAcceptedHits(c.id(), List.of("PENDING_APPROVAL", "ACTIVE", "PAUSED"))) {
+            if (wasPending) {
+                removeApprovalCard(c);
+            } else {
+                feed.contract(c, "✖️", "cancelled by " + by(c, user), "nothing billed");
+                noteChange(c, user, "cancelled it");
+            }
+            changed(c.id());
+            return "✖️ " + c.ref() + " is cancelled. Nothing is billed.";
+        }
+        return contracts.hitStats(c.id()).accepted() > 0
+                ? "❌ A hit has already been accepted, so this contract can't be cancelled. Use End now."
+                : "❌ That contract can't be cancelled now.";
+    }
+
+    /** What the conditions modal shows: the contract's settings now. */
+    public record WebConditions(String status, int awayMinutes, boolean revivable, Boolean early, boolean abroad,
+                                Integer hits, String end) { }
+
+    public WebConditions webConditions(Contract c) {
+        Conditions k = c.conditions();
+        return new WebConditions(k.status().name(), k.status() == Status.AWAY ? k.awayMinutes() : Conditions.DEFAULT_AWAY_MINUTES,
+                k.allowRevivable(), c.attack() == Attack.HOSPITALIZE ? k.allowEarlyDischarge() : null, k.allowOverseas(),
+                c.mode() == Mode.HITS ? (c.hitsPerTarget() == null ? 1 : c.hitsPerTarget()) : null,
+                c.mode() == Mode.HITS || c.endsAt() == null ? null : INPUT.format(c.endsAt().atOffset(ZoneOffset.UTC)));
+    }
+
+    /** Saves the conditions modal: everything checked first, then saved together. */
+    public String webSaveConditions(Contract c, WebConditions in) {
+        Status s;
+        try {
+            s = Status.valueOf(in.status());
+        } catch (Exception e) {
+            return "❌ Pick a status.";
+        }
+        if (s == Status.AWAY && (in.awayMinutes() < 1 || in.awayMinutes() > 1440)) {
+            return "❌ Enter a whole number of minutes from 1 to 1440.";
+        }
+        boolean hitsMode = c.mode() == Mode.HITS;
+        if (hitsMode && (in.hits() == null || in.hits() < 1 || in.hits() > 100)) {
+            return "❌ Hits should be a number from 1 to 100.";
+        }
+        Instant end = null;
+        if (!hitsMode && in.end() != null && !in.end().isBlank() && !"none".equalsIgnoreCase(in.end().trim())) {
+            try {
+                end = LocalDateTime.parse(in.end().trim(), INPUT).toInstant(ZoneOffset.UTC);
+            } catch (DateTimeParseException e) {
+                return "❌ Times should look like 12/12/2026 18:00 (TCT).";
+            }
+            if (!end.isAfter(Instant.now())) {
+                return "❌ The end has to be in the future. Use End now to stop it straight away.";
+            }
+        }
+        Conditions k = c.conditions().withStatus(s, s == Status.AWAY ? in.awayMinutes() : Conditions.DEFAULT_AWAY_MINUTES)
+                .withRevivable(in.revivable()).withOverseas(in.abroad());
+        if (c.attack() == Attack.HOSPITALIZE && in.early() != null) {
+            k = k.withEarlyDischarge(in.early());
+        }
+        contracts.updateConditions(c.id(), k);
+        if (hitsMode) {
+            contracts.updateHits(c.id(), in.hits());
+        } else {
+            contracts.updateEnd(c.id(), end);
+        }
+        return "✅ Saved.";
+    }
+
+    /** As {@link #webSaveConditions}, noting the change like the panel does. */
+    public String webSaveConditions(Contract c, long user, WebConditions in) {
+        String out = webSaveConditions(c, in);
+        if (out.startsWith("✅")) {
+            noteChange(c, user, "changed the conditions");
+            changed(c.id());
+        }
+        return out;
+    }
+
+    public record WebTier(int id, String name, long perHit) { }
+
+    public List<WebTier> webTiers(Contract c) {
+        return tierSwitch.options(c).stream().map(o -> new WebTier(o.tier().id(), o.tier().name(), o.perHit())).toList();
+    }
+
+    public String webTier(Contract c, long user, int tierId) {
+        if (!com.familyx.mercbot.contract.TierSwitch.canSwitch(c) || webTiers(c).stream().noneMatch(t -> t.id() == tierId)) {
+            return "❌ That tier isn't available.";
+        }
+        var out = tierSwitch.switchTo(c.id(), tierId, user, by(c, user));
+        if (!out.ok()) {
+            return "❌ " + out.message();
+        }
+        noteChange(c, user, "changed the tier: " + out.message());
+        changed(c.id());
+        return "🔀 " + out.message();
+    }
+
+    /** Choose members: the modes on offer, the current one, and who can be ticked. */
+    public record WebMember(long tornId, String name, Integer level, boolean chosen) { }
+    public record WebMembers(List<String> modes, String mode, String warStart, List<WebMember> members) { }
+
+    public WebMembers webMembers(Contract c, long user) {
+        String key = pickKey(c, user);
+        rosters.remove(key); // read the faction afresh, as Next: pick members does
+        modes.remove(key);
+        picks.remove(key);
+        Instant warStart = warStartFor(c);
+        List<String> on = new ArrayList<>();
+        if (warStart != null) {
+            on.add(WAR.name());
+        }
+        on.add(ALL.name());
+        on.add(PICKED.name());
+        java.util.Set<Long> chosen = chosenNow(c);
+        List<WebMember> list = pickable(c, user).stream()
+                .map(m -> new WebMember(m.tornId(), m.name(), m.level(), chosen.contains(m.tornId()))).toList();
+        return new WebMembers(on, modeFor(c, user, warStart).name(),
+                warStart == null ? null : SHOW.format(warStart) + " TCT", list);
+    }
+
+    public String webSaveMembers(Contract c, long user, String modeName, java.util.Collection<Long> picked) {
+        com.familyx.mercbot.request.Choices.TargetMode mode;
+        try {
+            mode = com.familyx.mercbot.request.Choices.TargetMode.valueOf(modeName);
+        } catch (Exception e) {
+            return "❌ Pick who to target.";
+        }
+        if (!c.factionTarget()) {
+            return "❌ Only faction contracts have members to choose.";
+        }
+        Instant warStart = warStartFor(c);
+        if (mode == WAR && warStart == null) {
+            return "❌ There's no war coming for that option.";
+        }
+        String key = pickKey(c, user);
+        int before = targets.members(c.id()).stream().filter(TargetRepository.Member::chosen).toList().size();
+        String was = c.allMembers() ? "all " + before : before + " chosen";
+        if (mode == ALL) {
+            targets.allMembersAgain(c.id());
+            contracts.clearAllMembersAt(c.id());
+            memberNote(c, user, "now targets every member of " + faction(c));
+            changed(c.id());
+            return "👥 " + c.ref() + " targets every member of " + faction(c) + ".";
+        }
+        java.util.Set<Long> chosen = new java.util.HashSet<>(picked == null ? List.of() : picked);
+        java.util.Set<Long> allowed = new java.util.HashSet<>();
+        pickable(c, user).forEach(m -> allowed.add(m.tornId())); // loads the roster if it isn't loaded
+        chosen.retainAll(allowed);
+        if (chosen.isEmpty()) {
+            return "❌ Pick at least one member.";
+        }
+        choose(c, chosen, rosters.getOrDefault(key, List.of()));
+        rosters.remove(key);
+        if (mode == WAR) {
+            contracts.setAllMembersAt(c.id(), warStart);
+        } else {
+            contracts.clearAllMembersAt(c.id());
+        }
+        String what = chosen.size() + " picked member" + (chosen.size() == 1 ? "" : "s") + " of " + faction(c)
+                + (mode == WAR ? ", then every member from " + SHOW.format(warStart) + " TCT" : "");
+        memberNote(c, user, "now targets " + what + " (was " + was + ")");
+        changed(c.id());
+        return "👥 " + c.ref() + " now targets " + what + ". Price and discount unchanged.";
+    }
+
+    /** Hit specific user: the targets, and the Stricken (Gold) option when the contract is below it. */
+    public record WebTarget(long rowId, long tornId, String name, Integer level, boolean hasOverride) { }
+    public record WebOverrides(List<WebTarget> targets, String tierName, long perHit, WebTier stricken) { }
+
+    public WebOverrides webOverrides(Contract c) {
+        var gold = strickenTierFor(c);
+        return new WebOverrides(targets.forContract(c.id()).stream()
+                .map(t -> new WebTarget(t.id(), t.tornId(), nameOf(t), t.level(), t.hasOverride())).toList(),
+                tiers.find(c.tierId()).map(com.familyx.mercbot.tier.TierRepository.Tier::name).orElse("this tier"),
+                com.familyx.mercbot.request.Pricing.discounted(c.unitPrice(), c.discountPct()),
+                gold.map(g -> new WebTier(g.id(), g.name(), tierSwitch.option(c, g).perHit())).orElse(null));
+    }
+
+    /** Adds a one-off hit on a target row, or on a player typed as an ID, name or link. */
+    public String webOverride(Contract c, long user, Long rowId, String who, boolean stricken) {
+        if (c.mercMe()) {
+            return "❌ Hit Me contracts have no overrides.";
+        }
+        List<BoardTarget> list = targets.forContract(c.id());
+        BoardTarget t;
+        if (rowId != null) {
+            t = list.stream().filter(x -> x.id() == rowId).findFirst().orElse(null);
+            if (t == null) {
+                return "❌ That member is no longer a target.";
+            }
+        } else {
+            Object found = findTarget(who, list);
+            if (!(found instanceof BoardTarget bt)) {
+                return "❌ " + found;
+            }
+            t = bt;
+        }
+        if (t.hasOverride()) {
+            return "📌 " + nameOf(t) + " already has a one-off hit waiting.";
+        }
+        Integer tierId = null;
+        if (stricken) {
+            var gold = strickenTierFor(c);
+            if (gold.isEmpty()) {
+                return "❌ A Stricken hit isn't available on this contract.";
+            }
+            tierId = gold.get().id();
+        }
+        var embed = overrideAdded(c, t, tierId);
+        return embed.getTitle().replace("  ", " ");
+    }
+
+    public String webUnoverride(Contract c, long user, long rowId) {
+        Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.id() == rowId).findFirst();
+        String name = t.map(ControlPanelHandler::nameOf).orElse("that member");
+        if (!targets.removeOverride(rowId)) {
+            return "❌ " + name + "'s override was already used or removed.";
+        }
+        noteChange(c, user, "removed the override on " + name);
+        changed(c.id());
+        return "📌 Override removed: " + name + ". They're back to the contract's normal conditions.";
+    }
+
+    /**
+     * Merc Me from the war page on a contract protecting the player's own faction: they become a
+     * target if they aren't one, with a one-off hit at the contract's tier and rate.
+     */
+    public String webOverrideSelf(Contract c, long user, long tornId, String name, Integer level, long factionId) {
+        Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.tornId() == tornId).findFirst();
+        if (t.isEmpty()) {
+            targets.addMember(c.id(), tornId, name, level, factionId,
+                    c.mode() == Mode.HITS ? c.hitsPerTarget() : null);
+            t = targets.forContract(c.id()).stream().filter(x -> x.tornId() == tornId).findFirst();
+            if (t.isEmpty()) {
+                return "❌ Couldn't add you to " + c.ref() + ".";
+            }
+        }
+        if (t.get().hasOverride()) {
+            return "📌 You already have a one-off hit waiting on " + c.ref() + ".";
+        }
+        overrideAdded(c, t.get(), null);
+        threads.note(c, "MERC_ME", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
+                .setDescription("🎯 " + nameOf(t.get()) + " asked to be hit (Merc Me on the war page): one hit allowed.")
+                .build(), java.time.Duration.ofDays(1));
+        return "🎯 One hit allowed on you on " + c.ref() + ". You show on the board as soon as you can be hit.";
+    }
+
+    /** Delegate control: who can be picked (a Torn lookup per member the first time) and who's ticked. */
+    public record WebDelegate(long discordId, long tornId, String name, boolean chosen) { }
+    public record WebDelegates(String factionName, List<WebDelegate> people, String invite) { }
+
+    public WebDelegates webDelegates(Contract c, long user) throws Exception {
+        Candidates cs = findCandidates(c);
+        candidates.put(pickKey(c, user), cs);
+        java.util.Set<Long> on = currentDelegates(c);
+        return new WebDelegates(cs.factionName(), cs.list().stream()
+                .map(x -> new WebDelegate(x.discordId(), x.tornId(), x.name(), on.contains(x.discordId()))).toList(),
+                botSettings.discordInvite());
+    }
+
+    public String webSaveDelegates(Contract c, long user, java.util.Collection<Long> discordIds) {
+        String key = pickKey(c, user);
+        Candidates cs = candidates.get(key);
+        if (cs == null) {
+            return "❌ That list has expired. Open Delegate control again.";
+        }
+        java.util.Map<Long, Candidate> byDiscord = new java.util.HashMap<>();
+        cs.list().forEach(x -> byDiscord.put(x.discordId(), x));
+        List<com.familyx.mercbot.contract.DelegateRepository.Delegate> keep = new ArrayList<>();
+        for (Long d : discordIds == null ? List.<Long>of() : discordIds) {
+            Candidate x = byDiscord.get(d);
+            if (x != null) {
+                keep.add(new com.familyx.mercbot.contract.DelegateRepository.Delegate(d, x.tornId(), x.name()));
+            }
+        }
+        java.util.Set<Long> before = currentDelegates(c);
+        java.util.Set<Long> after = new java.util.HashSet<>();
+        keep.forEach(d -> after.add(d.discordId()));
+        java.util.Set<Long> added = new java.util.HashSet<>(after);
+        added.removeAll(before);
+        java.util.Set<Long> removed = new java.util.HashSet<>(before);
+        removed.removeAll(after);
+        delegates.replace(c.id(), keep, user);
+        candidates.remove(key);
+        threads.syncMembers(c, added, removed);
+        String names = keep.stream().map(d -> d.name() == null ? "Player " + d.tornId() : d.name())
+                .collect(java.util.stream.Collectors.joining(", "));
+        if (!added.isEmpty() || !removed.isEmpty()) {
+            String who = isOwner(c, user) ? "<@" + user + ">" : "<@" + user + "> (" + role(c, user) + ")";
+            StringBuilder note = new StringBuilder();
+            if (!added.isEmpty()) {
+                note.append("🤝 ").append(who).append(" gave control of ").append(c.ref()).append(" to ")
+                        .append(added.stream().map(x -> "<@" + x + ">").collect(java.util.stream.Collectors.joining(", ")))
+                        .append(".");
+            }
+            if (!removed.isEmpty()) {
+                note.append(note.length() == 0 ? "" : "\n").append("🤝 ").append(who).append(" took control of ")
+                        .append(c.ref()).append(" back from ")
+                        .append(removed.stream().map(x -> "<@" + x + ">").collect(java.util.stream.Collectors.joining(", ")))
+                        .append(".");
+            }
+            threads.note(c, "DELEGATES", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
+                    .setDescription(note.toString()).build(), java.time.Duration.ofDays(1));
+            audit.log(user, "CONTRACT_DELEGATES", "contract:" + c.id(), before.toString(), after.toString(),
+                    "**" + c.ref() + "** delegates: " + (keep.isEmpty() ? "none" : names));
+        }
+        return keep.isEmpty() ? "🤝 Nobody else controls " + c.ref() + " now."
+                : "🤝 Control of " + c.ref() + " shared with " + names + ".";
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** The contract, if the person clicking placed it; otherwise a private refusal. */

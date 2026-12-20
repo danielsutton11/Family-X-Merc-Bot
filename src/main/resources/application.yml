@@ -35,6 +35,9 @@ mercbot:
   calls-per-key-per-minute: ${CALLS_PER_KEY_PER_MINUTE:90}
   # Set to false on the live bot so Settings → Hard reset can't wipe real data.
   hard-reset-enabled: ${HARD_RESET_ENABLED:true}
+  # The war panel userscript's API (web/WarPanelServer). Railway sets PORT once the service has a
+  # public domain; with no PORT it stays off.
+  web-port: ${PORT:0}
 
 logging:
   level:

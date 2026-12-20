@@ -1,0 +1,211 @@
+package com.familyx.mercbot.e2e;
+
+import com.familyx.mercbot.board.TargetRepository;
+import com.familyx.mercbot.request.Choices;
+import com.familyx.mercbot.request.ContractRepository.Contract;
+import com.familyx.mercbot.request.Draft;
+import com.familyx.mercbot.request.RequestService;
+import com.familyx.mercbot.web.TornKeyAuth;
+import com.familyx.mercbot.web.WarPanelServer;
+import com.familyx.mercbot.web.WarPanelService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** The war panel userscript's API: who can see what, the panel's actions, and Merc Me. */
+class WarPanelTest extends E2eTest {
+
+    static final long REQ = 2000001, REQ_D = 7000001;
+    static final long OTHER = 2000002, OTHER_D = 7000002;
+    static final long VEXA = 2100001, VEXA_D = 7100001; // Gold merc, so Hit Me is on offer
+    static final long BC = 930001, ENEMY = 777;
+    static final long A = 2300001, B = 2300002;
+
+    @Autowired TornKeyAuth auth;
+    @Autowired WarPanelService web;
+    @Autowired TargetRepository targetRepo;
+    @Autowired ObjectMapper mapper;
+
+    @BeforeEach
+    void world() {
+        merc(VEXA, VEXA_D, "Vexa", CAPX);
+        requester(REQ, REQ_D, "Requester", BC);
+        requester(OTHER, OTHER_D, "Other", BC);
+        target(A, "Ahmed", BC);
+        target(B, "Banksy", BC);
+        torn.faction(BC, "Bravo Company");
+    }
+
+    private TornKeyAuth.TornUser user(long tornId) throws Exception {
+        return auth.check(key(tornId));
+    }
+
+    /** Fake keys are "fake-owner-faction"; the API wants 16 letters and digits, so map one to the other. */
+    private String key(long tornId) {
+        String k = ("K" + tornId + "000000000000000").substring(0, 16);
+        torn.keyOwners.put(k, tornId);
+        return k;
+    }
+
+    /** Protect Faction for BC with a war coming, only A picked until it starts. */
+    private Contract protect() {
+        torn.rankedWar(BC, ENEMY, Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
+        Draft d = draft(REQ_D, "Silver", Choices.Mode.DURATION);
+        d.forTarget = Choices.ForTarget.MY_FACTION_MINE;
+        d.factionRequest = true;
+        assertThat(requests.loadFaction(d, BC)).isNull();
+        d.picked.add(A);
+        var q = requests.quote(d);
+        assertThat(q).isInstanceOf(RequestService.QuoteResult.Ready.class);
+        var a = requests.accept(d, ((RequestService.QuoteResult.Ready) q).quote(), REQ_D);
+        return live(((RequestService.AcceptResult.Placed) a).contract());
+    }
+
+    @Test
+    void theRequesterSeesTheirWarContractAndCanPauseAndResumeIt() throws Exception {
+        Contract c = protect();
+        var me = web.me(user(REQ));
+        assertThat((List<?>) me.get("contracts")).hasSize(1);
+
+        Map<String, Object> panel = web.panel(c.id(), user(REQ));
+        assertThat(panel.get("ref")).isEqualTo(c.ref());
+        assertThat(panel.get("role")).isEqualTo("requester");
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> actions = (List<Map<String, String>>) panel.get("actions");
+        assertThat(actions).extracting(x -> x.get("value")).contains("pause", "edit", "members", "override", "end", "cancel");
+
+        assertThat(web.act(c.id(), "pause", mapper.createObjectNode(), user(REQ))).contains("paused");
+        assertThat(reload(c).status()).isEqualTo("PAUSED");
+        assertThat(web.act(c.id(), "resume", mapper.createObjectNode(), user(REQ))).contains("back on the boards");
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void someoneElseInTheFactionCantSeeOrChangeIt() throws Exception {
+        Contract c = protect();
+        requests.gate(OTHER_D, null);
+        assertThat((List<?>) web.me(user(OTHER)).get("contracts")).isEmpty();
+        assertThatThrownBy(() -> web.act(c.id(), "end", mapper.createObjectNode(), user(OTHER)))
+                .isInstanceOf(WarPanelService.WebError.class).hasMessageContaining("requester and their delegates");
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void aDelegateCanUseIt() throws Exception {
+        Contract c = protect();
+        jdbc.sql("INSERT INTO contract_delegate (contract_id, discord_id, torn_id, name, added_by) VALUES (?, ?, ?, ?, ?)")
+                .params(c.id(), OTHER_D, OTHER, "Other", REQ_D).update();
+        assertThat(web.panel(c.id(), user(OTHER)).get("role")).isEqualTo("delegate");
+        assertThat(web.act(c.id(), "pause", mapper.createObjectNode(), user(OTHER))).contains("paused");
+        assertThat(reload(c).status()).isEqualTo("PAUSED");
+    }
+
+    @Test
+    void conditionsAreCheckedThenSavedTogether() throws Exception {
+        Contract c = protect();
+        var bad = mapper.createObjectNode().put("status", "AWAY").put("awayMinutes", 0).put("revivable", true)
+                .put("abroad", true);
+        assertThatThrownBy(() -> web.act(c.id(), "conditions", bad, user(REQ)))
+                .isInstanceOf(WarPanelService.WebError.class).hasMessageContaining("minutes");
+        var good = mapper.createObjectNode().put("status", "AWAY").put("awayMinutes", 45).put("revivable", true)
+                .put("early", true).put("abroad", true).put("end", "");
+        assertThat(web.act(c.id(), "conditions", good, user(REQ))).startsWith("✅");
+        var k = reload(c).conditions();
+        assertThat(k.status()).isEqualTo(Choices.Status.AWAY);
+        assertThat(k.awayMinutes()).isEqualTo(45);
+        assertThat(k.allowRevivable()).isTrue();
+        assertThat(k.allowOverseas()).isTrue();
+    }
+
+    @Test
+    void mercMeOnTheFactionsProtectContractAddsThemWithOneHit() throws Exception {
+        Contract c = protect();
+        assertThat(targetRepo.forContract(c.id())).extracting(TargetRepository.BoardTarget::tornId).doesNotContain(REQ);
+        var what = web.mercMe(user(REQ));
+        assertThat(what.get("kind")).isEqualTo("override");
+        assertThat(what.get("ref")).isEqualTo(c.ref());
+
+        assertThat(web.mercMeGo(user(REQ), "override")).contains("One hit allowed");
+        var me = targetRepo.forContract(c.id()).stream().filter(t -> t.tornId() == REQ).findFirst();
+        assertThat(me).isPresent();
+        assertThat(me.get().hasOverride()).isTrue();
+        assertThat(web.mercMeGo(user(REQ), "override")).contains("already have a one-off hit");
+    }
+
+    @Test
+    void mercMeWithNoProtectContractOpensAHitMe() throws Exception {
+        requests.gate(REQ_D, null); // they've used the request panel before
+        var what = web.mercMe(user(REQ));
+        assertThat(what.get("kind")).isEqualTo("hitme");
+        assertThat(web.mercMeGo(user(REQ), "hitme")).contains("is live");
+        Contract hitMe = contracts.recentFor(REQ, 1).getFirst();
+        assertThat(hitMe.mercMe()).isTrue();
+        assertThat(hitMe.status()).isEqualTo("ACTIVE");
+        assertThat(web.mercMe(user(REQ)).get("kind")).as("only one at a time").isEqualTo("none");
+    }
+
+    @Test
+    void mercMeNeedsTheirDiscordLinkFirst() throws Exception {
+        assertThatThrownBy(() -> web.mercMe(user(REQ))).isInstanceOf(WarPanelService.WebError.class)
+                .hasMessageContaining("request panel");
+    }
+
+    @Test
+    void badKeysAreRefused() {
+        assertThatThrownBy(() -> auth.check("short")).isInstanceOf(TornKeyAuth.Refused.class);
+        assertThatThrownBy(() -> auth.check("ZZZZZZZZZZZZZZZZ")).isInstanceOf(TornKeyAuth.Refused.class)
+                .hasMessageContaining("didn't accept");
+    }
+
+    @Test
+    void theServerAnswersTornPagesOnlyAndNeedsAKey() throws Exception {
+        Contract c = protect();
+        int port;
+        try (ServerSocket s = new ServerSocket(0)) {
+            port = s.getLocalPort();
+        }
+        WarPanelServer server = new WarPanelServer(port, auth, web, mapper);
+        server.start();
+        try {
+            HttpClient http = HttpClient.newHttpClient();
+            String base = "http://localhost:" + port + "/api/war-panel";
+            var pre = http.send(HttpRequest.newBuilder(URI.create(base + "/me"))
+                    .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).header("Origin", "https://www.torn.com").build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(pre.statusCode()).isEqualTo(204);
+            assertThat(pre.headers().firstValue("Access-Control-Allow-Origin")).hasValue("https://www.torn.com");
+
+            var noKey = http.send(HttpRequest.newBuilder(URI.create(base + "/me")).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(noKey.statusCode()).isEqualTo(401);
+
+            var elsewhere = http.send(HttpRequest.newBuilder(URI.create(base + "/me")).header("Origin", "https://evil.example")
+                    .header("X-Torn-Key", key(REQ)).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(elsewhere.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+
+            var pause = http.send(HttpRequest.newBuilder(URI.create(base + "/contracts/" + c.id() + "/pause"))
+                    .header("X-Torn-Key", key(REQ)).header("Origin", "https://www.torn.com")
+                    .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(pause.statusCode()).isEqualTo(200);
+            JsonNode body = mapper.readTree(pause.body());
+            assertThat(body.path("panel").path("status").asText()).isEqualTo("PAUSED");
+        } finally {
+            server.stop();
+        }
+    }
+}

@@ -821,6 +821,40 @@ public class ControlPanelService {
         return new MessageEditBuilder().setReplace(true).setEmbeds(eb.build()).setComponents(rows).build();
     }
 
+    /** The war panel userscript's one-line strip: the same counts the panel's fields are drawn from. */
+    public record Summary(int onBoard, int hidden, int notYet, int targets, int hits, Integer hitsOf, long billed,
+                          long perHit, String url) { }
+
+    public Summary summary(Contract c) {
+        Instant now = Instant.now();
+        List<BoardTarget> list = targets.forContract(c.id());
+        int onBoard = 0;
+        int hidden = 0;
+        int notYet = 0;
+        if (c.running(now)) {
+            for (BoardTarget t : list) {
+                Verdict v = BoardRules.verdict(t, now);
+                if (v == Verdict.SHOW) {
+                    onBoard++;
+                } else if (v.hiddenByConditions()) {
+                    hidden++;
+                } else if (v == Verdict.NOT_YET) {
+                    notYet++;
+                }
+            }
+        }
+        HitStats stats = contracts.hitStats(c.id());
+        Integer of = null;
+        int hits = stats.accepted();
+        if (c.mode() == Mode.HITS) {
+            int[] progress = contracts.hitProgress(c.id());
+            hits = progress[0];
+            of = progress[1];
+        }
+        return new Summary(onBoard, hidden, notYet, list.size(), hits, of, stats.billed(),
+                Pricing.discounted(c.unitPrice(), c.discountPct()), targetUrl(c));
+    }
+
     /** "Before the war: picked · from 12 Dec 18:00 TCT: every member" for war contracts still to switch. */
     private static String warLine(Contract c) {
         return c.allMembersAt() == null ? ""

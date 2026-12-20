@@ -170,6 +170,19 @@ public class ContractRepository {
                 .params(requesterId, limit).query(this::map).list();
     }
 
+    /**
+     * Open faction contracts (not Hit Me) this player placed or was made a delegate on, newest
+     * first (the war panel userscript).
+     */
+    public List<Contract> openControlledBy(long tornId) {
+        return jdbc.sql("""
+                        SELECT * FROM contract
+                        WHERE status IN ('ACTIVE', 'PAUSED', 'PENDING_APPROVAL') AND NOT merc_me
+                          AND (requester_id = ? OR id IN (SELECT contract_id FROM contract_delegate WHERE torn_id = ?))
+                        ORDER BY priority DESC, created_at DESC, id DESC""")
+                .params(tornId, tornId).query(this::map).list();
+    }
+
     /** The Torn ID of the contract's first active target (for a link on single-player contracts). */
     public Optional<Long> firstTargetTornId(long contractId) {
         return jdbc.sql("""
