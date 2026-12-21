@@ -304,8 +304,40 @@ public class TargetRepository {
     /** "Hit specific member": one hit allowed despite the conditions (scope doc 4.4). */
     /** Takes back a target's unused one-off hit; true if there was one. */
     public boolean removeOverride(long targetId) {
-        return jdbc.sql("DELETE FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL")
+        boolean removed = jdbc.sql("DELETE FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL")
                 .param(targetId).update() > 0;
+        releaseOneOffs();
+        return removed;
+    }
+
+    /**
+     * A member who wasn't picked gets one hit: their row goes ACTIVE as a one-off (it goes back when the
+     * hit is made or taken back). False if the row isn't an unpicked member of this contract.
+     */
+    public boolean activateOneOff(long contractId, long rowId) {
+        return jdbc.sql("""
+                        UPDATE contract_target SET roster_status = 'ACTIVE', one_off = TRUE
+                        WHERE id = ? AND contract_id = ? AND roster_status = 'EXCLUDED'""")
+                .params(rowId, contractId).update() > 0;
+    }
+
+    /** As {@link #addMember}, but only for one hit (a member not on the contract using Hit Me). */
+    public void addOneOffMember(long contractId, long tornId, String name, Integer level, long factionId, Integer hitsRequired) {
+        jdbc.sql("""
+                        INSERT INTO contract_target (contract_id, target_torn_id, target_name, level, faction_id, hits_required, one_off)
+                        VALUES (?, ?, ?, ?, ?, ?, TRUE)
+                        ON CONFLICT (contract_id, target_torn_id) DO UPDATE SET roster_status = 'ACTIVE', one_off = TRUE
+                        WHERE contract_target.roster_status <> 'ACTIVE'""")
+                .params(contractId, tornId, name, level, factionId, hitsRequired).update();
+    }
+
+    /** One-off members whose one hit was taken back (no unused override left): back off the contract. */
+    public int releaseOneOffs() {
+        return jdbc.sql("""
+                        UPDATE contract_target ct SET roster_status = 'EXCLUDED', one_off = FALSE, on_board = FALSE
+                        WHERE ct.one_off AND ct.roster_status = 'ACTIVE' AND NOT EXISTS (
+                            SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id AND o.used_hit_id IS NULL)""")
+                .update();
     }
 
     /** An unused override that was removed for being too old. */
@@ -321,6 +353,15 @@ public class TargetRepository {
                 .param(hours)
                 .query((rs, n) -> new ExpiredOverride(rs.getLong(1), rs.getString(2)))
                 .list();
+    }
+
+    /** As {@link #expireOverrides}, then lets any one-off members whose hit expired go. */
+    public List<ExpiredOverride> expireOverridesAndRelease(int hours) {
+        List<ExpiredOverride> out = expireOverrides(hours);
+        if (!out.isEmpty()) {
+            releaseOneOffs();
+        }
+        return out;
     }
 
     /** As {@link #addOverride(long, String)}, as a hit at {@code tierId} (a Stricken, Gold hit); null for the contract's tier. */

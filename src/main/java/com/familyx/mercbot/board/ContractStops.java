@@ -59,6 +59,27 @@ public class ContractStops {
         this.dms = dms;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    @org.springframework.beans.factory.annotation.Autowired
+    private TargetRepository targetRepo;
+
+    /** A pause takes back every one-off hit (override) not used yet; returns "2 overrides removed" or "". */
+    String dropOverrides(long contractId) {
+        int n = jdbc.sql("""
+                        DELETE FROM target_override WHERE used_hit_id IS NULL
+                          AND contract_target_id IN (SELECT id FROM contract_target WHERE contract_id = ?)""")
+                .param(contractId).update();
+        if (n > 0) {
+            targetRepo.releaseOneOffs();
+        }
+        return n == 0 ? "" : n + (n == 1 ? " override" : " overrides") + " removed";
+    }
+
+    private static String join(String a, String b) {
+        return a.isEmpty() ? b : b.isEmpty() ? a : a + " · " + b;
+    }
+
     /** Before pausing or ending: open claims on the contract are kept. */
     public void beforeStop(long contractId) {
         claims.markKept(contractId);
@@ -71,13 +92,15 @@ public class ContractStops {
      * @param by who did it, for the claimer's DM ("the requester", "a leader", "the bot")
      */
     public String afterStop(Contract c, boolean ended, String by) {
-        String note = "";
+        String removed = ended ? "" : dropOverrides(c.id());
+        String note = removed;
         try {
             Set<Integer> tierIds = new LinkedHashSet<>();
             tierIds.add(c.tierId());
             tierIds.addAll(pings.withdraw(c.id()));
             List<Kept> kept = claims.keptOpen(c.id());
-            note = liveNote(kept);
+            String claimNote = liveNote(kept);
+            note = join(claimNote, removed);
             if (!wasLive(c, Instant.now())) {
                 return note; // not started yet, or already paused: nobody needs telling
             }
@@ -86,7 +109,7 @@ public class ContractStops {
                 tellClaimer(c, title, k, ended, by);
             }
             String graceUntil = HM.format(Instant.now().plusSeconds(settings.claimLockSeconds()));
-            String detail = note.isEmpty() ? "" : capitalise(note) + " (claimed before the " + (ended ? "end" : "pause") + ")";
+            String detail = claimNote.isEmpty() ? "" : capitalise(claimNote) + " (claimed before the " + (ended ? "end" : "pause") + ")";
             for (int id : c.test() ? java.util.Set.<Integer>of() : tierIds) {
                 tiers.find(id).ifPresent(t -> pings.stopped(t, c.ref(), title, ended, graceUntil, detail));
             }

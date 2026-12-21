@@ -1242,7 +1242,12 @@ public class ControlPanelHandler implements InteractionHandler {
                 (pause ? "off the boards until resumed" : "back on the boards") + (live.isEmpty() ? "" : " · " + live));
         noteChange(c, user, pause ? "paused it" : "resumed it");
         changed(c.id());
-        return pause ? "⏸️ " + c.ref() + " is paused." : "▶️ " + c.ref() + " is back on the boards.";
+        return pause ? "⏸️ " + c.ref() + " is paused." + (live.isEmpty() ? "" : " " + capitalise(live) + ".")
+                : "▶️ " + c.ref() + " is back on the boards.";
+    }
+
+    private static String capitalise(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     public String webEnd(Contract c, long user) {
@@ -1472,6 +1477,18 @@ public class ControlPanelHandler implements InteractionHandler {
         return embed.getTitle().replace("  ", " ");
     }
 
+    /** One hit on a faction member who wasn't picked: on the contract for that hit only. */
+    public String webOverrideUnpicked(Contract c, long user, long rowId, boolean stricken) {
+        if (!targets.activateOneOff(c.id(), rowId)) {
+            return "❌ That member can't be added to this contract.";
+        }
+        String out = webOverride(c, user, rowId, null, stricken);
+        if (out.startsWith("❌")) {
+            targets.releaseOneOffs(); // nothing was added: off again
+        }
+        return out;
+    }
+
     public String webUnoverride(Contract c, long user, long rowId) {
         Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.id() == rowId).findFirst();
         String name = t.map(ControlPanelHandler::nameOf).orElse("that member");
@@ -1490,7 +1507,8 @@ public class ControlPanelHandler implements InteractionHandler {
     public String webOverrideSelf(Contract c, long user, long tornId, String name, Integer level, long factionId) {
         Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.tornId() == tornId).findFirst();
         if (t.isEmpty()) {
-            targets.addMember(c.id(), tornId, name, level, factionId,
+            // Not on the contract (not picked): on it for this one hit only.
+            targets.addOneOffMember(c.id(), tornId, name, level, factionId,
                     c.mode() == Mode.HITS ? c.hitsPerTarget() : null);
             t = targets.forContract(c.id()).stream().filter(x -> x.tornId() == tornId).findFirst();
             if (t.isEmpty()) {

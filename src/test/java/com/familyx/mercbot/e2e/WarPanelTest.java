@@ -164,6 +164,25 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void anUnpickedMemberGetsOneHitAndPausingTakesItBack() throws Exception {
+        Contract c = protect(); // only A picked
+        @SuppressWarnings("unchecked")
+        var form = (Map<String, List<Map<String, Object>>>) web.form(c.id(), "override", user(REQ));
+        assertThat(form.get("notPicked")).extracting(m -> m.get("tornId")).contains(B).doesNotContain(A);
+        long bRow = ((Number) form.get("notPicked").stream().filter(m -> m.get("tornId").equals(B)).findFirst()
+                .orElseThrow().get("memberRowId")).longValue();
+        var body = mapper.createObjectNode().put("memberRowId", bRow).put("stricken", false);
+        assertThat(web.act(c.id(), "override", body, user(REQ))).doesNotStartWith("❌");
+        assertThat(one("SELECT roster_status FROM contract_target WHERE id = ?", String.class, bRow)).isEqualTo("ACTIVE");
+        assertThat(one("SELECT one_off FROM contract_target WHERE id = ?", Boolean.class, bRow)).isTrue();
+
+        assertThat(web.act(c.id(), "pause", mapper.createObjectNode(), user(REQ))).contains("override");
+        assertThat(count("SELECT count(*) FROM target_override WHERE used_hit_id IS NULL")).as("overrides dropped").isZero();
+        assertThat(one("SELECT roster_status FROM contract_target WHERE id = ?", String.class, bRow))
+                .as("back off the contract").isEqualTo("EXCLUDED");
+    }
+
+    @Test
     void membersSeeTheirFactionsContractIsActiveButNothingElse() throws Exception {
         Contract c = protect();
         jdbc.sql("UPDATE contract SET starts_at = now() - interval '1 minute' WHERE id = ?").param(c.id()).update();

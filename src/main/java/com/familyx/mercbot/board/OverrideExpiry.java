@@ -56,7 +56,7 @@ public class OverrideExpiry {
     /** Removes the overrides that are too old; returns how many went. */
     public int expire() {
         int hours = settings.overrideExpiryHours();
-        List<TargetRepository.ExpiredOverride> gone = targets.expireOverrides(hours);
+        List<TargetRepository.ExpiredOverride> gone = targets.expireOverridesAndRelease(hours);
         if (gone.isEmpty()) {
             return 0;
         }

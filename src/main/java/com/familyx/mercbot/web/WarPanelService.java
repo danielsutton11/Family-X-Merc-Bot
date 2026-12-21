@@ -275,7 +275,7 @@ public class WarPanelService {
                 yield Map.of("tiers", list);
             }
             case "members" -> handler.webMembers(c, user);
-            case "override" -> handler.webOverrides(c);
+            case "override" -> overrideChoices(c, user);
             case "unoverride" -> Map.of("targets", handler.webOverrides(c).targets().stream()
                     .filter(ControlPanelHandler.WebTarget::hasOverride).toList());
             case "delegate" -> {
@@ -316,6 +316,52 @@ public class WarPanelService {
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.hit.HitService hitService;
+
+    /**
+     * Who Hit specific user offers: only people not on the board because of the conditions (with the
+     * reason), then faction members who aren't on the contract because they weren't picked. Nobody
+     * already on the board, and nobody with an override waiting.
+     */
+    Map<String, Object> overrideChoices(Contract c, long user) throws Exception {
+        var o = handler.webOverrides(c);
+        Instant now = Instant.now();
+        java.util.Set<Long> onContract = new java.util.HashSet<>();
+        List<Map<String, Object>> hidden = new ArrayList<>();
+        for (var t : targetRepo.forContract(c.id())) {
+            onContract.add(t.tornId());
+            var v = com.familyx.mercbot.board.BoardRules.verdict(t, now);
+            if (t.hasOverride() || !v.hiddenByConditions()) {
+                continue;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("rowId", t.id());
+            m.put("tornId", t.tornId());
+            m.put("name", t.name() == null ? "Player " + t.tornId() : t.name());
+            m.put("level", t.level());
+            m.put("why", why(v, c, true).replaceFirst("^hidden: ", ""));
+            hidden.add(m);
+        }
+        List<Map<String, Object>> notPicked = new ArrayList<>();
+        if (c.factionTarget()) {
+            for (var m : targetRepo.members(c.id())) {
+                if (!m.chosen() && !onContract.contains(m.tornId())) {
+                    Map<String, Object> x = new LinkedHashMap<>();
+                    x.put("memberRowId", m.rowId());
+                    x.put("tornId", m.tornId());
+                    x.put("name", m.name() == null ? "Player " + m.tornId() : m.name());
+                    x.put("level", m.level());
+                    notPicked.add(x);
+                }
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("hidden", hidden);
+        out.put("notPicked", notPicked);
+        out.put("tierName", o.tierName());
+        out.put("perHit", o.perHit());
+        out.put("stricken", o.stricken());
+        return out;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.tier.TierRepository tierRepo;
@@ -367,7 +413,9 @@ public class WarPanelService {
                 body.path("chosen").forEach(n -> chosen.add(n.asLong()));
                 yield handler.webSaveMembers(c, user, body.path("mode").asText(""), chosen);
             }
-            case "override" -> handler.webOverride(c, user, body.path("rowId").isNumber() ? body.path("rowId").asLong() : null,
+            case "override" -> body.path("memberRowId").isNumber()
+                    ? handler.webOverrideUnpicked(c, user, body.path("memberRowId").asLong(), body.path("stricken").asBoolean(false))
+                    : handler.webOverride(c, user, body.path("rowId").isNumber() ? body.path("rowId").asLong() : null,
                     body.path("who").asText(""), body.path("stricken").asBoolean(false));
             case "unoverride" -> handler.webUnoverride(c, user, body.path("rowId").asLong(0));
             case "simulate" -> {
