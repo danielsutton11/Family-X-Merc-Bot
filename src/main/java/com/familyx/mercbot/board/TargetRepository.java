@@ -316,7 +316,7 @@ public class TargetRepository {
      */
     public boolean activateOneOff(long contractId, long rowId) {
         return jdbc.sql("""
-                        UPDATE contract_target SET roster_status = 'ACTIVE', one_off = TRUE
+                        UPDATE contract_target SET roster_status = 'ACTIVE', one_off = TRUE, one_off_since = now()
                         WHERE id = ? AND contract_id = ? AND roster_status = 'EXCLUDED'""")
                 .params(rowId, contractId).update() > 0;
     }
@@ -324,20 +324,30 @@ public class TargetRepository {
     /** As {@link #addMember}, but only for one hit (a member not on the contract using Hit Me). */
     public void addOneOffMember(long contractId, long tornId, String name, Integer level, long factionId, Integer hitsRequired) {
         jdbc.sql("""
-                        INSERT INTO contract_target (contract_id, target_torn_id, target_name, level, faction_id, hits_required, one_off)
-                        VALUES (?, ?, ?, ?, ?, ?, TRUE)
-                        ON CONFLICT (contract_id, target_torn_id) DO UPDATE SET roster_status = 'ACTIVE', one_off = TRUE
+                        INSERT INTO contract_target (contract_id, target_torn_id, target_name, level, faction_id, hits_required,
+                                                     one_off, one_off_since)
+                        VALUES (?, ?, ?, ?, ?, ?, TRUE, now())
+                        ON CONFLICT (contract_id, target_torn_id) DO UPDATE SET roster_status = 'ACTIVE', one_off = TRUE,
+                            one_off_since = now()
                         WHERE contract_target.roster_status <> 'ACTIVE'""")
                 .params(contractId, tornId, name, level, factionId, hitsRequired).update();
     }
 
     /** One-off members whose one hit was taken back (no unused override left): back off the contract. */
     public int releaseOneOffs() {
+        return releaseOneOffs(0);
+    }
+
+    /** As {@link #releaseOneOffs()}, only for rows made one-offs at least {@code minutes} ago. */
+    public int releaseOneOffs(int minutes) {
         return jdbc.sql("""
-                        UPDATE contract_target ct SET roster_status = 'EXCLUDED', one_off = FALSE, on_board = FALSE
-                        WHERE ct.one_off AND ct.roster_status = 'ACTIVE' AND NOT EXISTS (
-                            SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id AND o.used_hit_id IS NULL)""")
-                .update();
+                        UPDATE contract_target ct SET roster_status = 'EXCLUDED', one_off = FALSE, one_off_since = NULL,
+                               on_board = FALSE
+                        WHERE ct.one_off AND ct.roster_status = 'ACTIVE'
+                          AND coalesce(ct.one_off_since, now()) <= now() - make_interval(mins => ?)
+                          AND NOT EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
+                                          AND o.used_hit_id IS NULL)""")
+                .param(minutes).update();
     }
 
     /** An unused override that was removed for being too old. */

@@ -47,6 +47,7 @@ public class OverrideExpiry {
     @Scheduled(fixedDelay = 60_000, initialDelay = 90_000)
     public void run() {
         try {
+            targets.releaseOneOffs(15); // one-hit members whose override was never added (screen left half way)
             expire();
         } catch (Exception e) {
             log.warn("Override expiry failed: {}", e.getMessage());

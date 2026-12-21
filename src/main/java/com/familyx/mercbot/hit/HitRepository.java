@@ -148,7 +148,7 @@ public class HitRepository {
                         DELETE FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL
                           AND EXISTS (SELECT 1 FROM contract_target WHERE id = ? AND one_off)""")
                 .params(targetRowId, targetRowId).update();
-        jdbc.sql("UPDATE contract_target SET roster_status = 'EXCLUDED', one_off = FALSE, on_board = FALSE WHERE id = ? AND one_off")
+        jdbc.sql("UPDATE contract_target SET roster_status = 'EXCLUDED', one_off = FALSE, one_off_since = NULL, on_board = FALSE WHERE id = ? AND one_off")
                 .param(targetRowId).update();
     }
 

@@ -284,7 +284,10 @@ public class ControlPanelHandler implements InteractionHandler {
                 delegatePicks.put(pickKey(c, event.getUser().getIdLong()), new java.util.HashSet<>());
                 saveDelegates(event, c);
             }
-            case "close" -> closing(event, "Saved.");
+            case "close" -> {
+                targets.releaseOneOffs(); // a member picked for one hit, then Cancel on the hit kind: off again
+                closing(event, "Saved.");
+            }
             default -> closing(event, "Unknown option.");
         }
     }
@@ -436,7 +439,7 @@ public class ControlPanelHandler implements InteractionHandler {
             }
             case "pick" -> {
                 long targetRow = Long.parseLong(v);
-                Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.id() == targetRow).findFirst();
+                Optional<BoardTarget> t = pickedTarget(c, targetRow);
                 if (t.isEmpty()) {
                     overrideScreen(c, "❌ That member is no longer a target.").show(event);
                     return;
@@ -965,32 +968,86 @@ public class ControlPanelHandler implements InteractionHandler {
         audit.log(by, "CONTRACT_MEMBERS", "contract:" + c.id(), null, null, "**" + c.ref() + "** " + what);
     }
 
+    /** Someone Hit specific user can pick: a hidden target (why) or a member who wasn't picked. */
+    private record OverrideChoice(long rowId, long tornId, String name, Integer level, String why) { }
+
+    /**
+     * Who Hit specific user offers: only people off the board because of the conditions, then faction
+     * members who weren't picked (on the contract for that one hit only). Nobody on the board, nobody
+     * with a hit already waiting. The war panel script offers the same.
+     */
+    private List<OverrideChoice> overrideChoices(Contract c) {
+        java.time.Instant now = java.time.Instant.now();
+        List<OverrideChoice> out = new ArrayList<>();
+        java.util.Set<Long> onContract = new java.util.HashSet<>();
+        for (BoardTarget t : targets.forContract(c.id())) {
+            onContract.add(t.tornId());
+            var v = com.familyx.mercbot.board.BoardRules.verdict(t, now);
+            if (!t.hasOverride() && v.hiddenByConditions()) {
+                out.add(new OverrideChoice(t.id(), t.tornId(), nameOf(t), t.level(), hiddenWhy(v)));
+            }
+        }
+        if (c.factionTarget()) {
+            for (var m : targets.members(c.id())) {
+                if (!m.chosen() && !onContract.contains(m.tornId())) {
+                    out.add(new OverrideChoice(m.rowId(), m.tornId(), m.name() == null ? "Player " + m.tornId() : m.name(),
+                            m.level(), "not picked"));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static String hiddenWhy(com.familyx.mercbot.board.BoardRules.Verdict v) {
+        return switch (v.name()) {
+            case "HIDDEN_REVIVABLE" -> "revivable";
+            case "HIDDEN_ONLINE" -> "not away long enough";
+            case "HIDDEN_OFFLINE" -> "not online";
+            case "HIDDEN_EARLY_DISCHARGE" -> "early discharge";
+            case "HIDDEN_TRAVELLING" -> "abroad";
+            default -> "hidden by your conditions";
+        };
+    }
+
+    /** The target for a picked row; a member who wasn't picked is put on the contract for this one hit. */
+    private Optional<BoardTarget> pickedTarget(Contract c, long rowId) {
+        Optional<BoardTarget> t = targets.forContract(c.id()).stream().filter(x -> x.id() == rowId).findFirst();
+        if (t.isEmpty() && targets.activateOneOff(c.id(), rowId)) {
+            t = targets.forContract(c.id()).stream().filter(x -> x.id() == rowId).findFirst();
+        }
+        return t;
+    }
+
     private Screen overrideScreen(Contract c, String notice) {
-        List<BoardTarget> list = targets.forContract(c.id());
+        List<OverrideChoice> list = overrideChoices(c);
         EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref() + " · HIT SPECIFIC MEMBER")
                 .setTitle("🎯  Allow one hit on…")
                 .setDescription((notice == null ? "" : notice + "\n\n")
-                        + "This overrides your set conditions for one hit. A status override is billed at the contract's "
-                        + "normal rate. A revivable override follows the revivable rules: on Gold, no Stricken and "
-                        + "billed at the Silver rate." + Panels.GAP);
+                        + "This overrides your set conditions for one hit. Listed: people your conditions hide, then "
+                        + "members you didn't pick (they're on the contract for that one hit only). A status override is "
+                        + "billed at the contract's normal rate. A revivable override follows the revivable rules: on Gold, "
+                        + "no Stricken and billed at the Silver rate." + Panels.GAP);
         List<ActionRow> rows = new ArrayList<>();
         if (list.size() > LIST_SIZE * MAX_LISTS) {
-            eb.addField("​", "-# This contract has too many targets to list them all; the first "
-                    + LIST_SIZE * MAX_LISTS + " are shown.", false);
+            eb.addField("\u200B", "-# Too many to list them all; the first " + LIST_SIZE * MAX_LISTS + " are shown.", false);
         }
         for (int i = 0; i < MAX_LISTS && i * LIST_SIZE < list.size(); i++) {
-            List<BoardTarget> chunk = list.subList(i * LIST_SIZE, Math.min(list.size(), (i + 1) * LIST_SIZE));
+            List<OverrideChoice> chunk = list.subList(i * LIST_SIZE, Math.min(list.size(), (i + 1) * LIST_SIZE));
             StringSelectMenu.Builder menu = StringSelectMenu.create(CustomId.of("cp", "pick", c.id(), i))
-                    .setPlaceholder(initial(chunk.getFirst()) + "–" + initial(chunk.getLast()) + " (" + chunk.size() + ")");
-            for (BoardTarget t : chunk) {
-                menu.addOption(t.name() == null ? "Player " + t.tornId() : t.name(), Long.toString(t.id()),
-                        "[" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level()));
+                    .setPlaceholder(chunk.getFirst().name().substring(0, 1).toUpperCase() + "–"
+                            + chunk.getLast().name().substring(0, 1).toUpperCase() + " (" + chunk.size() + ")");
+            for (OverrideChoice t : chunk) {
+                menu.addOption(t.name(), Long.toString(t.rowId()),
+                        "[" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level()) + " · " + t.why());
             }
             rows.add(ActionRow.of(menu.build()));
         }
         if (rows.isEmpty()) {
-            return Screen.of(eb.setDescription("This contract has no targets right now.").build(),
-                    ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
+            return Screen.of(eb.setDescription((notice == null ? "" : notice + "\n\n")
+                            + "Nobody is off the board right now: everyone on the contract is on it or has a hit waiting.").build(),
+                    ActionRow.of(Button.secondary(CustomId.of("cp", "overtype", c.id()), "Enter ID, name or link…")
+                                    .withEmoji(Emoji.fromUnicode("⌨️")),
+                            Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
         }
         rows.add(ActionRow.of(Button.secondary(CustomId.of("cp", "overtype", c.id()), "Enter ID, name or link…")
                 .withEmoji(Emoji.fromUnicode("⌨️"))));
