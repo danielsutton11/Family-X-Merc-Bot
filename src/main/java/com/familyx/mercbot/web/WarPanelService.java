@@ -100,6 +100,25 @@ public class WarPanelService {
         out.put("tornId", u.tornId());
         out.put("name", u.name());
         out.put("contracts", list);
+        // Contracts protecting their faction that they don't control: shown as active or paused, nothing more.
+        java.util.Set<Long> controlled = new java.util.HashSet<>();
+        warContracts(u).forEach(c -> controlled.add(c.id()));
+        Instant now = Instant.now();
+        List<Map<String, Object>> faction = new ArrayList<>();
+        for (Contract c : protectingFor(u)) {
+            if (controlled.contains(c.id())) {
+                continue;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ref", c.ref());
+            m.put("target", c.targetFactionName() == null ? "Your faction" : c.targetFactionName());
+            m.put("state", "PAUSED".equals(c.status()) ? "Paused" : c.running(now) ? "Active"
+                    : c.startsAt() != null && c.startsAt().isAfter(now)
+                    ? "Starts " + java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(java.time.ZoneOffset.UTC)
+                    .format(c.startsAt()) + " TCT" : "Ending");
+            faction.add(m);
+        }
+        out.put("faction", faction);
         out.put("inDiscord", inDiscord(u));
         out.put("invite", botSettings.discordInvite());
         return out;
@@ -436,14 +455,26 @@ public class WarPanelService {
      * test contract is never joined.
      */
     Optional<Contract> defensive(TornUser u) {
+        // Paused contracts aren't joined (the Hit Me becomes a personal one); one not started yet is, ready for its start.
+        return protectingFor(u).stream().filter(c -> "ACTIVE".equals(c.status())).findFirst();
+    }
+
+    /** The faction's paused protect contract, when no running one can be joined. */
+    Optional<Contract> pausedProtect(TornUser u) {
+        return protectingFor(u).stream().filter(c -> "PAUSED".equals(c.status())).findFirst();
+    }
+
+    /** Contracts protecting the player's faction: one they control first; nobody else's test contracts. */
+    List<Contract> protectingFor(TornUser u) {
         if (u.factionId() == null) {
-            return Optional.empty();
+            return List.of();
         }
         List<Contract> all = contracts.protecting(u.factionId());
         java.util.Set<Long> mine = new java.util.HashSet<>();
         contracts.openControlledBy(u.tornId()).forEach(c -> mine.add(c.id()));
-        return all.stream().filter(c -> mine.contains(c.id())).findFirst()
-                .or(() -> all.stream().filter(c -> !c.test()).findFirst());
+        List<Contract> out = new ArrayList<>(all.stream().filter(c -> mine.contains(c.id())).toList());
+        all.stream().filter(c -> !mine.contains(c.id()) && !c.test()).forEach(out::add);
+        return out;
     }
 
     /** Who to credit for a Hit Me override: the player's own control of the contract, if any (not needed otherwise). */
@@ -481,6 +512,8 @@ public class WarPanelService {
             out.put("perHit", r.quote().perHit());
             out.put("hits", d.hits);
             out.put("tester", botSettings.isTester(d.requesterDiscordId)); // may make it a test (scope doc 11.1)
+            // The faction's contract isn't running: this Hit Me is a personal one, paid to the merc directly.
+            pausedProtect(u).ifPresent(c -> out.put("pausedRef", c.ref()));
         } else {
             out.put("kind", "none");
             out.put("reason", q instanceof RequestService.QuoteResult.Denied den ? den.reason() : "Hit Me isn't available.");

@@ -164,6 +164,35 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void membersSeeTheirFactionsContractIsActiveButNothingElse() throws Exception {
+        Contract c = protect();
+        jdbc.sql("UPDATE contract SET starts_at = now() - interval '1 minute' WHERE id = ?").param(c.id()).update();
+        requests.gate(OTHER_D, null);
+        var me = web.me(user(OTHER));
+        @SuppressWarnings("unchecked")
+        var faction = (List<Map<String, Object>>) me.get("faction");
+        assertThat(faction).singleElement().satisfies(f -> assertThat(f).containsOnlyKeys("ref", "target", "state")
+                .containsEntry("ref", c.ref()).containsEntry("state", "Active"));
+        assertThatThrownBy(() -> web.panel(c.id(), user(OTHER))).isInstanceOf(WarPanelService.WebError.class);
+        assertThat((List<?>) web.me(user(REQ)).get("faction")).as("the requester has it as their own row").isEmpty();
+    }
+
+    @Test
+    void hitMeOnAPausedFactionContractIsAPersonalOne() throws Exception {
+        Contract c = protect();
+        jdbc.sql("UPDATE contract SET status = 'PAUSED' WHERE id = ?").param(c.id()).update();
+        requests.gate(OTHER_D, null);
+        var what = web.mercMe(user(OTHER));
+        assertThat(what.get("kind")).isEqualTo("hitme");
+        assertThat(what.get("pausedRef")).isEqualTo(c.ref());
+        assertThat(web.mercMeGo(user(OTHER), "hitme", false)).contains("is live");
+        assertThat(targetRepo.forContract(c.id()).stream().filter(t -> t.tornId() == OTHER)).as("not added to it").isEmpty();
+        @SuppressWarnings("unchecked")
+        var faction = (List<Map<String, Object>>) web.me(user(OTHER)).get("faction");
+        assertThat(faction).singleElement().satisfies(f -> assertThat(f).containsEntry("state", "Paused"));
+    }
+
+    @Test
     void mercMeWithNoProtectContractOpensAHitMe() throws Exception {
         var what = web.mercMe(user(REQ));
         assertThat(what.get("kind")).isEqualTo("hitme");
