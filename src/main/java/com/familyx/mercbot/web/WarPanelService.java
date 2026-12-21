@@ -128,6 +128,7 @@ public class WarPanelService {
         }
         out.put("faction", faction);
         out.put("inDiscord", inDiscord(u));
+        out.put("hitMeWaiting", waitingHitMe(u).map(w -> w.contract().ref()).orElse(null));
         out.put("tester", tester); // testers get Testing mode in the script's settings (scope doc 11.1)
         out.put("invite", botSettings.discordInvite());
         return out;
@@ -573,8 +574,29 @@ public class WarPanelService {
     }
 
     /** What Merc Me would do now, for the confirm box. */
+    /** The player's one-off hit still waiting on their faction's contract (from Hit Me), if any. */
+    record Waiting(Contract contract, com.familyx.mercbot.board.TargetRepository.BoardTarget row) { }
+
+    Optional<Waiting> waitingHitMe(TornUser u) {
+        for (Contract c : protectingFor(u)) {
+            var row = targetRepo.forContract(c.id()).stream()
+                    .filter(t -> t.tornId() == u.tornId() && t.hasOverride()).findFirst();
+            if (row.isPresent()) {
+                return Optional.of(new Waiting(c, row.get()));
+            }
+        }
+        return Optional.empty();
+    }
+
     public Map<String, Object> mercMe(TornUser u) throws Exception {
         Map<String, Object> out = new LinkedHashMap<>();
+        Optional<Waiting> waiting = waitingHitMe(u);
+        if (waiting.isPresent()) {
+            // Their hit is still outstanding: the button offers to take it back.
+            out.put("kind", "undo");
+            out.put("ref", waiting.get().contract().ref());
+            return out;
+        }
         Optional<Contract> own = defensive(u);
         if (own.isPresent()) {
             Contract c = own.get();
@@ -609,6 +631,10 @@ public class WarPanelService {
 
     /** Does what the confirm box said ({@code expect}), or refuses if that's changed since. */
     public String mercMeGo(TornUser u, String expect, boolean test) throws Exception {
+        if ("undo".equals(expect)) {
+            Waiting w = waitingHitMe(u).orElseThrow(() -> new WebError(409, "There's no Hit Me of yours waiting any more."));
+            return handler.webUndoSelf(w.contract(), w.row());
+        }
         Optional<Contract> own = defensive(u);
         if (own.isPresent()) {
             if (!"override".equals(expect)) {

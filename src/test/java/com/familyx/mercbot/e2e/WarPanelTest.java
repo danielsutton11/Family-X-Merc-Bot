@@ -161,6 +161,15 @@ class WarPanelTest extends E2eTest {
         assertThat(targetRepo.forContract(c.id()).stream().filter(t -> t.tornId() == OTHER).findFirst())
                 .hasValueSatisfying(t -> assertThat(t.hasOverride()).isTrue());
         assertThat(contracts.recentFor(OTHER, 5)).as("no Hit Me of their own").isEmpty();
+
+        // While it's waiting, Hit Me offers to take it back.
+        assertThat(web.me(user(OTHER)).get("hitMeWaiting")).isEqualTo(c.ref());
+        assertThat(web.mercMe(user(OTHER)).get("kind")).isEqualTo("undo");
+        assertThat(web.mercMeGo(user(OTHER), "undo", false)).contains("taken back");
+        assertThat(targetRepo.forContract(c.id()).stream().filter(t -> t.tornId() == OTHER))
+                .as("a one-hit member goes off the contract again").isEmpty();
+        assertThat(web.me(user(OTHER)).get("hitMeWaiting")).isNull();
+        assertThat(web.mercMe(user(OTHER)).get("kind")).isEqualTo("override");
     }
 
     @Test

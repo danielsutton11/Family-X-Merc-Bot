@@ -1582,6 +1582,18 @@ public class ControlPanelHandler implements InteractionHandler {
         return "🎯 One hit allowed on you on " + c.ref() + ". You show on the board as soon as you can be hit.";
     }
 
+    /** The player takes back their own Hit Me on the faction contract (the war page's Undo Hit Me). */
+    public String webUndoSelf(Contract c, BoardTarget t) {
+        if (!targets.removeOverride(t.id())) {
+            return "Your Hit Me on " + c.ref() + " was already used or taken back.";
+        }
+        threads.note(c, "MERC_ME", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
+                .setDescription("↩️ " + nameOf(t) + " took back their Hit Me: no hit on them now.")
+                .build(), java.time.Duration.ofDays(1));
+        changed(c.id());
+        return "↩️ Your Hit Me on " + c.ref() + " is taken back.";
+    }
+
     /** Delegate control: who can be picked (a Torn lookup per member the first time) and who's ticked. */
     public record WebDelegate(long discordId, long tornId, String name, boolean chosen) { }
     public record WebDelegates(String factionName, List<WebDelegate> people, String invite) { }
