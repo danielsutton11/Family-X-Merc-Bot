@@ -210,6 +210,16 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void protectedFactionsAndTheirMembersShowAsProtected() throws Exception {
+        assertThat(web.me(user(REQ), "faction", 555L).get("protected")).isNull();
+        assertThat(web.me(user(REQ), "player", A).get("protected")).isNull();
+        jdbc.sql("INSERT INTO protected_faction (torn_faction_id, reason) VALUES (555, 'ally'), (?, 'test')").param(BC).update();
+        assertThat(web.me(user(REQ), "faction", 555L).get("protected")).isEqualTo("Protected faction");
+        assertThat(web.me(user(REQ), "player", A).get("protected")).isEqualTo("Protected person");
+        assertThat(web.me(user(REQ), "player", REQ).get("protected")).as("their own profile").isNull();
+    }
+
+    @Test
     void attackPlayerFromTheirProfile() throws Exception {
         var st = webRequests.start(user(REQ), "players", String.valueOf(A));
         assertThat(st.get("kind")).isEqualTo("players");

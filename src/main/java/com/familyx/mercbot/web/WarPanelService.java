@@ -163,6 +163,7 @@ public class WarPanelService {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("page", page.name().toLowerCase(java.util.Locale.ROOT));
+        out.put("protected", protectedLabel(u, page, id)); // the panel shows a pill there instead of ＋ New
         out.put("tornId", u.tornId());
         out.put("name", u.name());
         out.put("contracts", list);
@@ -193,6 +194,34 @@ public class WarPanelService {
         out.put("tester", tester); // testers get Testing mode in the script's settings (scope doc 11.1)
         out.put("invite", botSettings.discordInvite());
         return out;
+    }
+
+    /**
+     * On a profile or another faction's page: "Protected faction" or "Protected person" when a new
+     * request there would be refused by the same rules as Discord (a protected faction, or Family X from
+     * outside it); null when ＋ New can be offered. Family X members are allowed from inside Family X:
+     * those requests are billed to the requester's faction, as in Discord.
+     */
+    String protectedLabel(TornUser u, Page page, Long id) {
+        if (id == null || (page != Page.PLAYER && page != Page.FACTION) || (page == Page.PLAYER && id == u.tornId())) {
+            return null;
+        }
+        Long faction = id;
+        if (page == Page.PLAYER) {
+            try {
+                faction = lookups.player(id).factionId();
+            } catch (Exception e) {
+                return null; // can't tell: the request form still checks
+            }
+            if (faction == null) {
+                return null;
+            }
+        }
+        java.util.Set<Long> family = new java.util.HashSet<>();
+        familyFactions.findActive().forEach(f -> family.add(f.tornFactionId()));
+        boolean blocked = requesters.protectedFactions().contains(faction)
+                || (family.contains(faction) && (u.factionId() == null || !family.contains(u.factionId())));
+        return !blocked ? null : page == Page.PLAYER ? "Protected person" : "Protected faction";
     }
 
     /** What a contract is on, for its row: the faction's name, or its players (first name and how many more). */
