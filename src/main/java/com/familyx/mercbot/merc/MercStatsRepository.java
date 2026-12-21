@@ -39,7 +39,7 @@ public class MercStatsRepository {
                                count(*) AS hall,
                                avg(h.hosp_seconds) FILTER (WHERE h.started > now() - interval '7 days')  AS a7,
                                avg(h.hosp_seconds) FILTER (WHERE h.started > now() - interval '30 days') AS a30
-                        FROM hit h WHERE h.accepted AND h.attacker_id = ?""")
+                        FROM hit h WHERE h.accepted AND NOT h.is_test AND h.attacker_id = ?""")
                 .param(mercId)
                 .query((rs, n) -> new Stats(rs.getInt("h7"), rs.getInt("h30"), rs.getInt("hall"), 0, 0, 0,
                         avg(rs, "a7"), avg(rs, "a30"), 0, null, null, null))
@@ -49,14 +49,14 @@ public class MercStatsRepository {
                                coalesce(sum(s.amount) FILTER (WHERE h.started > now() - interval '30 days'), 0),
                                coalesce(sum(s.amount), 0),
                                count(DISTINCT s.hit_id) FILTER (WHERE s.role = 'ASSIST' AND h.started > now() - interval '7 days')
-                        FROM hit_share s JOIN hit h ON h.id = s.hit_id WHERE h.accepted AND s.merc_id = ?""")
+                        FROM hit_share s JOIN hit h ON h.id = s.hit_id WHERE h.accepted AND NOT h.is_test AND s.merc_id = ?""")
                 .param(mercId)
                 .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)}).single();
         Optional<Object[]> last = jdbc.sql("""
                         SELECT h.started, coalesce(ct.target_name, 'Player ' || ct.target_torn_id), c.ref
                         FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
                         JOIN contract c ON c.id = ct.contract_id
-                        WHERE h.accepted AND h.attacker_id = ? ORDER BY h.started DESC LIMIT 1""")
+                        WHERE h.accepted AND NOT h.is_test AND h.attacker_id = ? ORDER BY h.started DESC LIMIT 1""")
                 .param(mercId)
                 .query((rs, n) -> new Object[] {instant(rs, 1), rs.getString(2), rs.getString(3)}).optional();
         return new Stats(base.hits7(), base.hits30(), base.hitsAll(), earned[0], earned[1], earned[2], base.avgHosp7(),
@@ -69,7 +69,7 @@ public class MercStatsRepository {
         Map<String, Integer> out = new java.util.LinkedHashMap<>();
         jdbc.sql("""
                         SELECT coalesce(t.name, '?') AS tier, count(*) AS n FROM hit h LEFT JOIN tier t ON t.id = h.billed_tier_id
-                        WHERE h.accepted AND h.attacker_id = ? GROUP BY coalesce(t.name, '?'), t.rank
+                        WHERE h.accepted AND NOT h.is_test AND h.attacker_id = ? GROUP BY coalesce(t.name, '?'), t.rank
                         ORDER BY t.rank DESC NULLS LAST""")
                 .param(mercId)
                 .query((org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getString("tier"), rs.getInt("n")));
@@ -96,7 +96,7 @@ public class MercStatsRepository {
                                cl.outcome, coalesce(cl.claimer_joined, FALSE) AS joined,
                                (SELECT coalesce(m.name, 'Player ' || h.attacker_id) FROM hit h
                                 LEFT JOIN merc m ON m.torn_id = h.attacker_id
-                                WHERE h.claim_id = cl.id AND h.accepted ORDER BY h.id LIMIT 1) AS hit_by
+                                WHERE h.claim_id = cl.id AND h.accepted AND NOT h.is_test ORDER BY h.id LIMIT 1) AS hit_by
                         FROM claim cl JOIN contract_target ct ON ct.id = cl.contract_target_id
                         JOIN contract c ON c.id = ct.contract_id
                         WHERE cl.merc_id = ? ORDER BY cl.claimed_at DESC LIMIT ?""")

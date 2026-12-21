@@ -58,6 +58,9 @@ public class WarPanelRequests {
     }
 
     /** What the New contract form can offer before anything is picked: protect (if in a faction), and the war enemy. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.BotSettings settings;
+
     public Map<String, Object> options(TornUser u) throws Exception {
         Draft d = panel.draft(u);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -108,6 +111,9 @@ public class WarPanelRequests {
     /** Any change on the form, as the Discord screens apply it, then a fresh quote. */
     public Map<String, Object> update(TornUser u, JsonNode b) {
         Draft d = held(u).draft();
+        if (b.has("test")) { // a test contract (scope doc 11.1): testers only
+            d.test = b.get("test").asBoolean() && settings.isTester(d.requesterDiscordId);
+        }
         if (b.hasNonNull("targetMode")) {
             TargetMode m;
             try {
@@ -246,6 +252,8 @@ public class WarPanelRequests {
     private Map<String, Object> state(Draft d, QuoteResult result, String notice) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("notice", notice);
+        out.put("tester", settings.isTester(d.requesterDiscordId));
+        out.put("test", d.test);
         out.put("kind", d.forTarget.kind == Choices.Kind.OWN_FACTION ? "protect" : "attack");
         out.put("factionId", d.factionId);
         out.put("factionName", d.factionName);

@@ -100,6 +100,7 @@ public class ThreadCleanup {
                                        WHERE ct.contract_id = c.id AND h.accepted) AS any_hits
                         FROM contract c
                         WHERE c.thread_id IS NOT NULL AND c.thread_closing_at IS NULL
+                          AND NOT c.is_test -- test contracts are cleared by TestContracts (scope doc 11.1)
                           AND c.status IN ('COMPLETED', 'ENDED', 'CANCELLED', 'REJECTED', 'EXPIRED')
                           AND NOT c.final_pending
                           AND NOT EXISTS (SELECT 1 FROM invoice i WHERE i.contract_id = c.id AND i.status <> 'PAID')

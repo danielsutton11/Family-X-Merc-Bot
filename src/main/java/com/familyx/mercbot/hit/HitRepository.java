@@ -198,10 +198,17 @@ public class HitRepository {
     }
 
     /** Expired claims whose lock ended before {@code before}: the attack log has been read past them. */
+    /** A simulated hit on a test contract (scope doc 11.1): left out of reports, stats and the leaderboard. */
+    public void markTest(long hitId) {
+        jdbc.sql("UPDATE hit SET is_test = TRUE WHERE id = ?").param(hitId).update();
+    }
+
     public List<ClaimAt> expiredUnjudged(Instant before) {
         return jdbc.sql("""
                         SELECT id, merc_id, outcome, coalesce(claimer_joined, FALSE) FROM claim
                         WHERE outcome = 'EXPIRED' AND NOT judged AND NOT coalesce(claimer_joined, FALSE)
+                          AND contract_target_id NOT IN (SELECT ct.id FROM contract_target ct
+                              JOIN contract c ON c.id = ct.contract_id WHERE c.is_test)
                           AND expires_at + make_interval(secs => ?) < ?""")
                 .params((double) CLAIM_GRACE.toSeconds(), ts(before)).query((rs, n) -> new ClaimAt(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4))).list();
     }

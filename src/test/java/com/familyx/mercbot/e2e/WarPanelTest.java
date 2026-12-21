@@ -142,22 +142,43 @@ class WarPanelTest extends E2eTest {
         assertThat(what.get("kind")).isEqualTo("override");
         assertThat(what.get("ref")).isEqualTo(c.ref());
 
-        assertThat(web.mercMeGo(user(REQ), "override")).contains("One hit allowed");
+        assertThat(web.mercMeGo(user(REQ), "override", false)).contains("One hit allowed");
         var me = targetRepo.forContract(c.id()).stream().filter(t -> t.tornId() == REQ).findFirst();
         assertThat(me).isPresent();
         assertThat(me.get().hasOverride()).isTrue();
-        assertThat(web.mercMeGo(user(REQ), "override")).contains("already have a one-off hit");
+        assertThat(web.mercMeGo(user(REQ), "override", false)).contains("already have a one-off hit");
     }
 
     @Test
     void mercMeWithNoProtectContractOpensAHitMe() throws Exception {
         var what = web.mercMe(user(REQ));
         assertThat(what.get("kind")).isEqualTo("hitme");
-        assertThat(web.mercMeGo(user(REQ), "hitme")).contains("is live");
+        assertThat(web.mercMeGo(user(REQ), "hitme", false)).contains("is live");
         Contract hitMe = contracts.recentFor(REQ, 1).getFirst();
         assertThat(hitMe.mercMe()).isTrue();
         assertThat(hitMe.status()).isEqualTo("ACTIVE");
         assertThat(web.mercMe(user(REQ)).get("kind")).as("only one at a time").isEqualTo("none");
+    }
+
+    @Test
+    void aTesterCanMakeATestHitMeAndSimulateAHitOnIt() throws Exception {
+        assertThat(web.mercMe(user(REQ)).get("tester")).isEqualTo(false);
+        assertThat(web.mercMeGo(user(REQ), "hitme", true)).as("not a tester: a real one").startsWith("🎯");
+        assertThat(contracts.recentFor(REQ, 1).getFirst().test()).isFalse();
+        contracts.recentFor(REQ, 5).forEach(c -> jdbc.sql("UPDATE contract SET status = 'ENDED' WHERE id = ?")
+                .param(c.id()).update());
+        settings.set(com.familyx.mercbot.settings.BotSettings.TESTERS, List.of(REQ_D), 0);
+        assertThat(web.mercMe(user(REQ)).get("tester")).isEqualTo(true);
+        assertThat(web.mercMeGo(user(REQ), "hitme", true)).startsWith("🧪");
+        Contract c = contracts.recentFor(REQ, 1).getFirst();
+        assertThat(c.test()).isTrue();
+        assertThat(web.panel(c.id(), user(REQ)).get("test")).isEqualTo(true);
+        @SuppressWarnings("unchecked")
+        var form = (Map<String, List<Map<String, Object>>>) web.form(c.id(), "simulate", user(REQ));
+        long row = ((Number) form.get("targets").getFirst().get("rowId")).longValue();
+        var body = mapper.createObjectNode().put("rowId", row).put("mercId", VEXA).put("stricken", false);
+        assertThat(web.act(c.id(), "simulate", body, user(REQ))).startsWith("🧪");
+        assertThat(count("SELECT count(*) FROM hit WHERE is_test AND accepted")).isEqualTo(1);
     }
 
     @Test

@@ -795,6 +795,10 @@ public class ControlPanelService {
                 manage.addOption("End now", "end", "Close the contract and invoice the hits made so far",
                         Emoji.fromUnicode("⏹️"));
             }
+            if (c.test() && ("ACTIVE".equals(c.status()) || "PAUSED".equals(c.status()))) {
+                manage.addOption("Simulate hit (test)", "simulate", "A made-up hit by a merc you pick; nobody is paid",
+                        Emoji.fromUnicode("🧪"));
+            }
             if (stats.accepted() == 0) {
                 manage.addOption("Cancel", "cancel", "Only before the first accepted hit; nothing is billed",
                         Emoji.fromUnicode("✖️"));

@@ -54,7 +54,7 @@ public class ReportRepository {
                                count(DISTINCT i.id) FILTER (WHERE i.status IN ('OPEN', 'PARTIAL')),
                                coalesce(sum(h.billed_amount - coalesce((SELECT sum(s.amount) FROM hit_share s WHERE s.hit_id = h.id), 0)), 0)
                         FROM hit h LEFT JOIN invoice i ON i.id = h.invoice_id
-                        WHERE h.accepted AND h.started >= ?""" + BY_FACTION)
+                        WHERE h.accepted AND NOT h.is_test AND h.started >= ?""" + BY_FACTION)
                 .params(ts(since), f(faction), f(faction))
                 .query((rs, n) -> new Revenue(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getInt(4), rs.getLong(5)))
                 .single();
@@ -67,7 +67,7 @@ public class ReportRepository {
                                    THEN round(h.billed_amount * c.discount_pct / (100 - c.discount_pct)) ELSE 0 END), 0) AS disc
                         FROM hit h LEFT JOIN tier t ON t.id = h.billed_tier_id
                         JOIN contract_target ct ON ct.id = h.contract_target_id JOIN contract c ON c.id = ct.contract_id
-                        WHERE h.accepted AND h.started >= ?""" + BY_FACTION + """
+                        WHERE h.accepted AND NOT h.is_test AND h.started >= ?""" + BY_FACTION + """
                         GROUP BY coalesce(t.name, '?'), t.rank ORDER BY t.rank DESC NULLS LAST""")
                 .params(ts(since), f(faction), f(faction))
                 .query((rs, n) -> new TierLine(rs.getString("tier"), rs.getInt("hits"), rs.getLong("billed"),
@@ -80,7 +80,7 @@ public class ReportRepository {
                         SELECT s.faction_id, coalesce(sum(s.amount), 0),
                                coalesce(sum(s.amount) FILTER (WHERE s.state = 'CREDITED'), 0)
                         FROM hit_share s JOIN hit h ON h.id = s.hit_id
-                        WHERE h.accepted AND h.started >= ? AND (? = -1 OR s.faction_id = ?)
+                        WHERE h.accepted AND NOT h.is_test AND h.started >= ? AND (? = -1 OR s.faction_id = ?)
                         GROUP BY s.faction_id ORDER BY 2 DESC""")
                 .params(ts(since), f(faction), f(faction))
                 .query((rs, n) -> new FactionShare(rs.getObject(1, Long.class), rs.getLong(2), rs.getLong(3)))
@@ -97,14 +97,14 @@ public class ReportRepository {
     public List<MercLine> mercs(Instant since, Long faction, int limit) {
         return jdbc.sql("""
                         SELECT m.torn_id, m.name,
-                               (SELECT count(*) FROM hit h WHERE h.accepted AND h.attacker_id = m.torn_id AND h.started >= ?) AS hits,
+                               (SELECT count(*) FROM hit h WHERE h.accepted AND NOT h.is_test AND h.attacker_id = m.torn_id AND h.started >= ?) AS hits,
                                (SELECT coalesce(sum(s.amount), 0) FROM hit_share s JOIN hit h ON h.id = s.hit_id
-                                WHERE h.accepted AND s.merc_id = m.torn_id AND h.started >= ?) AS earned,
-                               (SELECT avg(h.hosp_seconds) FROM hit h WHERE h.accepted AND h.attacker_id = m.torn_id
+                                WHERE h.accepted AND NOT h.is_test AND s.merc_id = m.torn_id AND h.started >= ?) AS earned,
+                               (SELECT avg(h.hosp_seconds) FROM hit h WHERE h.accepted AND NOT h.is_test AND h.attacker_id = m.torn_id
                                 AND h.started >= ?) AS hosp,
                                (SELECT CASE WHEN count(*) = 0 OR NOT m.stricken_opt_in THEN NULL
                                        ELSE round(100.0 * count(*) FILTER (WHERE h.stricken_value IS NOT NULL) / count(*)) END
-                                FROM hit h WHERE h.accepted AND h.attacker_id = m.torn_id AND h.started >= ?) AS stricken,
+                                FROM hit h WHERE h.accepted AND NOT h.is_test AND h.attacker_id = m.torn_id AND h.started >= ?) AS stricken,
                                (SELECT count(*) FROM claim_noshow n WHERE n.merc_id = m.torn_id AND n.at >= ?) AS noshows
                         FROM merc m WHERE (? = -1 OR m.faction_id = ?)
                         ORDER BY 3 DESC, 4 DESC LIMIT ?""")
@@ -116,7 +116,7 @@ public class ReportRepository {
 
     public int[] hitCounts(Instant since, Long faction) {
         return jdbc.sql("""
-                        SELECT count(*) FILTER (WHERE h.accepted), count(*) FILTER (WHERE NOT h.accepted)
+                        SELECT count(*) FILTER (WHERE h.accepted AND NOT h.is_test), count(*) FILTER (WHERE NOT h.accepted AND NOT h.is_test)
                         FROM hit h WHERE h.started >= ?""" + BY_FACTION)
                 .params(ts(since), f(faction), f(faction))
                 .query((rs, n) -> new int[] {rs.getInt(1), rs.getInt(2)}).single();
@@ -125,7 +125,7 @@ public class ReportRepository {
     public List<Count> rejections(Instant since, Long faction) {
         return jdbc.sql("""
                         SELECT coalesce(h.reject_reason, 'unknown'), count(*) FROM hit h
-                        WHERE NOT h.accepted AND h.started >= ?""" + BY_FACTION + """
+                        WHERE NOT h.accepted AND NOT h.is_test AND h.started >= ?""" + BY_FACTION + """
                         GROUP BY 1 ORDER BY 2 DESC LIMIT 8""")
                 .params(ts(since), f(faction), f(faction))
                 .query((rs, n) -> new Count(rs.getString(1), rs.getInt(2))).list();
@@ -136,7 +136,7 @@ public class ReportRepository {
     public record Contracts(int started, int completed, int ended, int cancelled, Long firstHitMedianS,
                             Long doneMedianS, int pausedByLeaders, int pausedDefensive) { }
 
-    private static final String LIVE = " c.status IN ('ACTIVE', 'PAUSED', 'COMPLETED', 'ENDED', 'CANCELLED') ";
+    private static final String LIVE = " c.status IN ('ACTIVE', 'PAUSED', 'COMPLETED', 'ENDED', 'CANCELLED') AND NOT c.is_test ";
 
     public Contracts contracts(Instant since) {
         return jdbc.sql("""
@@ -147,7 +147,7 @@ public class ReportRepository {
                                (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x) FROM (
                                     SELECT extract(epoch FROM min(h.started) - coalesce(c2.starts_at, c2.created_at)) AS x
                                     FROM contract c2 JOIN contract_target ct ON ct.contract_id = c2.id
-                                    JOIN hit h ON h.contract_target_id = ct.id AND h.accepted
+                                    JOIN hit h ON h.contract_target_id = ct.id AND h.accepted AND NOT h.is_test
                                     WHERE c2.created_at >= ? GROUP BY c2.id, c2.starts_at, c2.created_at) q WHERE x >= 0),
                                (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM c3.ended_at - c3.created_at))
                                 FROM contract c3 WHERE c3.created_at >= ? AND c3.mode = 'HITS' AND c3.status = 'COMPLETED'
@@ -193,7 +193,7 @@ public class ReportRepository {
                                    (SELECT v.expected_hosp_max_s FROM tier_price_version v WHERE v.tier_id = t.id
                                     ORDER BY v.effective_from DESC, v.id DESC LIMIT 1) AS hi
                             FROM hit h JOIN tier t ON t.id = h.billed_tier_id
-                            WHERE h.accepted AND h.hosp_seconds IS NOT NULL AND h.started >= ?""" + BY_FACTION + """
+                            WHERE h.accepted AND NOT h.is_test AND h.hosp_seconds IS NOT NULL AND h.started >= ?""" + BY_FACTION + """
                         )
                         SELECT name, count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY s), max(lo), max(hi),
                                CASE WHEN max(lo) IS NULL THEN NULL ELSE round(100.0 * count(*) FILTER (WHERE s >= lo) / count(*)) END,
@@ -216,12 +216,12 @@ public class ReportRepository {
         return jdbc.sql("""
                         SELECT r.name, r.torn_id,
                                count(DISTINCT c.id) AS contracts,
-                               coalesce((SELECT sum(i.total) FROM invoice i JOIN contract c2 ON c2.id = i.contract_id
+                               coalesce((SELECT sum(i.total) FROM invoice i JOIN contract c2 ON c2.id = i.contract_id AND NOT c2.is_test
                                          WHERE c2.requester_id = r.torn_id AND i.created_at >= ?), 0) AS billed,
                                (SELECT avg(extract(epoch FROM i.paid_at - i.created_at)) FROM invoice i
-                                JOIN contract c2 ON c2.id = i.contract_id
+                                JOIN contract c2 ON c2.id = i.contract_id AND NOT c2.is_test
                                 WHERE c2.requester_id = r.torn_id AND i.status = 'PAID' AND i.created_at >= ?) AS pay,
-                               coalesce((SELECT sum(i.total - i.amount_paid) FROM invoice i JOIN contract c2 ON c2.id = i.contract_id
+                               coalesce((SELECT sum(i.total - i.amount_paid) FROM invoice i JOIN contract c2 ON c2.id = i.contract_id AND NOT c2.is_test
                                          WHERE c2.requester_id = r.torn_id AND i.status IN ('OPEN', 'PARTIAL')), 0) AS owed
                         FROM requester r JOIN contract c ON c.requester_id = r.torn_id AND c.created_at >= ? AND""" + LIVE + """
                         GROUP BY r.torn_id, r.name ORDER BY billed DESC LIMIT ?""")
@@ -235,13 +235,13 @@ public class ReportRepository {
         return jdbc.sql("""
                         SELECT (SELECT count(DISTINCT c.requester_id) FROM contract c WHERE c.created_at >= ? AND""" + LIVE + """
                                ),
-                               coalesce((SELECT sum(i.total) FROM invoice i WHERE i.created_at >= ?), 0),
+                               coalesce((SELECT sum(i.total) FROM invoice i WHERE i.contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND i.created_at >= ?), 0),
                                (SELECT avg(extract(epoch FROM i.paid_at - i.created_at)) FROM invoice i
-                                WHERE i.status = 'PAID' AND i.created_at >= ?),
+                                WHERE i.contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND i.status = 'PAID' AND i.created_at >= ?),
                                (SELECT round(100.0 * count(*) FILTER (WHERE i.paid_at <= i.due_at) / nullif(count(*), 0))
-                                FROM invoice i WHERE i.status = 'PAID' AND i.created_at >= ?),
-                               (SELECT count(*) FROM invoice i WHERE i.status IN ('OPEN', 'PARTIAL')),
-                               coalesce((SELECT sum(i.total - i.amount_paid) FROM invoice i WHERE i.status IN ('OPEN', 'PARTIAL')), 0)""")
+                                FROM invoice i WHERE i.contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND i.status = 'PAID' AND i.created_at >= ?),
+                               (SELECT count(*) FROM invoice i WHERE i.contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND i.status IN ('OPEN', 'PARTIAL')),
+                               coalesce((SELECT sum(i.total - i.amount_paid) FROM invoice i WHERE i.contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND i.status IN ('OPEN', 'PARTIAL')), 0)""")
                 .params(ts(since), ts(since), ts(since), ts(since))
                 .query((rs, n) -> new RequesterTotals(rs.getInt(1), rs.getLong(2), longOrNull(rs, 3), intOrNull(rs, 4),
                         rs.getInt(5), rs.getLong(6)))
@@ -257,10 +257,10 @@ public class ReportRepository {
     public List<Standing> standings(Instant from, Instant to, int limit) {
         return jdbc.sql("""
                         SELECT m.torn_id, m.name,
-                               (SELECT count(*) FROM hit h WHERE h.accepted AND h.attacker_id = m.torn_id
+                               (SELECT count(*) FROM hit h WHERE h.accepted AND NOT h.is_test AND h.attacker_id = m.torn_id
                                 AND h.started >= ? AND h.started < ?) AS hits,
                                (SELECT coalesce(sum(s.amount), 0) FROM hit_share s JOIN hit h ON h.id = s.hit_id
-                                WHERE h.accepted AND s.merc_id = m.torn_id AND h.started >= ? AND h.started < ?) AS earned
+                                WHERE h.accepted AND NOT h.is_test AND s.merc_id = m.torn_id AND h.started >= ? AND h.started < ?) AS earned
                         FROM merc m WHERE m.status = 'ACTIVE' ORDER BY 3 DESC, 4 DESC, m.name LIMIT ?""")
                 .params(ts(from), ts(to), ts(from), ts(to), limit)
                 .query((rs, n) -> new Standing(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getLong(4)))
@@ -270,7 +270,7 @@ public class ReportRepository {
     public java.util.Optional<BestHosp> bestHospital(Instant from, Instant to, int minHits) {
         return jdbc.sql("""
                         SELECT m.name, avg(h.hosp_seconds), count(*) FROM hit h JOIN merc m ON m.torn_id = h.attacker_id
-                        WHERE h.accepted AND m.status = 'ACTIVE' AND h.hosp_seconds IS NOT NULL AND h.started >= ? AND h.started < ?
+                        WHERE h.accepted AND NOT h.is_test AND m.status = 'ACTIVE' AND h.hosp_seconds IS NOT NULL AND h.started >= ? AND h.started < ?
                         GROUP BY m.torn_id, m.name HAVING count(*) >= ? ORDER BY 2 DESC LIMIT 1""")
                 .params(ts(from), ts(to), minHits)
                 .query((rs, n) -> new BestHosp(rs.getString(1), rs.getInt(2), rs.getInt(3))).optional();
@@ -336,7 +336,7 @@ public class ReportRepository {
     public String leaderboardFingerprint() {
         return jdbc.sql("""
                         SELECT (SELECT count(*) FILTER (WHERE accepted) || ':' || coalesce(max(id), 0) || ':'
-                                       || coalesce(sum(hosp_seconds) FILTER (WHERE accepted), 0) FROM hit)
+                                       || coalesce(sum(hosp_seconds) FILTER (WHERE accepted), 0) FROM hit WHERE NOT is_test)
                                || ':' || (SELECT coalesce(md5(string_agg(torn_id || '/' || coalesce(name, '') || '/' || status,
                                                                     ',' ORDER BY torn_id)), '') FROM merc)""")
                 .query(String.class).single();

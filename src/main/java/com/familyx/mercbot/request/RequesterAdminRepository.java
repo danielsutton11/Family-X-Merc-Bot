@@ -77,7 +77,7 @@ public class RequesterAdminRepository {
         return jdbc.sql("""
                         SELECT c.id, c.ref, t.name AS tier,
                                (SELECT count(*) FROM hit h JOIN contract_target ct ON ct.id = h.contract_target_id
-                                WHERE ct.contract_id = c.id AND h.accepted) AS hits,
+                                WHERE ct.contract_id = c.id AND h.accepted AND NOT h.is_test) AS hits,
                                (SELECT coalesce(sum(i.total), 0) FROM invoice i WHERE i.contract_id = c.id) AS billed,
                                (SELECT CASE WHEN count(*) = 0 THEN NULL
                                             WHEN bool_or(i.status <> 'PAID') AND bool_or(i.amount_paid > 0) THEN 'part paid'

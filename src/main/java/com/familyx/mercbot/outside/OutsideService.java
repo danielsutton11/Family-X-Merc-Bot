@@ -127,7 +127,7 @@ public class OutsideService {
     public void hospitalised(BoardTarget t, String details, Instant now) {
         try {
             Optional<Cause> cause = HospitalCause.parse(details);
-            if (cause.isEmpty() || !"ACTIVE".equals(t.contractStatus())) {
+            if (cause.isEmpty() || !"ACTIVE".equals(t.contractStatus()) || t.test()) {
                 return;
             }
             Cause c = cause.get();

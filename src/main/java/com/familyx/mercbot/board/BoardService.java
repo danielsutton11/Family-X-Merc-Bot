@@ -224,9 +224,12 @@ public class BoardService {
      */
     public synchronized void refresh(List<BoardTarget> runningNow, List<BoardTarget> startingNow) {
         Instant now = Instant.now();
-        List<BoardTarget> running = runningNow != null ? runningNow : targets.running();
-        List<BoardTarget> starting = startingNow != null ? startingNow : targets.startingWithin(BoardRules.PRE_START);
-        ClaimService.Sweep sweep = claims.sweep(running, starting, now);
+        List<BoardTarget> allRunning = runningNow != null ? runningNow : targets.running();
+        List<BoardTarget> allStarting = startingNow != null ? startingNow : targets.startingWithin(BoardRules.PRE_START);
+        // Test contracts (scope doc 11.1) never reach a tier board or a ping: only the test board.
+        List<BoardTarget> running = allRunning.stream().filter(t -> !t.test()).toList();
+        List<BoardTarget> starting = allStarting.stream().filter(t -> !t.test()).toList();
+        ClaimService.Sweep sweep = claims.sweep(allRunning, allStarting, now);
         openClaims = sweep.open();
         List<Tier> active = tiers.findActive();
         java.util.Set<Long> mercMe = targets.mercMeContracts();
@@ -234,7 +237,7 @@ public class BoardService {
         // The boards' "coming out" line looks as far ahead as claims open early (both 15 minutes),
         // so the same list serves; read once for every tier instead of once per tier.
         Map<Integer, List<BoardTarget>> soonByTier = COMING_OUT.equals(BoardRules.PRE_START)
-                ? byTier(starting, active, mercMe) : byTier(targets.startingWithin(COMING_OUT), active, mercMe);
+                ? byTier(starting, active, mercMe) : byTier(real(targets.startingWithin(COMING_OUT)), active, mercMe);
         // Verdicts once per target: a target can sit on two boards (a Gold row billed at Silver).
         Map<Long, Verdict> verdicts = new HashMap<>();
         Map<Long, Verdict> befores = new HashMap<>();
@@ -245,7 +248,7 @@ public class BoardService {
         Map<Long, Boolean> fromHospital = new HashMap<>();
         boolean claimsOn = settings.claimsOn();
         java.time.Duration window = java.time.Duration.ofMinutes(settings.claimShowEarlyMinutes());
-        for (BoardTarget t : running) {
+        for (BoardTarget t : allRunning) {
             Verdict v = BoardRules.verdict(t, now);
             Verdict before = lastVerdict.put(t.id(), v);
             verdicts.put(t.id(), v);
@@ -311,6 +314,64 @@ public class BoardService {
                 }
             }
         }
+        drawTestBoard(allRunning.stream().filter(BoardTarget::test).toList(),
+                allStarting.stream().filter(BoardTarget::test).toList(), now);
+    }
+
+    // ------------------------------------------------------------------ the test board (scope doc 11.1)
+
+    /** The test board's stand-in tier: never a real tier id, so nothing else treats it as one. */
+    public static final int TEST_TIER_ID = -1;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.familyx.mercbot.discord.Layout layout;
+
+    private static List<BoardTarget> real(List<BoardTarget> list) {
+        return list.stream().filter(t -> !t.test()).toList();
+    }
+
+    /** The test board's tier: every test contract, whatever its tier, claimable by testers. */
+    public Tier testTier() {
+        Long channel = layout == null ? null : layout.get(com.familyx.mercbot.discord.Layout.CH_TEST).orElse(null);
+        Long message = layout == null ? null : layout.get(com.familyx.mercbot.discord.Layout.MSG_TEST_BOARD).orElse(null);
+        return new Tier(TEST_TIER_ID, "🧪 Test", 0, 0xA78BFA, false, false, false, null, channel, message, true, false, 0);
+    }
+
+    /** The test board as it stands now (test contracts' targets only). */
+    public Board testBoard(List<BoardTarget> running, List<BoardTarget> starting, Instant now) {
+        return build(testTier(), running, now, starting);
+    }
+
+    private void drawTestBoard(List<BoardTarget> running, List<BoardTarget> starting, Instant now) {
+        Tier tier = testTier();
+        if (tier.channelId() == null || tier.boardMessageId() == null) {
+            return;
+        }
+        // One message, no page messages: plenty for testing (the rows past the first page aren't drawn).
+        MessageEditData data = editData(testBoard(running, starting, now), 100);
+        updater.request("board:test", () -> Optional.of(new MessageUpdater.Edit(tier.channelId(), tier.boardMessageId(), data)));
+    }
+
+    /** Posts the test board in #merc-test if it isn't there; returns its message id. */
+    public long ensureTestBoard(TextChannel channel) {
+        Tier tier = testTier();
+        if (tier.boardMessageId() != null) {
+            try {
+                Message m = channel.retrieveMessageById(tier.boardMessageId()).complete();
+                if (m.isUsingComponentsV2()) {
+                    return m.getIdLong();
+                }
+            } catch (ErrorResponseException e) {
+                if (e.getErrorResponse() != ErrorResponse.UNKNOWN_MESSAGE) {
+                    throw e;
+                }
+            }
+        }
+        Board empty = new Board(tier, List.of(), List.of(), 0, Map.of(), settings.claimsOn(), Map.of(), 0);
+        long id = channel.sendMessage(new MessageCreateBuilder().useComponentsV2().setComponents(draw(empty, 100)).build())
+                .complete().getIdLong();
+        hashes.remember(id, editData(empty, 100));
+        return id;
     }
 
     /**
@@ -403,7 +464,7 @@ public class BoardService {
         List<Row> rows = all.subList(0, Math.min(perPage, all.size()));
         Map<Long, String> borrowed = new HashMap<>();
         for (Row r : all) {
-            if (r.target().tierId() != tier.id()) {
+            if (tier.id() != TEST_TIER_ID && r.target().tierId() != tier.id()) {
                 tiers.find(r.target().tierId()).ifPresent(own -> borrowed.put(r.target().id(), own.name()));
             }
         }
@@ -625,7 +686,7 @@ public class BoardService {
     /** Targets of contracts starting within 15 minutes that show on this tier's board (as running ones do). */
     private List<BoardTarget> startingSoon(Tier tier) {
         try {
-            return byTier(targets.startingWithin(COMING_OUT), tiers.findActive()).getOrDefault(tier.id(), List.of());
+            return byTier(real(targets.startingWithin(COMING_OUT)), tiers.findActive()).getOrDefault(tier.id(), List.of());
         } catch (Exception e) {
             return List.of();
         }
@@ -672,7 +733,7 @@ public class BoardService {
         if (tier == null) {
             return null;
         }
-        List<BoardTarget> list = byTier(targets.running(), tiers.findActive()).getOrDefault(tierId, List.of());
+        List<BoardTarget> list = byTier(real(targets.running()), tiers.findActive()).getOrDefault(tierId, List.of());
         return build(tier, list, Instant.now());
     }
 

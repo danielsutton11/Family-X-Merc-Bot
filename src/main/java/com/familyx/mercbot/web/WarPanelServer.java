@@ -154,7 +154,8 @@ public class WarPanelServer {
                 return service.mercMe(u);
             }
             if (post) {
-                return Map.of("message", service.mercMeGo(u, body(ex).path("expect").asText("")));
+                JsonNode b = body(ex);
+                return Map.of("message", service.mercMeGo(u, b.path("expect").asText(""), b.path("test").asBoolean(false)));
             }
         }
         if (path.startsWith("/api/war-panel/request")) {

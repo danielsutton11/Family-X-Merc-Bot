@@ -95,17 +95,18 @@ public class InvoiceRepository {
                 .query(this::map).list();
     }
 
+    /** Test contracts' invoices (scope doc 11.1) are never matched, chased, reminded or listed for leaders. */
     /** Open invoices whose amount still due is exactly this, oldest first. */
     public List<Invoice> openWithDue(long amount) {
         return jdbc.sql("""
-                        SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') AND total - amount_paid = ?
+                        SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') AND contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND total - amount_paid = ?
                         ORDER BY created_at""")
                 .param(amount).query(this::map).list();
     }
 
     /** Every open or part-paid invoice, oldest first (for matching a deposit by hand). */
     public List<Invoice> open(int limit) {
-        return jdbc.sql("SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') ORDER BY created_at LIMIT ?")
+        return jdbc.sql("SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') AND contract_id NOT IN (SELECT id FROM contract WHERE is_test) ORDER BY created_at LIMIT ?")
                 .param(limit).query(this::map).list();
     }
 
@@ -115,14 +116,14 @@ public class InvoiceRepository {
      */
     public List<Invoice> openNearest(long amount, int limit) {
         return jdbc.sql("""
-                        SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL')
+                        SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') AND contract_id NOT IN (SELECT id FROM contract WHERE is_test)
                         ORDER BY (total - amount_paid) >= ? DESC, abs((total - amount_paid) - ?), created_at
                         LIMIT ?""")
                 .params(amount, amount, limit).query(this::map).list();
     }
 
     public int openCount() {
-        return jdbc.sql("SELECT count(*) FROM invoice WHERE status IN ('OPEN', 'PARTIAL')").query(Integer.class).single();
+        return jdbc.sql("SELECT count(*) FROM invoice WHERE status IN ('OPEN', 'PARTIAL') AND contract_id NOT IN (SELECT id FROM contract WHERE is_test)").query(Integer.class).single();
     }
 
     /** Leader panel → Invoices & payouts lists (phase 4c). */
@@ -142,7 +143,7 @@ public class InvoiceRepository {
     }
 
     public List<Invoice> forLeaders(LeaderList list, int limit) {
-        return jdbc.sql("SELECT * FROM invoice WHERE " + list.where + " LIMIT ?").param(limit).query(this::map).list();
+        return jdbc.sql("SELECT * FROM invoice WHERE contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND " + list.where + " LIMIT ?").param(limit).query(this::map).list();
     }
 
     /** What requesters still owe on open and part-paid invoices, and how many there are. */
@@ -151,13 +152,13 @@ public class InvoiceRepository {
     public Unpaid unpaid() {
         return jdbc.sql("""
                         SELECT coalesce(sum(total - amount_paid), 0), count(*) FROM invoice
-                        WHERE status IN ('OPEN', 'PARTIAL')""")
+                        WHERE status IN ('OPEN', 'PARTIAL') AND contract_id NOT IN (SELECT id FROM contract WHERE is_test)""")
                 .query((rs, n) -> new Unpaid(rs.getLong(1), rs.getInt(2))).single();
     }
 
     public List<Invoice> overdueUnreminded() {
         return jdbc.sql("""
-                        SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') AND due_at < now()
+                        SELECT * FROM invoice WHERE status IN ('OPEN', 'PARTIAL') AND contract_id NOT IN (SELECT id FROM contract WHERE is_test) AND due_at < now()
                           AND reminded_at IS NULL""")
                 .query(this::map).list();
     }

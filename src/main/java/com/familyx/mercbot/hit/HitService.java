@@ -195,6 +195,55 @@ public class HitService {
         return true;
     }
 
+    // ------------------------------------------------------------------ simulated hits (scope doc 11.1)
+
+    /** The attack code a simulated hit carries. */
+    public static final String SIMULATED = "SIMULATED";
+    private static final java.util.concurrent.atomic.AtomicLong lastSimulatedId = new java.util.concurrent.atomic.AtomicLong();
+
+    /** A merc picked for a simulated hit, in the panel's merc list. */
+    public record SimMerc(long tornId, String name) { }
+
+    /** Signed-up mercs to pick from for a simulated hit, A to Z. */
+    public List<SimMerc> simulateMercs() {
+        return mercs.findActive().stream().map(m -> new SimMerc(m.tornId(), name(m.name(), m.tornId())))
+                .sorted(Comparator.comparing(SimMerc::name, String.CASE_INSENSITIVE_ORDER)).toList();
+    }
+
+    /**
+     * A simulated hit on a test contract: a made-up attack by the merc on the target, through the same
+     * path as a real one (billing, claim, results line, control panel, invoice). Returns what happened,
+     * starting with ❌ when it was refused.
+     */
+    public synchronized String simulate(Contract c, long rowId, long mercTornId, boolean stricken) {
+        if (!c.test()) {
+            return "❌ Only test contracts take simulated hits.";
+        }
+        if (!"ACTIVE".equals(c.status()) && !"PAUSED".equals(c.status())) {
+            return "❌ " + c.ref() + " isn't running.";
+        }
+        BoardTarget row = targets.forContract(c.id()).stream().filter(t -> t.id() == rowId).findFirst().orElse(null);
+        if (row == null) {
+            return "❌ That target isn't on " + c.ref() + ".";
+        }
+        if (row.hitsRequired() != null && row.hitsDone() >= row.hitsRequired()) {
+            return "❌ " + name(row.name(), row.tornId()) + " has no hits left.";
+        }
+        Merc m = mercs.findByTorn(mercTornId).filter(Merc::active).orElse(null);
+        if (m == null) {
+            return "❌ Pick a signed-up merc.";
+        }
+        Instant now = Instant.now();
+        // Negative ids never clash with Torn's attack ids, and each one is new.
+        long id = -lastSimulatedId.updateAndGet(prev -> Math.max(prev + 1, now.toEpochMilli()));
+        TornAttack a = new TornAttack(id, SIMULATED, now.minusSeconds(20), now, m.tornId(), m.name(), m.factionId(),
+                row.tornId(), row.name(), c.attack() == Attack.MUG ? "Mugged" : "Hospitalized", stricken,
+                stricken ? 1 : null);
+        accept(new TornAttack.Fight(a, List.of()), row, c, m, hits.claimCovering(row.id(), a.started(), m.tornId()));
+        Thread.ofVirtual().start(boards::refresh);
+        return "🧪 Simulated hit on " + name(row.name(), row.tornId()) + " by " + name(m.name(), m.tornId()) + ".";
+    }
+
     /** Where an attack start sits against the contract's pause or end. */
     enum Stop { NONE, PAUSE_GRACE, END_GRACE, STOPPED }
 
@@ -321,7 +370,8 @@ public class HitService {
                 claimer, claimerTookPart, terms.claimerNoShowPct());
 
         List<HitRepository.NewShare> toStore = new ArrayList<>();
-        for (Share s : shares) {
+        // A test contract's hit (scope doc 11.1) pays nobody: no shares, so nothing reaches payouts.
+        for (Share s : c.test() ? List.<Share>of() : shares) {
             Long faction = mercs.findByTorn(s.mercId()).map(Merc::factionId).orElse(null);
             toStore.add(new HitRepository.NewShare(s.mercId(), faction, s.role().name(), attackOf.get(s.mercId()),
                     s.pct(), s.amount()));
@@ -333,7 +383,10 @@ public class HitService {
             return; // another faction's poll got it first
         }
         hits.setDiscount(hitId.get(), discountAmount);
-        if (c.mercMe()) {
+        if (c.test()) {
+            hits.markTest(hitId.get());
+        }
+        if (c.mercMe() && !c.test()) {
             for (Share s : shares) {
                 Merc m = s.mercId() == starter.tornId() ? starter : mercs.findByTorn(s.mercId()).orElse(null);
                 if (m != null) {
@@ -353,6 +406,8 @@ public class HitService {
                 hits.resetNoShows(cl.mercId());
             } else if (cl.attempted()) {
                 hits.judge(cl.id(), "RELEASED", true); // the claimer attacked and failed: not a no-show
+            } else if (c.test()) {
+                hits.judge(cl.id(), "RELEASED", true); // a test contract never counts a no-show
             } else {
                 // Another merc hit the target during the claimer's lock: the claimer is still paid
                 // (their share above), but they weren't in the fight, so it's a no-show.
@@ -367,7 +422,7 @@ public class HitService {
 
         // Tell everyone
         String target = name(f.defenderName(), f.defenderId());
-        for (Share s : shares) {
+        for (Share s : c.test() ? List.<Share>of() : shares) { // test hits DM nobody (scope doc 11.1)
             Merc m = s.mercId() == starter.tornId() ? starter : mercs.findByTorn(s.mercId()).orElse(null);
             if (m == null) {
                 continue;
@@ -394,7 +449,7 @@ public class HitService {
         String verb = c.attack() == Attack.MUG ? "mugged" : "hospitalized";
         int joiners = mercJoiners.size() + others;
         var progress = hits.breakdown(c.id());
-        feed.post("✅ **" + c.ref() + " · " + feed.targetName(c, n) + "** · " + target + " [" + f.defenderId() + "] "
+        feed.post(c, "✅ **" + c.ref() + " · " + feed.targetName(c, n) + "** · " + target + " [" + f.defenderId() + "] "
                 + verb + " by **" + name(starter.name(), starter.tornId()) + "**"
                 + (joiners == 0 ? "" : " + " + joiners + (joiners == 1 ? " joiner" : " joiners"))
                 + "\n-# " + billed.name() + (downgrade == null ? "" : " (" + downgrade + ")")
@@ -471,7 +526,7 @@ public class HitService {
                 .setTitle("✖️  " + target + " [" + f.defenderId() + "] wasn't billed")
                 .setDescription(explain(reason, c, f) + "\n-# [Attack log ↗](" + ATTACK_LOG + f.code() + ")").build());
         int n = contracts.targetCount(c.id());
-        feed.post("✖️ **" + c.ref() + " · " + feed.targetName(c, n) + "** · " + target + " [" + f.defenderId() + "] by **"
+        feed.post(c, "✖️ **" + c.ref() + " · " + feed.targetName(c, n) + "** · " + target + " [" + f.defenderId() + "] by **"
                 + name(starter.name(), starter.tornId()) + "** · rejected\n-# " + reason);
     }
 
@@ -542,6 +597,9 @@ public class HitService {
 
     /** Hospital time from the target's status straight after the hit (scope doc 10.4). */
     private Integer hospitalSeconds(TornAttack f) {
+        if (SIMULATED.equals(f.code())) {
+            return null; // a simulated hit (scope doc 11.1) never put anyone in hospital
+        }
         if (!hospitalStillThisHit(f.ended(), Instant.now())) {
             return null; // read late (re-read or a leader's check): their status now may be a later stay
         }

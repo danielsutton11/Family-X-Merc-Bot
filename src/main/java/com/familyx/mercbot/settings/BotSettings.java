@@ -315,6 +315,24 @@ public class BotSettings {
         return repo.get(BOARD_WAR_S, Integer.class).orElse(60);
     }
 
+    // ---- testing (scope doc 11.1)
+
+    public static final String TESTERS = "testing.testers";
+
+    /** Discord accounts that can make test contracts and see #merc-test. */
+    public java.util.List<Long> testers() {
+        try {
+            return repo.get(TESTERS, new com.fasterxml.jackson.core.type.TypeReference<java.util.List<Long>>() { })
+                    .orElse(java.util.List.of());
+        } catch (RuntimeException e) {
+            return java.util.List.of();
+        }
+    }
+
+    public boolean isTester(long discordId) {
+        return testers().contains(discordId);
+    }
+
     public void set(String key, Object value, long changedBy) {
         repo.put(key, value, changedBy);
     }

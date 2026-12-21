@@ -56,6 +56,8 @@ public class Draft {
     public Integer hitsInput;
     public String notes;
     public boolean confirmedNoWar;
+    /** A test contract (scope doc 11.1): a tester's choice on the quote; ignored for anyone else. */
+    public boolean test;
 
     // quote
     public Scenarios.Scenario scenario;

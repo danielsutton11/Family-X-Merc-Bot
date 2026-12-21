@@ -35,7 +35,20 @@ public class ContractRepository {
                               Attack attack, Mode mode, Instant startsAt, Instant endsAt, Integer hitsPerTarget,
                               boolean factionTarget, Long targetFactionId, String targetFactionName,
                               boolean allMembers, Conditions conditions, String notes, String status,
-                              List<NewTarget> targets, Instant allMembersAt) {
+                              List<NewTarget> targets, Instant allMembersAt, boolean test) {
+        public NewContract(long requesterId, boolean myFaction, boolean mercMe, String scenario, Posture posture,
+                           int tierId, int priceVersionId, long unitPrice, BigDecimal discountPct,
+                           BigDecimal factionCutPct, BigDecimal starterPct, BigDecimal claimerNoShowPct,
+                           Attack attack, Mode mode, Instant startsAt, Instant endsAt, Integer hitsPerTarget,
+                           boolean factionTarget, Long targetFactionId, String targetFactionName,
+                           boolean allMembers, Conditions conditions, String notes, String status,
+                           List<NewTarget> targets, Instant allMembersAt) {
+            this(requesterId, myFaction, mercMe, scenario, posture, tierId, priceVersionId, unitPrice, discountPct,
+                    factionCutPct, starterPct, claimerNoShowPct, attack, mode, startsAt, endsAt, hitsPerTarget,
+                    factionTarget, targetFactionId, targetFactionName, allMembers, conditions, notes, status, targets,
+                    allMembersAt, false);
+        }
+
         public NewContract(long requesterId, boolean myFaction, boolean mercMe, String scenario, Posture posture,
                            int tierId, int priceVersionId, long unitPrice, BigDecimal discountPct,
                            BigDecimal factionCutPct, BigDecimal starterPct, BigDecimal claimerNoShowPct,
@@ -57,7 +70,8 @@ public class ContractRepository {
                            Long targetFactionId, String targetFactionName, boolean allMembers, Conditions conditions,
                            String notes, String status, Long approvalMessageId, Instant createdAt,
                            Long dmChannelId, Long dmPanelMessageId, Instant endedAt, int priority,
-                           Instant allMembersAt, Long threadId, Long panelMessageId, Long contractsCardId) {
+                           Instant allMembersAt, Long threadId, Long panelMessageId, Long contractsCardId,
+                           boolean test) {
 
         /** Running right now: live and inside its time window. */
         public boolean running(Instant now) {
@@ -79,15 +93,17 @@ public class ContractRepository {
     /** Stores the contract and its targets; returns the new contract. */
     @Transactional
     public Contract create(NewContract c) {
-        long seq = jdbc.sql("SELECT nextval('contract_ref_seq')").query(Long.class).single();
-        String ref = String.format("C-%04d", seq);
+        // Test contracts are numbered on their own (T-0001), so the real C- numbers keep no gaps.
+        long seq = jdbc.sql(c.test() ? "SELECT nextval('test_contract_ref_seq')" : "SELECT nextval('contract_ref_seq')")
+                .query(Long.class).single();
+        String ref = String.format(c.test() ? "T-%04d" : "C-%04d", seq);
         long id = jdbc.sql("""
                         INSERT INTO contract (ref, requester_id, requested_for, merc_me, scenario, posture, tier_id,
                             price_version_id, unit_price, discount_pct, faction_cut_pct, starter_pct,
                             claimer_noshow_pct, attack_type, mode, starts_at, ends_at, hits_per_target, target_kind,
                             target_faction_id, target_faction_name, member_selection, status_condition, away_minutes,
-                            allow_revivable, allow_early_discharge, status, notes, allow_overseas, all_members_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            allow_revivable, allow_early_discharge, status, notes, allow_overseas, all_members_at, is_test)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         RETURNING id""")
                 .params(ref, c.requesterId(), c.myFaction() ? "MY_FACTION" : "PERSONAL", c.mercMe(), c.scenario(),
                         c.posture() == null ? null : c.posture().name(), c.tierId(), c.priceVersionId(),
@@ -99,7 +115,7 @@ public class ContractRepository {
                         c.conditions().status().name(),
                         c.conditions().status() == Status.AWAY ? c.conditions().awayMinutes() : null,
                         c.conditions().allowRevivable(), c.conditions().allowEarlyDischarge(), c.status(), c.notes(),
-                        c.conditions().allowOverseas(), ts(c.allMembersAt()))
+                        c.conditions().allowOverseas(), ts(c.allMembersAt()), c.test())
                 .query(Long.class).single();
         for (NewTarget t : c.targets()) {
             jdbc.sql("""
@@ -469,7 +485,7 @@ public class ContractRepository {
 
     /** Open contracts (pending, active, paused): each has a card in #active-contracts. */
     public List<Contract> openForCards() {
-        return jdbc.sql("SELECT * FROM contract WHERE status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED') ORDER BY id")
+        return jdbc.sql("SELECT * FROM contract WHERE status IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED') AND NOT is_test ORDER BY id")
                 .query(this::map).list();
     }
 
@@ -543,6 +559,6 @@ public class ContractRepository {
                 instant(rs, "created_at"), nullableLong(rs, "dm_channel_id"), nullableLong(rs, "dm_panel_message_id"),
                 instant(rs, "ended_at"), rs.getInt("priority"), instant(rs, "all_members_at"),
                 nullableLong(rs, "thread_id"), nullableLong(rs, "panel_message_id"),
-                nullableLong(rs, "contracts_card_id"));
+                nullableLong(rs, "contracts_card_id"), rs.getBoolean("is_test"));
     }
 }

@@ -27,7 +27,8 @@ public final class SettingsMenu {
             new Group("claimset", "🔒", "Claims", "lock, limits, no-shows"),
             new Group("billset", "💷", "Billing", "cuts and splits"),
             new Group("payset", "💳", "Payments", "payees, pool account, due time"),
-            new Group("alertset", "🚨", "Alerts", "service triggers and reminders"));
+            new Group("alertset", "🚨", "Alerts", "service triggers and reminders"),
+            new Group("testing", "🧪", "Testing", "testers and test contracts"));
 
     private SettingsMenu() { }
 

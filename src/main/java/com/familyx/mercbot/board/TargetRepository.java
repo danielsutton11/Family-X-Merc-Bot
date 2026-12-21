@@ -25,7 +25,23 @@ public class TargetRepository {
                               Instant statusUntil, String statusDetails, Boolean revivable, Boolean earlyDischarge,
                               Instant lastActionAt, String lastActionStatus, Instant availableAt, boolean onBoard,
                               Integer hitsRequired, int hitsDone, boolean hasOverride, boolean inRankedWar,
-                              Instant lastCheckedAt, boolean hospitalAbroad) {
+                              Instant lastCheckedAt, boolean hospitalAbroad, boolean test) {
+
+        /** Before test contracts (scope doc 11.1): never a test. */
+        public BoardTarget(long id, long contractId, String ref, String contractStatus, int tierId, int priority,
+                           Instant contractCreated, boolean factionTarget, String targetFactionName,
+                           int targetCount, Attack attack, Conditions conditions, Instant startsAt, Instant endsAt,
+                           long tornId, String name, Integer level, Long factionId, String lastState,
+                           Instant statusUntil, String statusDetails, Boolean revivable, Boolean earlyDischarge,
+                           Instant lastActionAt, String lastActionStatus, Instant availableAt, boolean onBoard,
+                           Integer hitsRequired, int hitsDone, boolean hasOverride, boolean inRankedWar,
+                           Instant lastCheckedAt, boolean hospitalAbroad) {
+            this(id, contractId, ref, contractStatus, tierId, priority, contractCreated, factionTarget,
+                    targetFactionName, targetCount, attack, conditions, startsAt, endsAt, tornId, name, level,
+                    factionId, lastState, statusUntil, statusDetails, revivable, earlyDischarge, lastActionAt,
+                    lastActionStatus, availableAt, onBoard, hitsRequired, hitsDone, hasOverride, inRankedWar,
+                    lastCheckedAt, hospitalAbroad, false);
+        }
 
         public BoardTarget(long id, long contractId, String ref, String contractStatus, int tierId, int priority,
                            Instant contractCreated, boolean factionTarget, String targetFactionName,
@@ -39,7 +55,7 @@ public class TargetRepository {
                     targetFactionName, targetCount, attack, conditions, startsAt, endsAt, tornId, name, level,
                     factionId, lastState, statusUntil, statusDetails, revivable, earlyDischarge, lastActionAt,
                     lastActionStatus, availableAt, onBoard, hitsRequired, hitsDone, hasOverride, inRankedWar,
-                    lastCheckedAt, false);
+                    lastCheckedAt, false, false);
         }
 
         /** Hit count contracts stop showing a target once its hits are done. */
@@ -88,7 +104,7 @@ public class TargetRepository {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
-                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at, c.is_test,
                                count(*) OVER (PARTITION BY ct.contract_id) AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
                                     AND o.used_hit_id IS NULL) AS has_override
@@ -104,7 +120,7 @@ public class TargetRepository {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
-                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at, c.is_test,
                                count(*) OVER (PARTITION BY ct.contract_id) AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
                                     AND o.used_hit_id IS NULL) AS has_override
@@ -119,7 +135,7 @@ public class TargetRepository {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
-                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at, c.is_test,
                                (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
                                     AND x.roster_status = 'ACTIVE') AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
@@ -137,13 +153,13 @@ public class TargetRepository {
         return jdbc.sql("""
                         SELECT ct.*, c.ref, c.status AS contract_status, c.tier_id, c.priority, c.created_at AS c_created,
                                c.target_kind, c.target_faction_name, c.attack_type, c.status_condition, c.away_minutes,
-                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at,
+                               c.allow_revivable, c.allow_early_discharge, c.allow_overseas, c.starts_at, c.ends_at, c.is_test,
                                (SELECT count(*) FROM contract_target x WHERE x.contract_id = c.id
                                     AND x.roster_status = 'ACTIVE') AS target_count,
                                EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
                                     AND o.used_hit_id IS NULL) AS has_override
                         FROM contract_target ct JOIN contract c ON c.id = ct.contract_id
-                        WHERE ct.target_torn_id = ? AND ct.roster_status = 'ACTIVE'
+                        WHERE ct.target_torn_id = ? AND ct.roster_status = 'ACTIVE' AND NOT c.is_test
                           AND c.status IN ('ACTIVE', 'PAUSED', 'COMPLETED', 'ENDED')
                           AND (c.ended_at IS NULL OR c.ended_at > now() - interval '2 hours')""")
                 .param(tornId).query(this::map).list();
@@ -375,7 +391,7 @@ public class TargetRepository {
                 instant(rs, "last_action_at"), rs.getString("last_action_status"), instant(rs, "available_at"),
                 rs.getBoolean("on_board"), integer(rs, "hits_required"), rs.getInt("hits_done"),
                 rs.getBoolean("has_override"), rs.getBoolean("in_ranked_war"), instant(rs, "last_checked_at"),
-                rs.getBoolean("hospital_abroad"));
+                rs.getBoolean("hospital_abroad"), rs.getBoolean("is_test"));
     }
 
     /** The faction a contract targets, when it targets a whole faction (not players). */

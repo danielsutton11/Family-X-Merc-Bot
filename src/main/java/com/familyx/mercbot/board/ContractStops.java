@@ -87,7 +87,7 @@ public class ContractStops {
             }
             String graceUntil = HM.format(Instant.now().plusSeconds(settings.claimLockSeconds()));
             String detail = note.isEmpty() ? "" : capitalise(note) + " (claimed before the " + (ended ? "end" : "pause") + ")";
-            for (int id : tierIds) {
+            for (int id : c.test() ? java.util.Set.<Integer>of() : tierIds) {
                 tiers.find(id).ifPresent(t -> pings.stopped(t, c.ref(), title, ended, graceUntil, detail));
             }
         } catch (Exception e) {

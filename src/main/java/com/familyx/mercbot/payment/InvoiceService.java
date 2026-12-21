@@ -142,6 +142,9 @@ public class InvoiceService {
     /** Invoices every hit not yet invoiced. Nothing to pay → no invoice. */
     private void issueFinal(Contract c) {
         issue(c, "FINAL", null, Instant.now());
+        if (c.test()) {
+            return; // a test contract (scope doc 11.1) never touches reputation
+        }
         try {
             reputation.getObject().completedIfDone(c.id()); // nothing left to pay: +completed (scope doc 6.5)
         } catch (Exception e) {
@@ -318,6 +321,13 @@ public class InvoiceService {
             files.add(FileUpload.fromData(ownFactionCsv(own).getBytes(StandardCharsets.UTF_8),
                     name + "-own-faction-hits.csv"));
         }
+        if (c.test()) {
+            // A test invoice (scope doc 11.1): no payees (they're real leaders); the tester marks it paid.
+            threads.getObject().sendInvoice(c.id(), "🧪 Test invoice: nothing to pay.", embed, files, (m, dm) -> { },
+                    done, ActionRow.of(Button.success(CustomId.of("testing", "paid", inv.id()), "Mark paid (test)")
+                            .withEmoji(Emoji.fromUnicode("🧪"))));
+            return;
+        }
         threads.getObject().sendInvoice(c.id(), line, embed, files, (m, dm) -> payeeButtons.track(inv.id(), m, dm),
                 done, payeeButtons.rows().toArray(new ActionRow[0]));
     }
@@ -392,7 +402,7 @@ public class InvoiceService {
 
     /** The requester couldn't be DMed: one card per invoice in the leaders channel. */
     private void undelivered(Contract c, Invoice inv, String what) {
-        if (invoices.undeliveredCard(inv.id()).isPresent()) {
+        if (c.test() || invoices.undeliveredCard(inv.id()).isPresent()) {
             return; // already showing
         }
         Long card = postCard(undeliveredEmbed(c, invoices.find(inv.id()).orElse(inv), what, null),
@@ -657,7 +667,7 @@ public class InvoiceService {
                 : new EmbedBuilder().setColor(Panels.WARN).setAuthor(author).setTitle("🧾  Part payment received")
                 .setDescription(Money.full(inv.amountPaid()) + " of " + Money.full(inv.total()) + " received. **"
                         + Money.full(inv.due()) + "** still to pay.").build(), null, null);
-        if ("PAID".equals(inv.status())) {
+        if ("PAID".equals(inv.status()) && !c.test()) {
             // The guarded update means only one caller ever moves an invoice to PAID.
             reputation.getObject().paid(c, inv);
             sharesNowOwed(c, inv);

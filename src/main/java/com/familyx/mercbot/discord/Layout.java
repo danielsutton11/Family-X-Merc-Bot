@@ -34,6 +34,8 @@ public class Layout {
     public static final String CH_CONTRACT_CHAT = "ch.contractchat";
     /** Read-only cards of every open contract, for mercs. */
     public static final String CH_CONTRACTS = "ch.contracts";
+    /** #merc-test: test contracts' threads, results lines, cards and the test board; testers only (scope doc 11.1). */
+    public static final String CH_TEST = "ch.test";
     // Roles
     public static final String ROLE_MERC = "role.merc";
     public static final String ROLE_MERITS = "role.merits";
@@ -45,6 +47,7 @@ public class Layout {
     public static final String MSG_SIGNUP = "msg.signup";
     public static final String MSG_LEADERBOARD = "msg.leaderboard";
     public static final String MSG_LEADERS = "msg.leaders";
+    public static final String MSG_TEST_BOARD = "msg.testboard";
 
     public static String payoutsMessage(long factionId) {
         return "msg.payouts." + factionId;

@@ -137,6 +137,9 @@ public class ContractClock {
                 .atStartOfDay(ZoneOffset.UTC).toInstant();
         java.util.Map<Integer, List<Contract>> byTier = new java.util.LinkedHashMap<>();
         for (Contract c : contracts.startingBetween(now, endOfDay)) {
+            if (c.test()) {
+                continue; // test contracts never reach mercs (scope doc 11.1)
+            }
             byTier.computeIfAbsent(c.tierId(), k -> new java.util.ArrayList<>()).add(c);
         }
         List<com.familyx.mercbot.board.PingService.TodaySection> sections = new java.util.ArrayList<>();
@@ -167,7 +170,7 @@ public class ContractClock {
 
     private void warnStart(Contract c) {
         Tier tier = tiers.find(c.tierId()).orElse(null);
-        if (tier == null) {
+        if (tier == null || c.test()) {
             return;
         }
         int n = contracts.targetCount(c.id());
@@ -188,7 +191,7 @@ public class ContractClock {
         feed.contract(c, "🟢", "started", c.mode() == Mode.HITS
                 ? c.hitsPerTarget() + (c.hitsPerTarget() == 1 ? " hit" : " hits") + (n == 1 ? "" : " each")
                 : c.endsAt() == null ? "no end" : "until " + SHOW.format(c.endsAt()) + " TCT");
-        if (tier != null) {
+        if (tier != null && !c.test()) {
             String details = n + (n == 1 ? " target" : " targets") + " · " + c.attack().label
                     + (c.mercMe() ? "" : " · " + c.conditions().statusLabel())
                     + (c.mode() == Mode.HITS ? " · " + c.hitsPerTarget() + (c.hitsPerTarget() == 1 ? " hit" : " hits")

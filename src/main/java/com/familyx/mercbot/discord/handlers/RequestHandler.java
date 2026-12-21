@@ -140,6 +140,10 @@ public class RequestHandler implements InteractionHandler {
             });
             case "hits" -> withDraft(event, d -> event.replyModal(hitsModal(d)).queue());
             case "accept" -> withDraft(event, d -> accept(event, d));
+            case "test" -> withDraft(event, d -> { // testers only (scope doc 11.1)
+                d.test = !d.test && testers.isTester(event.getUser().getIdLong());
+                showQuote(event, d);
+            });
             default -> event.reply("Unknown option.").setEphemeral(true).queue(h -> AutoDismiss.after(h, AutoDismiss.SHORT));
         }
     }
@@ -654,6 +658,9 @@ public class RequestHandler implements InteractionHandler {
         return new Screen(eb.build(), rows);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.BotSettings testers;
+
     private void showQuote(GenericComponentInteractionCreateEvent event, Draft d) {
         InteractionHook hook = Screen.deferInPlace(event);
         showQuote(hook, d);
@@ -801,7 +808,14 @@ public class RequestHandler implements InteractionHandler {
             buttons.add(Button.secondary(CustomId.of("req", "back"), "Back").withEmoji(Emoji.fromUnicode("⬅️")));
         }
         buttons.add(Button.secondary(CustomId.of("req", "cancel"), "Cancel").withEmoji(Emoji.fromUnicode("✖️")));
+        if (testers.isTester(d.requesterDiscordId)) {
+            buttons.add((d.test ? Button.primary(CustomId.of("req", "test"), "Test contract: on")
+                    : Button.secondary(CustomId.of("req", "test"), "Test contract: off")).withEmoji(Emoji.fromUnicode("🧪")));
+        }
         rows.add(ActionRow.of(buttons));
+        if (d.test) {
+            eb.setColor(0xA78BFA).setFooter("🧪 Test contract: only testers see it, mercs can't hit it, nothing is billed for real.");
+        }
         return new Screen(eb.build(), rows);
     }
 

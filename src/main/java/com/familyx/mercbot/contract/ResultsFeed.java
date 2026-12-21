@@ -37,7 +37,7 @@ public class ResultsFeed {
     public void contract(Contract c, String emoji, String happened, String detail) {
         String tier = tiers.find(c.tierId()).map(t -> t.name()).orElse("Tier");
         int n = contracts.targetCount(c.id());
-        post(emoji + " **" + c.ref() + " · " + targetName(c, n) + "** " + happened
+        post(c, emoji + " **" + c.ref() + " · " + targetName(c, n) + "** " + happened
                 + "\n-# " + tier + " · " + c.attack().label + " · " + n + (n == 1 ? " target" : " targets")
                 + (detail == null || detail.isBlank() ? "" : " · " + detail));
     }
@@ -59,12 +59,21 @@ public class ResultsFeed {
         return hits + (hits == 1 ? " hit landed" : " hits landed");
     }
 
+    /** A line about this contract: #merc-results, or #merc-test for a test contract (scope doc 11.1). */
+    public void post(Contract c, String line) {
+        post(c != null && c.test() ? Layout.CH_TEST : Layout.CH_RESULTS, line);
+    }
+
     public void post(String line) {
+        post(Layout.CH_RESULTS, line);
+    }
+
+    private void post(String channelKey, String line) {
         JDA api = jda.getIfAvailable();
         if (api == null) {
             return;
         }
-        layout.get(Layout.CH_RESULTS).map(id -> api.getTextChannelById(id)).ifPresent((TextChannel ch) ->
+        layout.get(channelKey).map(id -> api.getTextChannelById(id)).ifPresent((TextChannel ch) ->
                 ch.sendMessage(line).setAllowedMentions(Collections.emptySet()).queue(null, ignored -> { }));
     }
 }

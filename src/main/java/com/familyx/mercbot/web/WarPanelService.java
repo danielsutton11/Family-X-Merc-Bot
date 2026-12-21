@@ -43,7 +43,7 @@ public class WarPanelService {
     }
 
     private static final Set<String> FORMS = Set.of("conditions", "start", "tier", "members", "override", "unoverride",
-            "delegate");
+            "delegate", "simulate");
 
     private final ContractRepository contracts;
     private final DelegateRepository delegates;
@@ -177,6 +177,7 @@ public class WarPanelService {
         out.put("description", embed.getDescription() == null ? "" : embed.getDescription().strip());
         out.put("colour", embed.getColorRaw());
         out.put("role", c.requesterId() == u.tornId() ? "requester" : "delegate");
+        out.put("test", c.test());
         out.put("tier", embed.getTitle() == null ? "" : embed.getTitle().replaceFirst(".* · ", ""));
         out.put("target", c.targetFactionName() == null ? "Faction" : c.targetFactionName());
         out.put("summary", panels.summary(c));
@@ -256,8 +257,35 @@ public class WarPanelService {
                 m.put("invite", d.invite());
                 yield m;
             }
+            case "simulate" -> {
+                tester(user);
+                List<Map<String, Object>> rows = new ArrayList<>();
+                for (var t : targetRepo.forContract(c.id())) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("rowId", t.id());
+                    m.put("tornId", t.tornId());
+                    m.put("name", t.name() == null ? "Player " + t.tornId() : t.name());
+                    m.put("hitsDone", t.hitsDone());
+                    m.put("hitsRequired", t.hitsRequired());
+                    rows.add(m);
+                }
+                List<Map<String, Object>> mercs = new ArrayList<>();
+                for (var m : hitService.simulateMercs()) {
+                    mercs.add(Map.of("tornId", m.tornId(), "name", m.name()));
+                }
+                yield Map.of("targets", rows, "mercs", mercs);
+            }
             default -> throw new WebError(400, "Unknown option.");
         };
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.hit.HitService hitService;
+
+    private void tester(long discordId) {
+        if (!botSettings.isTester(discordId)) {
+            throw new WebError(403, "Only testers can simulate hits.");
+        }
     }
 
     /** The Manage menu's value for a form or action. */
@@ -299,6 +327,11 @@ public class WarPanelService {
             case "override" -> handler.webOverride(c, user, body.path("rowId").isNumber() ? body.path("rowId").asLong() : null,
                     body.path("who").asText(""), body.path("stricken").asBoolean(false));
             case "unoverride" -> handler.webUnoverride(c, user, body.path("rowId").asLong(0));
+            case "simulate" -> {
+                tester(user);
+                yield hitService.simulate(c, body.path("rowId").asLong(0), body.path("mercId").asLong(0),
+                        body.path("stricken").asBoolean(false));
+            }
             case "delegate" -> {
                 List<Long> ids = new ArrayList<>();
                 body.path("ids").forEach(n -> {
@@ -418,6 +451,7 @@ public class WarPanelService {
             out.put("tier", r.quote().tier().name());
             out.put("perHit", r.quote().perHit());
             out.put("hits", d.hits);
+            out.put("tester", botSettings.isTester(d.requesterDiscordId)); // may make it a test (scope doc 11.1)
         } else {
             out.put("kind", "none");
             out.put("reason", q instanceof RequestService.QuoteResult.Denied den ? den.reason() : "Hit Me isn't available.");
@@ -426,7 +460,7 @@ public class WarPanelService {
     }
 
     /** Does what the confirm box said ({@code expect}), or refuses if that's changed since. */
-    public String mercMeGo(TornUser u, String expect) throws Exception {
+    public String mercMeGo(TornUser u, String expect, boolean test) throws Exception {
         Optional<Contract> own = defensive(u);
         if (own.isPresent()) {
             if (!"override".equals(expect)) {
@@ -451,8 +485,11 @@ public class WarPanelService {
         if (!(q instanceof RequestService.QuoteResult.Ready r)) {
             throw new WebError(422, q instanceof RequestService.QuoteResult.Denied den ? den.reason() : "Hit Me isn't available.");
         }
+        d.test = test && botSettings.isTester(d.requesterDiscordId);
         var result = requests.accept(d, r.quote(), d.requesterDiscordId);
         return switch (result) {
+            case RequestService.AcceptResult.Placed p when p.contract().test() -> "🧪 Test Hit Me " + p.contract().ref()
+                    + " is live. Use Simulate hit on its panel; mercs can't hit it.";
             case RequestService.AcceptResult.Placed p -> "🎯 Hit Me " + p.contract().ref() + " is live. When a Gold merc "
                     + "hits you, pay them $" + String.format("%,d", r.quote().perHit()) + " directly in Torn. They'll message you.";
             case RequestService.AcceptResult.Denied den -> throw new WebError(422, den.reason());

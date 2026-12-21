@@ -52,6 +52,9 @@ import java.util.Optional;
 @Component
 public class ControlPanelHandler implements InteractionHandler {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<TestingHandler> testing;
+
     private static final DateTimeFormatter INPUT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final DateTimeFormatter SHOW = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneOffset.UTC);
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ControlPanelHandler.class);
@@ -322,6 +325,11 @@ public class ControlPanelHandler implements InteractionHandler {
                         noteChange(c, event.getUser().getIdLong(), pause ? "paused it" : "resumed it");
                         changed(c.id());
                     }
+                    Thread.ofVirtual().start(() -> panels.forceRefresh(c.id()));
+                    return;
+                }
+                if ("simulate".equals(v)) {
+                    testing.getObject().act(event, CustomId.parse(CustomId.of("testing", "sim", c.id())));
                     Thread.ofVirtual().start(() -> panels.forceRefresh(c.id()));
                     return;
                 }

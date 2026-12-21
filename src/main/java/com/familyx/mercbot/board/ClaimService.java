@@ -112,7 +112,10 @@ public class ClaimService {
         }
         List<Tier> active = tiers.findActive();
         Set<Integer> held = roles.tiersFor(m, active, mercs.allOptedOut().getOrDefault(m.tornId(), Set.of()));
-        if (!held.contains(tier.id())) {
+        if (t.test() && !settings.isTester(discordId)) {
+            return Result.refused("That's a test contract", "Only testers can claim on the test board.");
+        }
+        if (!t.test() && !held.contains(tier.id())) {
             // A revivable Gold target is also on the board below (billed there), and one claim covers both.
             Optional<Tier> lower = BoardRules.alsoOn(t, active, targets.mercMeContracts().contains(t.contractId()));
             if (lower.isEmpty() || !held.contains(lower.get().id())) {
@@ -120,7 +123,7 @@ public class ClaimService {
             }
             tier = lower.get();
         }
-        if (t.factionTarget() && HitRules.ownFaction(true, targets.targetFaction(t.contractId()).orElse(null),
+        if (!t.test() && t.factionTarget() && HitRules.ownFaction(true, targets.targetFaction(t.contractId()).orElse(null),
                 m.factionId())) {
             return Result.refused("That's your own faction", "You're in " + t.targetFactionName() + ", so hits on this "
                     + "contract aren't billed or paid for you.");

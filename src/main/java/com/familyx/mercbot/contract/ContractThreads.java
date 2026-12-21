@@ -95,7 +95,8 @@ public class ContractThreads {
         if (now.threadId() != null) {
             return;
         }
-        TextChannel channel = chatChannel();
+        // A test contract's thread is in #merc-test, which only testers can see (scope doc 11.1).
+        TextChannel channel = now.test() ? testChannel() : chatChannel();
         if (channel == null) {
             return;
         }
@@ -112,7 +113,8 @@ public class ContractThreads {
         contracts.setThread(now.id(), thread.getIdLong());
         Long requester = requesters.requester(now.requesterId()).map(RequestRepositories.Requester::discordId).orElse(null);
         Long tierRole = tiers.find(now.tierId()).map(TierRepository.Tier::roleId).orElse(null);
-        String tags = (requester == null ? "" : "<@" + requester + "> ")
+        String tags = now.test() ? (requester == null ? "" : "<@" + requester + "> 🧪 Test contract: only testers see this.")
+                : (requester == null ? "" : "<@" + requester + "> ")
                 + (props.mercManagerRoleId() == 0 ? "" : "<@&" + props.mercManagerRoleId() + "> ")
                 + (tierRole == null ? "" : "<@&" + tierRole + ">"); // the mercs who'll work it
         try {
@@ -273,6 +275,11 @@ public class ContractThreads {
         return api == null ? null : layout.get(Layout.CH_CONTRACT_CHAT).map(api::getTextChannelById).orElse(null);
     }
 
+    private TextChannel testChannel() {
+        JDA api = jda.getIfAvailable();
+        return api == null ? null : layout.get(Layout.CH_TEST).map(api::getTextChannelById).orElse(null);
+    }
+
     /** A link button to the contract's thread, for DMs to the requester; empty when it hasn't one yet. */
     public java.util.Optional<net.dv8tion.jda.api.components.buttons.Button> chatButton(long contractId) {
         return contracts.find(contractId).map(Contract::threadId).map(t -> net.dv8tion.jda.api.components.buttons.Button
@@ -300,12 +307,14 @@ public class ContractThreads {
         JDA api = jda.getIfAvailable();
         Long threadId = contracts.find(c.id()).map(Contract::threadId).orElse(null);
         ThreadChannel thread = api == null || threadId == null ? null : api.getThreadChannelById(threadId);
+        // A test contract's notes never reach Merc Managers (scope doc 11.1).
+        String fallback = c.test() ? Layout.CH_TEST : Layout.CH_LEADERS;
         if (thread != null) {
             thread.sendMessageEmbeds(embed).queue(m -> panels.moveToBottomSoon(c.id()),
-                    e -> cards.post(Layout.CH_LEADERS, kind, embed, keep));
+                    e -> cards.post(fallback, kind, embed, keep));
             return;
         }
-        cards.post(Layout.CH_LEADERS, kind, embed, keep);
+        cards.post(fallback, kind, embed, keep);
     }
 
     /**

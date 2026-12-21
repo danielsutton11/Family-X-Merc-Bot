@@ -195,6 +195,7 @@ public class SetupService {
                         Permission.MESSAGE_SEND, Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_ATTACH_FILES,
                         Permission.MESSAGE_ADD_REACTION, Permission.CREATE_PUBLIC_THREADS), none()),
                 new Override(bot, READ, none())));
+        syncTesting(guild, report);
 
         // ---- pinned panels
         TextChannel requests = guild.getTextChannelById(props.requestsChannelId());
@@ -331,6 +332,63 @@ public class SetupService {
                 role.delete().complete();
             }
         }
+    }
+
+    // ------------------------------------------------------------------ test contracts (scope doc 11.1)
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.settings.BotSettings settings;
+
+    /**
+     * #merc-test, in the leaders' category: only testers (and the bot) see it. It holds the test
+     * board, test contracts' threads and their results lines. Called by setup and when the testers
+     * list changes; anyone no longer a tester loses access.
+     */
+    public Report syncTesting(Guild guild) {
+        Report report = new Report();
+        syncTesting(guild, report);
+        return report;
+    }
+
+    private void syncTesting(Guild guild, Report report) {
+        Category leaderCat = layout.get(Layout.CAT_LEADERS).map(guild::getCategoryById).orElse(null);
+        if (leaderCat == null) {
+            report.problems().add("Run /merc-setup first.");
+            return;
+        }
+        EnumSet<Permission> tester = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY,
+                Permission.MESSAGE_SEND, Permission.MESSAGE_SEND_IN_THREADS, Permission.MESSAGE_EMBED_LINKS,
+                Permission.MESSAGE_ATTACH_FILES, Permission.MESSAGE_ADD_REACTION);
+        EnumSet<Permission> bot = EnumSet.copyOf(BOT);
+        bot.addAll(EnumSet.of(Permission.MESSAGE_SEND_IN_THREADS, Permission.CREATE_PRIVATE_THREADS,
+                Permission.MANAGE_THREADS));
+        List<Override> overrides = new ArrayList<>();
+        overrides.add(new Override(guild.getPublicRole(), none(), EnumSet.of(Permission.VIEW_CHANNEL)));
+        overrides.add(new Override(guild.getSelfMember(), bot, none()));
+        Set<Long> testers = new HashSet<>();
+        for (long id : settings.testers()) {
+            try {
+                overrides.add(new Override(guild.retrieveMemberById(id).complete(), tester, none()));
+                testers.add(id);
+            } catch (Exception e) {
+                report.problems().add("Tester <@" + id + "> isn't in the server, so they can't see #merc-test.");
+            }
+        }
+        TextChannel channel = ensureChannel(guild, Layout.CH_TEST, "merc-test", leaderCat, report, overrides);
+        // Testers taken off the list lose access (other members' access is never set on this channel).
+        var manager = channel.getManager();
+        boolean removed = false;
+        for (var o : channel.getMemberPermissionOverrides()) {
+            if (o.getIdLong() != guild.getSelfMember().getIdLong() && !testers.contains(o.getIdLong())) {
+                manager = manager.removePermissionOverride(o.getIdLong());
+                removed = true;
+            }
+        }
+        if (removed) {
+            manager.complete();
+        }
+        layout.put(Layout.MSG_TEST_BOARD, boards.ensureTestBoard(channel));
+        Thread.ofVirtual().start(boards::refresh);
     }
 
     /**

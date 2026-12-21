@@ -525,7 +525,9 @@ public class RequestService {
         boolean family = d.requesterFactionId != null && factions.isFamily(d.requesterFactionId);
         int score = r == null ? 50 : r.score();
         // Hit Me goes live at once; it's paid to the merc directly, so no approval is needed.
-        boolean live = d.mercMe || (family && settings.autoAcceptFamily()) || score >= settings.autoAcceptScore();
+        // A test contract (scope doc 11.1) needs no approval and is only for testers.
+        boolean test = d.test && settings.isTester(discordId);
+        boolean live = test || d.mercMe || (family && settings.autoAcceptFamily()) || score >= settings.autoAcceptScore();
 
         boolean factionTarget = !d.mercMe && d.forTarget.kind != Kind.PLAYERS;
         boolean warSwitch = factionTarget && d.targetMode == Choices.TargetMode.WAR_SWITCH && d.warSwitchAt != null;
@@ -540,13 +542,14 @@ public class RequestService {
                 settings.starterPct(), settings.claimerNoShowPct(), d.attack, d.mode, d.start, d.end,
                 d.mode == Mode.HITS ? d.hits : null, factionTarget, factionTarget ? d.factionId : null,
                 factionTarget ? d.factionName : null, factionTarget && d.targetMode == Choices.TargetMode.ALL,
-                d.conditions, d.notes, live ? "ACTIVE" : "PENDING_APPROVAL", targets, warSwitch ? d.warSwitchAt : null));
+                d.conditions, d.notes, live ? "ACTIVE" : "PENDING_APPROVAL", targets, warSwitch ? d.warSwitchAt : null,
+                test));
         audit.log(discordId, live ? "CONTRACT_PLACED" : "CONTRACT_REQUESTED", "contract:" + c.id(), null,
                 Map.of("tier", q.tier().name(), "targets", targetCount, "perHit", q.perHit()),
                 (live ? "Placed " : "Requested ") + "**" + c.ref() + "**: " + q.tier().name() + ", "
                         + targetCount + " target" + (targetCount == 1 ? "" : "s")
                         + (warSwitch ? " (every member from the war's start)" : "")
-                        + (live ? " (auto-accepted)" : " (waiting for approval)"));
+                        + (test ? " (🧪 test contract)" : live ? " (auto-accepted)" : " (waiting for approval)"));
         if (!live) {
             approvals.post(c, d, q, score);
         }
