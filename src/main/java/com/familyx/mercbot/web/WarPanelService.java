@@ -120,6 +120,7 @@ public class WarPanelService {
         }
         out.put("faction", faction);
         out.put("inDiscord", inDiscord(u));
+        out.put("tester", tester(u)); // testers get Testing mode in the script's settings (scope doc 11.1)
         out.put("invite", botSettings.discordInvite());
         return out;
     }
@@ -369,6 +370,15 @@ public class WarPanelService {
     /** A tier's Discord colour as CSS (#rrggbb), so the script can colour tier names the same way. */
     static String colour(int rgb) {
         return String.format("#%06x", rgb & 0xFFFFFF);
+    }
+
+    /** Whether this player's Torn-linked Discord account is a tester; false when that can't be told. */
+    boolean tester(TornUser u) {
+        try {
+            return lookups.discordIdForTorn(u.tornId()).map(botSettings::isTester).orElse(false);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void tester(long discordId) {
