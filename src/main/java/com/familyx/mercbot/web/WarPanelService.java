@@ -154,7 +154,7 @@ public class WarPanelService {
         }
         // Their own Hit Me, while it's open: shown and run from the panel like their other contracts.
         boolean ownProfile = page == Page.PLAYER && id != null && id == u.tornId();
-        if (page == Page.WAR || page == Page.HOME || ownProfile) { // their own profile shows their Hit Me too
+        if (page == Page.HOME || ownProfile) { // a personal Hit Me isn't a war contract: home and their own profile only
             for (Contract c : contracts.recentFor(u.tornId(), 5)) {
                 if (c.mercMe() && c.open() && c.requesterId() == u.tornId()) {
                     list.add(Map.of("id", c.id(), "ref", c.ref(), "target", "Hit Me", "type", "hitme", "defensive", false));

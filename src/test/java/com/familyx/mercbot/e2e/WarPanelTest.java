@@ -291,8 +291,11 @@ class WarPanelTest extends E2eTest {
         assertThat(again.get("personal")).isEqualTo(true);
         assertThat(web.me(user(REQ)).get("hitMeWaiting")).isEqualTo(hitMe.ref());
         @SuppressWarnings("unchecked")
-        var mine = (List<Map<String, Object>>) web.me(user(REQ)).get("contracts");
-        assertThat(mine).as("their Hit Me shows in the panel").anySatisfy(m -> assertThat(m).containsEntry("ref", hitMe.ref()));
+        var mine = (List<Map<String, Object>>) web.me(user(REQ), "home", null).get("contracts");
+        assertThat(mine).as("their Hit Me shows on the home page").anySatisfy(m -> assertThat(m).containsEntry("ref", hitMe.ref()));
+        @SuppressWarnings("unchecked")
+        var war = (List<Map<String, Object>>) web.me(user(REQ)).get("contracts");
+        assertThat(war).as("not with the war contracts").noneSatisfy(m -> assertThat(m).containsEntry("ref", hitMe.ref()));
         assertThat(web.panel(hitMe.id(), user(REQ)).get("ref")).isEqualTo(hitMe.ref());
         assertThat(web.mercMeGo(user(REQ), "undo", false)).contains("cancelled");
         assertThat(reload(hitMe).status()).isEqualTo("CANCELLED");
