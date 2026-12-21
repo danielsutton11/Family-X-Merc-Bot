@@ -144,8 +144,12 @@ public class WarPanelService {
                     .toList();
         };
         List<Map<String, Object>> list = new ArrayList<>();
+        java.util.Set<Long> war = new java.util.HashSet<>();
+        warContracts(u).forEach(c -> war.add(c.id()));
         for (Contract c : mine) {
-            list.add(Map.of("id", c.id(), "ref", c.ref(), "target", targetLabel(c),
+            // What kind of contract, for its icon: war (on their faction or its war enemy), player or faction.
+            String type = war.contains(c.id()) ? "war" : c.factionTarget() ? "faction" : "player";
+            list.add(Map.of("id", c.id(), "ref", c.ref(), "target", targetLabel(c), "type", type,
                     "defensive", c.factionTarget() && c.targetFactionId() != null && c.targetFactionId().equals(u.factionId())));
         }
         // Their own Hit Me, while it's open: shown and run from the panel like their other contracts.
@@ -153,7 +157,7 @@ public class WarPanelService {
         if (page == Page.WAR || page == Page.HOME || ownProfile) { // their own profile shows their Hit Me too
             for (Contract c : contracts.recentFor(u.tornId(), 5)) {
                 if (c.mercMe() && c.open() && c.requesterId() == u.tornId()) {
-                    list.add(Map.of("id", c.id(), "ref", c.ref(), "target", "Hit Me", "defensive", false));
+                    list.add(Map.of("id", c.id(), "ref", c.ref(), "target", "Hit Me", "type", "hitme", "defensive", false));
                 }
             }
         }

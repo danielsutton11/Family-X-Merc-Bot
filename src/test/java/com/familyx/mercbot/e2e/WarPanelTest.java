@@ -199,6 +199,9 @@ class WarPanelTest extends E2eTest {
         assertThat(refs.apply(web.me(user(REQ), "player", A))).containsExactly(p.ref());
         assertThat(refs.apply(web.me(user(REQ), "player", B))).isEmpty();
         assertThat(refs.apply(web.me(user(REQ), "home", null))).contains(p.ref());
+        @SuppressWarnings("unchecked")
+        var home = (List<Map<String, Object>>) web.me(user(REQ), "home", null).get("contracts");
+        assertThat(home).anySatisfy(m -> assertThat(m).containsEntry("ref", p.ref()).containsEntry("type", "player"));
         assertThat(refs.apply(web.me(user(REQ), "war", null))).doesNotContain(p.ref());
         assertThat(web.me(user(REQ), "faction", BC).get("page")).as("their own faction: the war panel").isEqualTo("war");
         var other = web.me(user(REQ), "faction", 999L);
