@@ -149,7 +149,8 @@ public class WarPanelService {
                     "defensive", c.factionTarget() && c.targetFactionId() != null && c.targetFactionId().equals(u.factionId())));
         }
         // Their own Hit Me, while it's open: shown and run from the panel like their other contracts.
-        if (page == Page.WAR || page == Page.HOME) {
+        boolean ownProfile = page == Page.PLAYER && id != null && id == u.tornId();
+        if (page == Page.WAR || page == Page.HOME || ownProfile) { // their own profile shows their Hit Me too
             for (Contract c : contracts.recentFor(u.tornId(), 5)) {
                 if (c.mercMe() && c.open() && c.requesterId() == u.tornId()) {
                     list.add(Map.of("id", c.id(), "ref", c.ref(), "target", "Hit Me", "defensive", false));
