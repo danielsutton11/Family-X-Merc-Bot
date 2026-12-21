@@ -188,7 +188,8 @@ public class WarPanelService {
         }
         out.put("faction", faction);
         out.put("inDiscord", inDiscord(u));
-        out.put("hitMeWaiting", waitingHitMe(u).map(w -> w.contract().ref()).orElse(null));
+        out.put("hitMeWaiting", waitingHitMe(u).map(w -> w.contract().ref())
+                .or(() -> liveHitMe(u).map(Contract::ref)).orElse(null)); // either kind can be undone
         out.put("tester", tester); // testers get Testing mode in the script's settings (scope doc 11.1)
         out.put("invite", botSettings.discordInvite());
         return out;
@@ -671,6 +672,14 @@ public class WarPanelService {
             out.put("ref", waiting.get().contract().ref());
             return out;
         }
+        Optional<Contract> personal = liveHitMe(u);
+        if (personal.isPresent()) {
+            // Their own Hit Me contract is open: the button offers to cancel it.
+            out.put("kind", "undo");
+            out.put("ref", personal.get().ref());
+            out.put("personal", true);
+            return out;
+        }
         Optional<Contract> own = defensive(u);
         if (own.isPresent()) {
             Contract c = own.get();
@@ -706,8 +715,16 @@ public class WarPanelService {
     /** Does what the confirm box said ({@code expect}), or refuses if that's changed since. */
     public String mercMeGo(TornUser u, String expect, boolean test) throws Exception {
         if ("undo".equals(expect)) {
-            Waiting w = waitingHitMe(u).orElseThrow(() -> new WebError(409, "There's no Hit Me of yours waiting any more."));
-            return handler.webUndoSelf(w.contract(), w.row());
+            Optional<Waiting> w = waitingHitMe(u);
+            if (w.isPresent()) {
+                return handler.webUndoSelf(w.get().contract(), w.get().row());
+            }
+            Contract c = liveHitMe(u).orElseThrow(() -> new WebError(409, "There's no Hit Me of yours waiting any more."));
+            String out = handler.webCancel(c, actingAs(c, u));
+            if (out.startsWith("❌")) {
+                throw new WebError(422, out.substring(1).strip());
+            }
+            return "↩️ Your Hit Me " + c.ref() + " is cancelled. Nothing is billed.";
         }
         Optional<Contract> own = defensive(u);
         if (own.isPresent()) {

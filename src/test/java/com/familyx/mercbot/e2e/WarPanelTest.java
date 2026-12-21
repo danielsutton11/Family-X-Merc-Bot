@@ -286,11 +286,17 @@ class WarPanelTest extends E2eTest {
         Contract hitMe = contracts.recentFor(REQ, 1).getFirst();
         assertThat(hitMe.mercMe()).isTrue();
         assertThat(hitMe.status()).isEqualTo("ACTIVE");
-        assertThat(web.mercMe(user(REQ)).get("kind")).as("only one at a time").isEqualTo("none");
+        var again = web.mercMe(user(REQ));
+        assertThat(again.get("kind")).as("only one at a time: the button undoes it").isEqualTo("undo");
+        assertThat(again.get("personal")).isEqualTo(true);
+        assertThat(web.me(user(REQ)).get("hitMeWaiting")).isEqualTo(hitMe.ref());
         @SuppressWarnings("unchecked")
         var mine = (List<Map<String, Object>>) web.me(user(REQ)).get("contracts");
         assertThat(mine).as("their Hit Me shows in the panel").anySatisfy(m -> assertThat(m).containsEntry("ref", hitMe.ref()));
         assertThat(web.panel(hitMe.id(), user(REQ)).get("ref")).isEqualTo(hitMe.ref());
+        assertThat(web.mercMeGo(user(REQ), "undo", false)).contains("cancelled");
+        assertThat(reload(hitMe).status()).isEqualTo("CANCELLED");
+        assertThat(web.me(user(REQ)).get("hitMeWaiting")).isNull();
     }
 
     @Test
