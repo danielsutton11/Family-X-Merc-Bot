@@ -169,6 +169,7 @@ public class WarPanelService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", c.id());
         out.put("ref", c.ref());
+        out.put("tierColour", tierRepo.find(c.tierId()).map(t -> colour(t.colour())).orElse(null));
         out.put("status", c.status());
         out.put("open", c.open());
         String author = embed.getAuthor() == null ? "" : embed.getAuthor().getName();
@@ -281,6 +282,14 @@ public class WarPanelService {
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.hit.HitService hitService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.tier.TierRepository tierRepo;
+
+    /** A tier's Discord colour as CSS (#rrggbb), so the script can colour tier names the same way. */
+    static String colour(int rgb) {
+        return String.format("#%06x", rgb & 0xFFFFFF);
+    }
 
     private void tester(long discordId) {
         if (!botSettings.isTester(discordId)) {

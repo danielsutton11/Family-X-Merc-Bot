@@ -275,7 +275,7 @@ public class WarPanelRequests {
         List<Map<String, Object>> tiers = new ArrayList<>();
         for (Tier t : service.offeredTiers()) {
             tiers.add(Map.of("id", t.id(), "name", t.name(), "perHit", t.pricePerHit(), "who", Panels.tierWhoShort(t),
-                    "icon", Panels.tierIcon(t)));
+                    "icon", Panels.tierIcon(t), "colour", WarPanelService.colour(t.colour())));
         }
         out.put("tiers", tiers);
         out.put("attack", d.attack == null ? null : d.attack.name());
@@ -303,6 +303,7 @@ public class WarPanelRequests {
                 Quote q = r.quote();
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("tier", q.tier().name());
+                m.put("tierColour", WarPanelService.colour(q.tier().colour()));
                 m.put("attack", d.attack.label);
                 m.put("unitPrice", q.unitPrice());
                 m.put("discountPct", q.discountPct().signum() > 0 ? q.discountPct().stripTrailingZeros().toPlainString() : null);
