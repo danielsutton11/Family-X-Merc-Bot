@@ -190,6 +190,16 @@ public class ContractRepository {
      * Open faction contracts (not Hit Me) this player placed or was made a delegate on, newest
      * first (the war panel userscript).
      */
+    /** Running (or paused) contracts protecting this faction, newest first: what Hit Me on the war page joins. */
+    public List<Contract> protecting(long factionId) {
+        return jdbc.sql("""
+                        SELECT * FROM contract
+                        WHERE status IN ('ACTIVE', 'PAUSED') AND NOT merc_me
+                          AND target_kind = 'FACTION' AND target_faction_id = ?
+                        ORDER BY priority DESC, created_at DESC, id DESC""")
+                .param(factionId).query(this::map).list();
+    }
+
     public List<Contract> openControlledBy(long tornId) {
         return jdbc.sql("""
                         SELECT * FROM contract

@@ -430,9 +430,29 @@ public class WarPanelService {
     // ------------------------------------------------------------------ Merc Me
 
     /** The contract protecting the player's own faction that they control, if there is one. */
+    /**
+     * The contract protecting the player's faction that Hit Me joins: any member's Hit Me adds them to it
+     * with a one-hit override, billed on that contract. One they control comes first. Someone else's
+     * test contract is never joined.
+     */
     Optional<Contract> defensive(TornUser u) {
-        return warContracts(u).stream().filter(c -> c.targetFactionId().equals(u.factionId()))
-                .filter(c -> "ACTIVE".equals(c.status()) || "PAUSED".equals(c.status())).findFirst();
+        if (u.factionId() == null) {
+            return Optional.empty();
+        }
+        List<Contract> all = contracts.protecting(u.factionId());
+        java.util.Set<Long> mine = new java.util.HashSet<>();
+        contracts.openControlledBy(u.tornId()).forEach(c -> mine.add(c.id()));
+        return all.stream().filter(c -> mine.contains(c.id())).findFirst()
+                .or(() -> all.stream().filter(c -> !c.test()).findFirst());
+    }
+
+    /** Who to credit for a Hit Me override: the player's own control of the contract, if any (not needed otherwise). */
+    private long hitMeActor(Contract c, TornUser u) {
+        try {
+            return actingAs(c, u);
+        } catch (WebError notTheirs) {
+            return 0L; // an ordinary member: the override is on themself, so no control is needed
+        }
     }
 
     /** What Merc Me would do now, for the confirm box. */
@@ -476,7 +496,7 @@ public class WarPanelService {
                 throw new WebError(409, "Your faction's contract " + own.get().ref() + " has just started. Try again.");
             }
             Contract c = own.get();
-            String out = handler.webOverrideSelf(c, actingAs(c, u), u.tornId(), u.name(), u.level(), u.factionId());
+            String out = handler.webOverrideSelf(c, hitMeActor(c, u), u.tornId(), u.name(), u.level(), u.factionId());
             if (out.startsWith("❌")) {
                 throw new WebError(422, out.substring(1).strip());
             }

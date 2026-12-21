@@ -150,6 +150,20 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void anyMemberOfTheFactionJoinsItsProtectContractWithHitMe() throws Exception {
+        Contract c = protect();
+        requests.gate(OTHER_D, null);
+        assertThat((List<?>) web.me(user(OTHER)).get("contracts")).as("still can't see or run it").isEmpty();
+        var what = web.mercMe(user(OTHER));
+        assertThat(what.get("kind")).isEqualTo("override");
+        assertThat(what.get("ref")).isEqualTo(c.ref());
+        assertThat(web.mercMeGo(user(OTHER), "override", false)).contains("One hit allowed");
+        assertThat(targetRepo.forContract(c.id()).stream().filter(t -> t.tornId() == OTHER).findFirst())
+                .hasValueSatisfying(t -> assertThat(t.hasOverride()).isTrue());
+        assertThat(contracts.recentFor(OTHER, 5)).as("no Hit Me of their own").isEmpty();
+    }
+
+    @Test
     void mercMeWithNoProtectContractOpensAHitMe() throws Exception {
         var what = web.mercMe(user(REQ));
         assertThat(what.get("kind")).isEqualTo("hitme");
