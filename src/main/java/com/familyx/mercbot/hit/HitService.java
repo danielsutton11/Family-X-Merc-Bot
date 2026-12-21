@@ -386,14 +386,8 @@ public class HitService {
             return; // another faction's poll got it first
         }
         hits.setDiscount(hitId.get(), discountAmount);
-        // Its last hit: completed now rather than at the clock's next minute (and the panel shows it).
-        if (row.hitsRequired() != null && row.hitsDone() + 1 >= row.hitsRequired()) {
-            try {
-                clock.getObject().run();
-            } catch (Exception e) {
-                log.debug("Couldn't complete {} straight away: {}", c.ref(), e.getMessage());
-            }
-        }
+        // This target's hits are done: once the hit is posted below, the contract completes if it was the last.
+        boolean targetDone = row.hitsRequired() != null && row.hitsDone() + 1 >= row.hitsRequired();
         if (c.test()) {
             hits.markTest(hitId.get());
         }
@@ -468,6 +462,14 @@ public class HitService {
                 + (n > 1 ? " · " + progress.targetsHit() + " of " + n + " targets hit" : "")
                 + stopNote(c, row, f));
         panels.refresh(c.id());
+        if (targetDone) {
+            // Completed now rather than at the clock's next minute, after this hit's own line.
+            try {
+                clock.getObject().completeFinished();
+            } catch (Exception e) {
+                log.debug("Couldn't complete {} straight away: {}", c.ref(), e.getMessage());
+            }
+        }
     }
 
     private EmbedBuilder base(Contract c, String author) {

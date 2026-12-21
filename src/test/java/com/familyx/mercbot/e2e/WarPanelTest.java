@@ -356,6 +356,84 @@ class WarPanelTest extends E2eTest {
                 .hasMessageContaining("Link your Discord");
     }
 
+    @Autowired com.familyx.mercbot.hit.HitRepository hitRepo;
+
+    /** B (not picked) is given one hit on the contract; returns B's row. */
+    private long oneHitOnB(Contract c) throws Exception {
+        @SuppressWarnings("unchecked")
+        var form = (Map<String, List<Map<String, Object>>>) web.form(c.id(), "override", user(REQ));
+        long bRow = ((Number) form.get("notPicked").stream().filter(m -> m.get("tornId").equals(B)).findFirst()
+                .orElseThrow().get("memberRowId")).longValue();
+        assertThat(web.act(c.id(), "override", mapper.createObjectNode().put("memberRowId", bRow).put("stricken", false),
+                user(REQ))).doesNotStartWith("❌");
+        assertThat(one("SELECT one_off FROM contract_target WHERE id = ?", Boolean.class, bRow)).isTrue();
+        return bRow;
+    }
+
+    @Test
+    void aOneHitMemberIsAFullTargetOnceEveryMemberIs() throws Exception {
+        Contract c = protect(); // only A picked until the war starts
+        long bRow = oneHitOnB(c);
+        targetRepo.allMembersAgain(c.id()); // the war has started: every member
+        assertThat(one("SELECT one_off FROM contract_target WHERE id = ?", Boolean.class, bRow)).isFalse();
+        hitRepo.endOneOff(bRow); // their one hit landed
+        assertThat(one("SELECT roster_status FROM contract_target WHERE id = ?", String.class, bRow))
+                .as("still a target: every member is").isEqualTo("ACTIVE");
+        targetRepo.removeOverride(bRow);
+        assertThat(one("SELECT roster_status FROM contract_target WHERE id = ?", String.class, bRow)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void choosingAOneHitMemberMakesThemAFullTargetAndLeavingThemOutKeepsTheirHit() throws Exception {
+        Contract c = protect();
+        long bRow = oneHitOnB(c);
+        assertThat(targetRepo.members(c.id())).filteredOn(m -> m.tornId() == B).singleElement()
+                .satisfies(m -> assertThat(m.chosen()).as("one hit only: not chosen").isFalse());
+        targetRepo.chooseMembers(c.id(), List.of(A)); // B left out: their waiting hit stays
+        assertThat(one("SELECT roster_status FROM contract_target WHERE id = ?", String.class, bRow)).isEqualTo("ACTIVE");
+        targetRepo.chooseMembers(c.id(), List.of(A, B)); // now picked
+        assertThat(one("SELECT one_off FROM contract_target WHERE id = ?", Boolean.class, bRow)).isFalse();
+        hitRepo.endOneOff(bRow);
+        assertThat(one("SELECT roster_status FROM contract_target WHERE id = ?", String.class, bRow)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void anotherContractsOverrideRemovalLeavesAHalfPickedMemberAlone() throws Exception {
+        Contract c = protect();
+        long bRow = ((Number) jdbc.sql("SELECT id FROM contract_target WHERE contract_id = ? AND target_torn_id = ?")
+                .params(c.id(), B).query(Long.class).single()).longValue();
+        assertThat(targetRepo.activateOneOff(c.id(), bRow)).isTrue(); // picked, the hit kind not chosen yet
+        Contract p = live(placeHits(REQ_D, "Gold", 1, A));
+        long aRow = targetRepo.forContract(p.id()).getFirst().id();
+        targetRepo.addOverride(aRow, "STATUS");
+        assertThat(targetRepo.removeOverride(aRow)).isTrue();
+        assertThat(one("SELECT roster_status FROM contract_target WHERE id = ?", String.class, bRow))
+                .as("a different contract: left alone").isEqualTo("ACTIVE");
+        assertThat(targetRepo.releaseOneOffsOn(c.id())).isEqualTo(1); // Close on its own screen does let them go
+    }
+
+    @Test
+    void testingModeHitMeNeverJoinsARealContract() throws Exception {
+        Contract c = protect();
+        settings.set(com.familyx.mercbot.settings.BotSettings.TESTERS, List.of(OTHER_D), 0);
+        requests.gate(OTHER_D, null);
+        assertThat(web.mercMe(user(OTHER), false).get("kind")).as("not testing: joins the real one").isEqualTo("override");
+        assertThat(web.mercMe(user(OTHER), true).get("kind")).as("testing: a test Hit Me instead").isEqualTo("hitme");
+        assertThat(web.mercMeGo(user(OTHER), "hitme", true)).startsWith("🧪");
+        assertThat(targetRepo.forContract(c.id()).stream().filter(t -> t.tornId() == OTHER)).as("not on the real one").isEmpty();
+        assertThat(contracts.recentFor(OTHER, 1).getFirst().test()).isTrue();
+    }
+
+    @Test
+    void undoHitMeOnlyTakesBackTheirOwnHitMe() throws Exception {
+        Contract c = protect();
+        long bRow = oneHitOnB(c); // the requester's Hit specific user on B
+        assertThat(web.mercMe(user(B)).get("kind")).as("not B's Hit Me: no undo").isNotEqualTo("undo");
+        assertThatThrownBy(() -> web.mercMeGo(user(B), "undo", false)).isInstanceOf(WarPanelService.WebError.class);
+        assertThat(count("SELECT count(*) FROM target_override WHERE contract_target_id = " + bRow + " AND used_hit_id IS NULL"))
+                .as("the requester's override stays").isEqualTo(1);
+    }
+
     @Test
     void badKeysAreRefused() {
         assertThatThrownBy(() -> auth.check("short")).isInstanceOf(TornKeyAuth.Refused.class);

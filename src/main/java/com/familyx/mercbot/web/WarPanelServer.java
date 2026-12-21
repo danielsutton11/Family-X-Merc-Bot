@@ -181,7 +181,7 @@ public class WarPanelServer {
         }
         if ("/api/war-panel/merc-me".equals(path)) {
             if (get) {
-                return service.mercMe(u);
+                return service.mercMe(u, "1".equals(query(ex).get("test")));
             }
             if (post) {
                 JsonNode b = body(ex);

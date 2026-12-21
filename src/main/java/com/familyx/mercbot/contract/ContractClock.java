@@ -99,18 +99,36 @@ public class ContractClock {
                 changed = true;
             }
         }
+        changed |= completeHitsDone();
+        for (Contract c : contracts.livePanels()) {
+            panels.refresh(c.id());
+        }
+        if (changed) {
+            boards.refresh();
+        }
+    }
+
+    /** Completes hit-count contracts whose hits are all done; true if any was. */
+    private boolean completeHitsDone() {
+        boolean changed = false;
         for (Contract c : contracts.hitsComplete()) {
             if (contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "COMPLETED")) {
                 int[] p = contracts.hitProgress(c.id());
                 feed.contract(c, "✅", "completed", "all " + p[1] + " hits done");
                 invoices.getObject().contractEnded(c);
+                panels.refresh(c.id());
                 changed = true;
             }
         }
-        for (Contract c : contracts.livePanels()) {
-            panels.refresh(c.id());
-        }
-        if (changed) {
+        return changed;
+    }
+
+    /**
+     * Straight after a contract's last hit: just the completion step of {@link #run()} (not its panel
+     * refreshes, warnings or start announcements), so the hit isn't held up by the whole clock.
+     */
+    public synchronized void completeFinished() {
+        if (completeHitsDone()) {
             boards.refresh();
         }
     }

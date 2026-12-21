@@ -644,20 +644,26 @@ public class WarPanelService {
 
     // ------------------------------------------------------------------ Merc Me
 
-    /** The contract protecting the player's own faction that they control, if there is one. */
     /**
      * The contract protecting the player's faction that Hit Me joins: any member's Hit Me adds them to it
-     * with a one-hit override, billed on that contract. One they control comes first. Someone else's
-     * test contract is never joined.
+     * with a one-hit override, billed on that contract. One they control comes first. A tester in Testing
+     * mode ({@code test}) only ever joins a test contract, and otherwise only ever a real one, so a test
+     * never adds a billed hit and a real Hit Me never lands on a test.
      */
-    Optional<Contract> defensive(TornUser u) {
+    Optional<Contract> defensive(TornUser u, boolean test) {
         // Paused contracts aren't joined (the Hit Me becomes a personal one); one not started yet is, ready for its start.
-        return protectingFor(u).stream().filter(c -> "ACTIVE".equals(c.status())).findFirst();
+        return protectingFor(u, test).stream().filter(c -> c.test() == test)
+                .filter(c -> "ACTIVE".equals(c.status())).findFirst();
+    }
+
+    Optional<Contract> defensive(TornUser u) {
+        return defensive(u, false);
     }
 
     /** The faction's paused protect contract, when no running one can be joined. */
-    Optional<Contract> pausedProtect(TornUser u) {
-        return protectingFor(u).stream().filter(c -> "PAUSED".equals(c.status())).findFirst();
+    Optional<Contract> pausedProtect(TornUser u, boolean test) {
+        return protectingFor(u, test).stream().filter(c -> c.test() == test)
+                .filter(c -> "PAUSED".equals(c.status())).findFirst();
     }
 
     /** Contracts protecting the player's faction: one they control first; nobody else's test contracts. */
@@ -687,14 +693,14 @@ public class WarPanelService {
         }
     }
 
-    /** What Merc Me would do now, for the confirm box. */
-    /** The player's one-off hit still waiting on their faction's contract (from Hit Me), if any. */
+    /** The player's one-off hit still waiting on their faction's contract (from their own Hit Me), if any. */
     record Waiting(Contract contract, com.familyx.mercbot.board.TargetRepository.BoardTarget row) { }
 
     Optional<Waiting> waitingHitMe(TornUser u) {
-        for (Contract c : protectingFor(u)) {
+        for (Contract c : protectingFor(u, true)) {
+            // Only a hit they asked for: one the requester added (Hit specific user) isn't theirs to undo.
             var row = targetRepo.forContract(c.id()).stream()
-                    .filter(t -> t.tornId() == u.tornId() && t.hasOverride()).findFirst();
+                    .filter(t -> t.tornId() == u.tornId() && t.hasOverride() && targetRepo.hasSelfOverride(t.id())).findFirst();
             if (row.isPresent()) {
                 return Optional.of(new Waiting(c, row.get()));
             }
@@ -703,6 +709,12 @@ public class WarPanelService {
     }
 
     public Map<String, Object> mercMe(TornUser u) throws Exception {
+        return mercMe(u, false);
+    }
+
+    /** What Merc Me would do now, for the confirm box; {@code testMode} is the script's Testing mode (testers only). */
+    public Map<String, Object> mercMe(TornUser u, boolean testMode) throws Exception {
+        boolean test = testMode && tester(u);
         Map<String, Object> out = new LinkedHashMap<>();
         Optional<Waiting> waiting = waitingHitMe(u);
         if (waiting.isPresent()) {
@@ -719,10 +731,11 @@ public class WarPanelService {
             out.put("personal", true);
             return out;
         }
-        Optional<Contract> own = defensive(u);
+        Optional<Contract> own = defensive(u, test);
         if (own.isPresent()) {
             Contract c = own.get();
             out.put("kind", "override");
+            out.put("test", c.test());
             out.put("ref", c.ref());
             out.put("tier", panels.render(c).getEmbeds().get(0).getTitle().replaceFirst(".* · ", ""));
             out.put("perHit", Pricing.discounted(c.unitPrice(), c.discountPct()));
@@ -743,7 +756,7 @@ public class WarPanelService {
             out.put("hits", d.hits);
             out.put("tester", botSettings.isTester(d.requesterDiscordId)); // may make it a test (scope doc 11.1)
             // The faction's contract isn't running: this Hit Me is a personal one, paid to the merc directly.
-            pausedProtect(u).ifPresent(c -> out.put("pausedRef", c.ref()));
+            pausedProtect(u, test).ifPresent(c -> out.put("pausedRef", c.ref()));
         } else {
             out.put("kind", "none");
             out.put("reason", q instanceof RequestService.QuoteResult.Denied den ? den.reason() : "Hit Me isn't available.");
@@ -752,7 +765,8 @@ public class WarPanelService {
     }
 
     /** Does what the confirm box said ({@code expect}), or refuses if that's changed since. */
-    public String mercMeGo(TornUser u, String expect, boolean test) throws Exception {
+    public String mercMeGo(TornUser u, String expect, boolean testMode) throws Exception {
+        boolean test = testMode && tester(u);
         if ("undo".equals(expect)) {
             Optional<Waiting> w = waitingHitMe(u);
             if (w.isPresent()) {
@@ -765,7 +779,7 @@ public class WarPanelService {
             }
             return "↩️ Your Hit Me " + c.ref() + " is cancelled. Nothing is billed.";
         }
-        Optional<Contract> own = defensive(u);
+        Optional<Contract> own = defensive(u, test);
         if (own.isPresent()) {
             if (!"override".equals(expect)) {
                 throw new WebError(409, "Your faction's contract " + own.get().ref() + " has just started. Try again.");
@@ -789,7 +803,7 @@ public class WarPanelService {
         if (!(q instanceof RequestService.QuoteResult.Ready r)) {
             throw new WebError(422, q instanceof RequestService.QuoteResult.Denied den ? den.reason() : "Hit Me isn't available.");
         }
-        d.test = test && botSettings.isTester(d.requesterDiscordId);
+        d.test = test;
         var result = requests.accept(d, r.quote(), d.requesterDiscordId);
         return switch (result) {
             case RequestService.AcceptResult.Placed p when p.contract().test() -> "🧪 Test Hit Me " + p.contract().ref()

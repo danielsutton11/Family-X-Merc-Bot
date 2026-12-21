@@ -248,51 +248,64 @@ public class TargetRepository {
         jdbc.sql("""
                         INSERT INTO contract_target (contract_id, target_torn_id, target_name, level, faction_id, hits_required)
                         VALUES (?, ?, ?, ?, ?, ?)
-                        ON CONFLICT (contract_id, target_torn_id) DO UPDATE SET roster_status = 'ACTIVE'""")
+                        ON CONFLICT (contract_id, target_torn_id) DO UPDATE SET roster_status = 'ACTIVE', one_off = FALSE,
+                            one_off_since = NULL""")
                 .params(contractId, tornId, name, level, factionId, hitsRequired).update();
     }
 
     /** A member of a faction contract the requester can choose from: current targets and excluded ones. */
     public record Member(long rowId, long tornId, String name, Integer level, boolean chosen) { }
 
-    /** Everyone on a faction contract who can be chosen (left the faction = gone), by name. */
+    /**
+     * Everyone on a faction contract who can be chosen (left the faction = gone), by name. A member on
+     * it for one hit only (a one-off) isn't chosen.
+     */
     public java.util.List<Member> members(long contractId) {
         return jdbc.sql("""
-                        SELECT id, target_torn_id, target_name, level, roster_status FROM contract_target
+                        SELECT id, target_torn_id, target_name, level, roster_status, one_off FROM contract_target
                         WHERE contract_id = ? AND roster_status IN ('ACTIVE', 'EXCLUDED')
                         ORDER BY lower(coalesce(target_name, '')), target_torn_id""")
                 .param(contractId)
                 .query((rs, n) -> {
                     int lvl = rs.getInt("level");
                     return new Member(rs.getLong("id"), rs.getLong("target_torn_id"), rs.getString("target_name"),
-                            rs.wasNull() ? null : lvl, "ACTIVE".equals(rs.getString("roster_status")));
+                            rs.wasNull() ? null : lvl, "ACTIVE".equals(rs.getString("roster_status")) && !rs.getBoolean("one_off"));
                 })
                 .list();
     }
 
     /**
      * Narrows a faction contract to these members: they stay (or become) targets, everyone else is
-     * excluded, and new joiners are no longer added.
+     * excluded, and new joiners are no longer added. A chosen one-off member is a full target from now
+     * on; one not chosen keeps their one hit if it's still waiting.
      */
     @org.springframework.transaction.annotation.Transactional
     public void chooseMembers(long contractId, java.util.Collection<Long> chosenTornIds) {
         Long[] ids = chosenTornIds.toArray(Long[]::new);
         jdbc.sql("UPDATE contract SET member_selection = 'PICKED', updated_at = now() WHERE id = ?").param(contractId).update();
         jdbc.sql("""
-                        UPDATE contract_target SET roster_status = 'ACTIVE'
-                        WHERE contract_id = ? AND roster_status = 'EXCLUDED' AND target_torn_id = ANY (?)""")
+                        UPDATE contract_target SET roster_status = 'ACTIVE', one_off = FALSE, one_off_since = NULL
+                        WHERE contract_id = ? AND roster_status IN ('ACTIVE', 'EXCLUDED') AND target_torn_id = ANY (?)""")
                 .params(contractId, ids).update();
         jdbc.sql("""
-                        UPDATE contract_target SET roster_status = 'EXCLUDED', on_board = FALSE
-                        WHERE contract_id = ? AND roster_status = 'ACTIVE' AND NOT (target_torn_id = ANY (?))""")
+                        UPDATE contract_target ct SET roster_status = 'EXCLUDED', on_board = FALSE, one_off = FALSE,
+                               one_off_since = NULL
+                        WHERE ct.contract_id = ? AND ct.roster_status = 'ACTIVE' AND NOT (ct.target_torn_id = ANY (?))
+                          AND NOT (ct.one_off AND EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
+                                                          AND o.used_hit_id IS NULL))""")
                 .params(contractId, ids).update();
     }
 
-    /** Back to every member: excluded members are targets again, and joiners and leavers are followed. */
+    /**
+     * Back to every member: excluded members are targets again, and joiners and leavers are followed.
+     * One-off members become full targets (the war has started, or the requester chose everyone).
+     */
     @org.springframework.transaction.annotation.Transactional
     public void allMembersAgain(long contractId) {
         jdbc.sql("UPDATE contract SET member_selection = 'ALL', updated_at = now() WHERE id = ?").param(contractId).update();
-        jdbc.sql("UPDATE contract_target SET roster_status = 'ACTIVE' WHERE contract_id = ? AND roster_status = 'EXCLUDED'")
+        jdbc.sql("""
+                        UPDATE contract_target SET roster_status = 'ACTIVE', one_off = FALSE, one_off_since = NULL
+                        WHERE contract_id = ? AND (roster_status = 'EXCLUDED' OR one_off)""")
                 .param(contractId).update();
     }
 
@@ -306,8 +319,31 @@ public class TargetRepository {
     public boolean removeOverride(long targetId) {
         boolean removed = jdbc.sql("DELETE FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL")
                 .param(targetId).update() > 0;
-        releaseOneOffs();
+        releaseRow(targetId);
         return removed;
+    }
+
+    /** Takes back a target's unused Hit Me (one they asked for themself); true if there was one. */
+    public boolean removeSelfOverride(long targetId) {
+        boolean removed = jdbc.sql("""
+                        DELETE FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL AND by_target""")
+                .param(targetId).update() > 0;
+        releaseRow(targetId);
+        return removed;
+    }
+
+    /** Marks a target's unused override as one they asked for themself (Hit Me), so they can undo it. */
+    public void markSelfOverride(long targetId) {
+        jdbc.sql("UPDATE target_override SET by_target = TRUE WHERE contract_target_id = ? AND used_hit_id IS NULL")
+                .param(targetId).update();
+    }
+
+    /** Whether a target has an unused Hit Me they asked for themself (not one the requester added). */
+    public boolean hasSelfOverride(long targetId) {
+        return jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM target_override WHERE contract_target_id = ? AND used_hit_id IS NULL
+                                       AND by_target)""")
+                .param(targetId).query(Boolean.class).single();
     }
 
     /**
@@ -333,25 +369,39 @@ public class TargetRepository {
                 .params(contractId, tornId, name, level, factionId, hitsRequired).update();
     }
 
-    /** One-off members whose one hit was taken back (no unused override left): back off the contract. */
-    public int releaseOneOffs() {
-        return releaseOneOffs(0);
+    private static final String RELEASE = """
+            UPDATE contract_target ct SET roster_status = 'EXCLUDED', one_off = FALSE, one_off_since = NULL,
+                   on_board = FALSE
+            WHERE ct.one_off AND ct.roster_status = 'ACTIVE'
+              AND NOT EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
+                              AND o.used_hit_id IS NULL)
+            """;
+
+    /** One target row, if it's a one-off whose hit was taken back (no unused override left): back off the contract. */
+    public int releaseRow(long rowId) {
+        return jdbc.sql(RELEASE + " AND ct.id = ?").param(rowId).update();
     }
 
-    /** As {@link #releaseOneOffs()}, only for rows made one-offs at least {@code minutes} ago. */
-    public int releaseOneOffs(int minutes) {
-        return jdbc.sql("""
-                        UPDATE contract_target ct SET roster_status = 'EXCLUDED', one_off = FALSE, one_off_since = NULL,
-                               on_board = FALSE
-                        WHERE ct.one_off AND ct.roster_status = 'ACTIVE'
-                          AND coalesce(ct.one_off_since, now()) <= now() - make_interval(mins => ?)
-                          AND NOT EXISTS (SELECT 1 FROM target_override o WHERE o.contract_target_id = ct.id
-                                          AND o.used_hit_id IS NULL)""")
+    /**
+     * As {@link #releaseRow}, for every one-off on one contract (a pause, or the Hit specific user screen
+     * closed). Other contracts' rows are left alone: someone may be half way through picking there.
+     */
+    public int releaseOneOffsOn(long contractId) {
+        return jdbc.sql(RELEASE + " AND ct.contract_id = ?").param(contractId).update();
+    }
+
+    /** One-offs left without their hit for at least {@code minutes} (a screen left half way), on any contract. */
+    public int releaseStaleOneOffs(int minutes) {
+        return jdbc.sql(RELEASE + " AND coalesce(ct.one_off_since, now()) <= now() - make_interval(mins => ?)")
                 .param(minutes).update();
     }
 
     /** An unused override that was removed for being too old. */
-    public record ExpiredOverride(long contractId, String targetName) { }
+    public record ExpiredOverride(long contractId, String targetName, long rowId) {
+        public ExpiredOverride(long contractId, String targetName) {
+            this(contractId, targetName, 0L);
+        }
+    }
 
     /** Removes unused overrides requested more than {@code hours} ago; returns what went. */
     public List<ExpiredOverride> expireOverrides(int hours) {
@@ -359,17 +409,17 @@ public class TargetRepository {
                         DELETE FROM target_override o USING contract_target ct
                         WHERE ct.id = o.contract_target_id AND o.used_hit_id IS NULL
                           AND o.created_at < now() - make_interval(hours => ?)
-                        RETURNING ct.contract_id, coalesce(ct.target_name, 'Player ' || ct.target_torn_id)""")
+                        RETURNING ct.contract_id, coalesce(ct.target_name, 'Player ' || ct.target_torn_id), ct.id""")
                 .param(hours)
-                .query((rs, n) -> new ExpiredOverride(rs.getLong(1), rs.getString(2)))
+                .query((rs, n) -> new ExpiredOverride(rs.getLong(1), rs.getString(2), rs.getLong(3)))
                 .list();
     }
 
     /** As {@link #expireOverrides}, then lets any one-off members whose hit expired go. */
     public List<ExpiredOverride> expireOverridesAndRelease(int hours) {
         List<ExpiredOverride> out = expireOverrides(hours);
-        if (!out.isEmpty()) {
-            releaseOneOffs();
+        for (ExpiredOverride e : out) {
+            releaseRow(e.rowId());
         }
         return out;
     }

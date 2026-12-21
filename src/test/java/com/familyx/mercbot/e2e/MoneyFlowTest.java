@@ -958,13 +958,20 @@ class MoneyFlowTest extends E2eTest {
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.contract.TierSwitch tierSwitch;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.board.BoardService boardService;
 
     @Test
     void aContractCanMoveTierAndEarlierHitsKeepTheirTier() {
         Contract c = gold(2, TAMSIN);
         hosp(VEXA, CAPX, TAMSIN, T20);
         pollAttacks();
+        // The hit's own board refresh runs in the background and tidies claims: let it finish before adding one.
+        boardService.refresh();
         long row = one("SELECT id FROM contract_target WHERE contract_id = ?", Long.class, c.id());
+        // A real claim is on a target that can be hit; one still in hospital is let go by the next board refresh
+        // (the tier switch starts one in the background), which made this test flaky.
+        jdbc.sql("UPDATE contract_target SET last_state = 'Okay', status_until = NULL WHERE id = ?").param(row).update();
         jdbc.sql("INSERT INTO claim (contract_target_id, merc_id) VALUES (?, ?)").params(row, SHADE).update();
         assertThat(tierSwitch.options(c)).extracting(o -> o.tier().name()).contains("Silver").doesNotContain("Gold");
         var out = tierSwitch.switchTo(c.id(), tierId("Silver"), LEADER_DISCORD, "A leader");

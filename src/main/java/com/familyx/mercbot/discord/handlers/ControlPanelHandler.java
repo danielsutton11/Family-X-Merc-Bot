@@ -285,7 +285,7 @@ public class ControlPanelHandler implements InteractionHandler {
                 saveDelegates(event, c);
             }
             case "close" -> {
-                targets.releaseOneOffs(); // a member picked for one hit, then Cancel on the hit kind: off again
+                targets.releaseOneOffsOn(c.id()); // a member picked for one hit, then Cancel on the hit kind: off again
                 closing(event, "Saved.");
             }
             default -> closing(event, "Unknown option.");
@@ -1541,7 +1541,7 @@ public class ControlPanelHandler implements InteractionHandler {
         }
         String out = webOverride(c, user, rowId, null, stricken);
         if (out.startsWith("❌")) {
-            targets.releaseOneOffs(); // nothing was added: off again
+            targets.releaseRow(rowId); // nothing was added: off again
         }
         return out;
     }
@@ -1576,6 +1576,7 @@ public class ControlPanelHandler implements InteractionHandler {
             return "📌 You already have a one-off hit waiting on " + c.ref() + ".";
         }
         overrideAdded(c, t.get(), null);
+        targets.markSelfOverride(t.get().id()); // theirs: Undo Hit Me can take it back
         threads.note(c, "MERC_ME", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
                 .setDescription("🎯 " + nameOf(t.get()) + " asked to be hit (Merc Me on the war page): one hit allowed.")
                 .build(), java.time.Duration.ofDays(1));
@@ -1584,7 +1585,7 @@ public class ControlPanelHandler implements InteractionHandler {
 
     /** The player takes back their own Hit Me on the faction contract (the war page's Undo Hit Me). */
     public String webUndoSelf(Contract c, BoardTarget t) {
-        if (!targets.removeOverride(t.id())) {
+        if (!targets.removeSelfOverride(t.id())) {
             return "Your Hit Me on " + c.ref() + " was already used or taken back.";
         }
         threads.note(c, "MERC_ME", new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())

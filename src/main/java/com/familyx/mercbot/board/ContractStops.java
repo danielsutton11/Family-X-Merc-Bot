@@ -71,7 +71,7 @@ public class ContractStops {
                           AND contract_target_id IN (SELECT id FROM contract_target WHERE contract_id = ?)""")
                 .param(contractId).update();
         if (n > 0) {
-            targetRepo.releaseOneOffs();
+            targetRepo.releaseOneOffsOn(contractId);
         }
         return n == 0 ? "" : n + (n == 1 ? " override" : " overrides") + " removed";
     }
