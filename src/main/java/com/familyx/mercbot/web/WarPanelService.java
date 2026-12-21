@@ -96,6 +96,12 @@ public class WarPanelService {
             list.add(Map.of("id", c.id(), "ref", c.ref(), "target", c.targetFactionName() == null ? "Faction"
                     : c.targetFactionName(), "defensive", c.targetFactionId().equals(u.factionId())));
         }
+        // Their own Hit Me, while it's open: shown and run from the panel like their other contracts.
+        for (Contract c : contracts.recentFor(u.tornId(), 5)) {
+            if (c.mercMe() && c.open() && c.requesterId() == u.tornId()) {
+                list.add(Map.of("id", c.id(), "ref", c.ref(), "target", "Hit Me", "defensive", false));
+            }
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tornId", u.tornId());
         out.put("name", u.name());

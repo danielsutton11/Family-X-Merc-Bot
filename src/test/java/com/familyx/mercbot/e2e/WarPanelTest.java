@@ -220,6 +220,10 @@ class WarPanelTest extends E2eTest {
         assertThat(hitMe.mercMe()).isTrue();
         assertThat(hitMe.status()).isEqualTo("ACTIVE");
         assertThat(web.mercMe(user(REQ)).get("kind")).as("only one at a time").isEqualTo("none");
+        @SuppressWarnings("unchecked")
+        var mine = (List<Map<String, Object>>) web.me(user(REQ)).get("contracts");
+        assertThat(mine).as("their Hit Me shows in the panel").anySatisfy(m -> assertThat(m).containsEntry("ref", hitMe.ref()));
+        assertThat(web.panel(hitMe.id(), user(REQ)).get("ref")).isEqualTo(hitMe.ref());
     }
 
     @Test
