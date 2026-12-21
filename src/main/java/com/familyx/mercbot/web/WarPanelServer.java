@@ -140,11 +140,35 @@ public class WarPanelServer {
         }
     }
 
+    /** The query string as name → value (last one wins). */
+    static Map<String, String> query(HttpExchange ex) {
+        Map<String, String> out = new java.util.HashMap<>();
+        String raw = ex.getRequestURI().getRawQuery();
+        if (raw == null) {
+            return out;
+        }
+        for (String part : raw.split("&")) {
+            int eq = part.indexOf('=');
+            if (eq > 0) {
+                out.put(java.net.URLDecoder.decode(part.substring(0, eq), java.nio.charset.StandardCharsets.UTF_8),
+                        java.net.URLDecoder.decode(part.substring(eq + 1), java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        return out;
+    }
+
     private Object route(String method, String path, HttpExchange ex, TornKeyAuth.TornUser u) throws Exception {
         boolean get = "GET".equals(method);
         boolean post = "POST".equals(method);
         if (get && "/api/war-panel/me".equals(path)) {
-            return service.me(u);
+            Map<String, String> q = query(ex);
+            Long id = null;
+            try {
+                id = q.containsKey("id") ? Long.valueOf(q.get("id")) : null;
+            } catch (NumberFormatException ignored) {
+                throw new WarPanelService.WebError(400, "Bad page id.");
+            }
+            return service.me(u, q.getOrDefault("page", "war"), id);
         }
         if (get && "/api/war-panel/targets".equals(path)) {
             return service.targets(u);

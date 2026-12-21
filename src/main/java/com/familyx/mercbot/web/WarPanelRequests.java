@@ -95,8 +95,18 @@ public class WarPanelRequests {
             }
             service.defaultBillTo(d);
             service.applyStep1Defaults(d);
+        } else if ("players".equals(kind)) {
+            // Attack Player from a profile page: that player (the Discord flow's Attack Player/s).
+            d.forTarget = Choices.ForTarget.PERSONAL_PLAYERS;
+            d.factionRequest = false;
+            String error = service.loadPlayers(d, faction);
+            if (error != null) {
+                throw new WebError(422, error);
+            }
+            service.defaultBillTo(d);
+            service.applyStep1Defaults(d);
         } else {
-            throw new WebError(400, "Pick Protect Faction or Attack Faction.");
+            throw new WebError(400, "Pick Protect Faction, Attack Faction or Attack Player.");
         }
         // Next: times, filled in with the defaults (the Discord flow's times box, accepted as shown).
         Scenarios.Defaults preview = service.previewDefaults(d);
@@ -143,6 +153,22 @@ public class WarPanelRequests {
             }
             d.start = d.startInput != null ? d.startInput : Instant.now();
             d.end = d.endInput;
+        }
+        if (b.hasNonNull("mode") && d.forTarget.kind == Choices.Kind.PLAYERS) {
+            Mode m = Mode.valueOf(b.get("mode").asText());
+            if (m != d.mode) {
+                d.mode = m;
+                d.chosenInStep1.add("mode");
+                d.quotedAt = null;
+                if (m == Mode.DURATION) { // the times box's defaults, as on a new form
+                    Scenarios.Defaults preview = service.previewDefaults(d);
+                    d.startInput = preview.start() == null || !preview.start().isAfter(Instant.now()) ? null : preview.start();
+                    d.endInput = preview.end();
+                    d.timesGiven = true;
+                    d.start = d.startInput != null ? d.startInput : Instant.now();
+                    d.end = d.endInput;
+                }
+            }
         }
         if (b.hasNonNull("hits")) {
             int hits = b.get("hits").asInt(0);
@@ -262,7 +288,14 @@ public class WarPanelRequests {
         out.put("notice", notice);
         out.put("tester", settings.isTester(d.requesterDiscordId));
         out.put("test", d.test);
-        out.put("kind", d.forTarget.kind == Choices.Kind.OWN_FACTION ? "protect" : "attack");
+        out.put("kind", d.forTarget.kind == Choices.Kind.OWN_FACTION ? "protect"
+                : d.forTarget.kind == Choices.Kind.PLAYERS ? "players" : "attack");
+        List<Map<String, Object>> players = new ArrayList<>();
+        (d.players == null ? List.<com.familyx.mercbot.request.TornLookups.Player>of() : d.players)
+                .forEach(p -> players.add(Map.of("id", p.id(), "name", p.name() == null ? "Player " + p.id() : p.name(),
+                        "level", p.level())));
+        out.put("players", players);
+        out.put("modeChoice", d.forTarget.kind == Choices.Kind.PLAYERS); // hits or a time window, as Discord asks
         out.put("factionId", d.factionId);
         out.put("factionName", d.factionName);
         List<Map<String, Object>> members = new ArrayList<>();

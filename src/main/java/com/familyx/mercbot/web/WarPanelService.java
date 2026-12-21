@@ -91,18 +91,73 @@ public class WarPanelService {
     }
 
     public Map<String, Object> me(TornUser u) {
+        return me(u, "war", null);
+    }
+
+    /** The page the script is on: its own list of contracts. */
+    public enum Page { WAR, HOME, PLAYER, FACTION }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.faction.FamilyFactionRepository familyFactions;
+
+    /**
+     * The player's contracts for the page the script is on:
+     * <ul>
+     *   <li>war (their faction's home and ranked war pages): contracts on their faction or its war enemy, and their Hit Me;</li>
+     *   <li>home (index.php): every contract they run or are a delegate on, of any type, and their Hit Me;</li>
+     *   <li>player (a profile page): their player contracts that include that player;</li>
+     *   <li>faction (a faction's page): the war list for their own, a Family X or the war enemy's faction;
+     *       otherwise every non-war faction contract they run.</li>
+     * </ul>
+     */
+    public Map<String, Object> me(TornUser u, String pageName, Long id) {
+        Page page;
+        try {
+            page = Page.valueOf(pageName == null || pageName.isBlank() ? "WAR" : pageName.toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new WebError(400, "Unknown page.");
+        }
+        Long enemy = u.factionId() == null ? null : lookups.war(u.factionId()).map(w -> w.opponentId()).orElse(null);
+        if (page == Page.FACTION) {
+            java.util.Set<Long> war = new java.util.HashSet<>();
+            if (u.factionId() != null) {
+                war.add(u.factionId());
+            }
+            if (enemy != null) {
+                war.add(enemy);
+            }
+            familyFactions.findActive().forEach(f -> war.add(f.tornFactionId()));
+            if (id != null && war.contains(id)) {
+                page = Page.WAR; // their own, a Family X or the war enemy's faction: the war panel
+            }
+        }
+        List<Contract> mine = switch (page) {
+            case WAR -> warContracts(u);
+            case HOME -> contracts.openControlledBy(u.tornId());
+            case PLAYER -> contracts.openControlledBy(u.tornId()).stream()
+                    .filter(c -> !c.factionTarget() && id != null
+                            && targetRepo.forContract(c.id()).stream().anyMatch(t -> t.tornId() == id))
+                    .toList();
+            case FACTION -> contracts.openControlledBy(u.tornId()).stream()
+                    .filter(c -> c.factionTarget() && c.targetFactionId() != null
+                            && !c.targetFactionId().equals(u.factionId()) && !c.targetFactionId().equals(enemy))
+                    .toList();
+        };
         List<Map<String, Object>> list = new ArrayList<>();
-        for (Contract c : warContracts(u)) {
-            list.add(Map.of("id", c.id(), "ref", c.ref(), "target", c.targetFactionName() == null ? "Faction"
-                    : c.targetFactionName(), "defensive", c.targetFactionId().equals(u.factionId())));
+        for (Contract c : mine) {
+            list.add(Map.of("id", c.id(), "ref", c.ref(), "target", targetLabel(c),
+                    "defensive", c.factionTarget() && c.targetFactionId() != null && c.targetFactionId().equals(u.factionId())));
         }
         // Their own Hit Me, while it's open: shown and run from the panel like their other contracts.
-        for (Contract c : contracts.recentFor(u.tornId(), 5)) {
-            if (c.mercMe() && c.open() && c.requesterId() == u.tornId()) {
-                list.add(Map.of("id", c.id(), "ref", c.ref(), "target", "Hit Me", "defensive", false));
+        if (page == Page.WAR || page == Page.HOME) {
+            for (Contract c : contracts.recentFor(u.tornId(), 5)) {
+                if (c.mercMe() && c.open() && c.requesterId() == u.tornId()) {
+                    list.add(Map.of("id", c.id(), "ref", c.ref(), "target", "Hit Me", "defensive", false));
+                }
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();
+        out.put("page", page.name().toLowerCase(java.util.Locale.ROOT));
         out.put("tornId", u.tornId());
         out.put("name", u.name());
         out.put("contracts", list);
@@ -112,7 +167,7 @@ public class WarPanelService {
         Instant now = Instant.now();
         List<Map<String, Object>> faction = new ArrayList<>();
         boolean tester = tester(u);
-        for (Contract c : protectingFor(u, tester)) { // testers also see other testers' test contracts
+        for (Contract c : page == Page.WAR || page == Page.HOME ? protectingFor(u, tester) : List.<Contract>of()) { // testers also see other testers' test contracts
             if (controlled.contains(c.id())) {
                 continue;
             }
@@ -132,6 +187,20 @@ public class WarPanelService {
         out.put("tester", tester); // testers get Testing mode in the script's settings (scope doc 11.1)
         out.put("invite", botSettings.discordInvite());
         return out;
+    }
+
+    /** What a contract is on, for its row: the faction's name, or its players (first name and how many more). */
+    String targetLabel(Contract c) {
+        if (c.factionTarget()) {
+            return c.targetFactionName() == null ? "Faction" : c.targetFactionName();
+        }
+        var rows = targetRepo.forContract(c.id());
+        if (rows.isEmpty()) {
+            return "Players";
+        }
+        var first = rows.getFirst();
+        String name = first.name() == null ? "Player " + first.tornId() : first.name();
+        return rows.size() == 1 ? name : name + " +" + (rows.size() - 1);
     }
 
     private record Seen(boolean in, Instant at) { }

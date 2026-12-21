@@ -192,6 +192,38 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void eachPageListsItsOwnContracts() throws Exception {
+        Contract p = live(placeHits(REQ_D, "Gold", 1, A));
+        java.util.function.Function<Map<String, Object>, List<Object>> refs = me -> ((List<?>) me.get("contracts")).stream()
+                .map(m -> (Object) ((Map<?, ?>) m).get("ref")).toList();
+        assertThat(refs.apply(web.me(user(REQ), "player", A))).containsExactly(p.ref());
+        assertThat(refs.apply(web.me(user(REQ), "player", B))).isEmpty();
+        assertThat(refs.apply(web.me(user(REQ), "home", null))).contains(p.ref());
+        assertThat(refs.apply(web.me(user(REQ), "war", null))).doesNotContain(p.ref());
+        assertThat(web.me(user(REQ), "faction", BC).get("page")).as("their own faction: the war panel").isEqualTo("war");
+        var other = web.me(user(REQ), "faction", 999L);
+        assertThat(other.get("page")).isEqualTo("faction");
+        assertThat(refs.apply(other)).as("no non-war faction contracts").isEmpty();
+    }
+
+    @Test
+    void attackPlayerFromTheirProfile() throws Exception {
+        var st = webRequests.start(user(REQ), "players", String.valueOf(A));
+        assertThat(st.get("kind")).isEqualTo("players");
+        assertThat((List<?>) st.get("players")).hasSize(1);
+        assertThat(st.get("modeChoice")).isEqualTo(true);
+        var after = webRequests.update(user(REQ), mapper.createObjectNode().put("mode", "DURATION"));
+        assertThat(after.get("mode")).isEqualTo("DURATION");
+        after = webRequests.update(user(REQ), mapper.createObjectNode().put("mode", "HITS"));
+        assertThat(after.get("quote")).as("quote " + after.get("denied")).isNotNull();
+        var out = webRequests.accept(user(REQ));
+        assertThat(out.get("placed")).as(String.valueOf(out)).isEqualTo(true);
+        Contract c = contracts.find(((Number) out.get("id")).longValue()).orElseThrow();
+        assertThat(c.factionTarget()).isFalse();
+        assertThat(targetRepo.forContract(c.id())).extracting(TargetRepository.BoardTarget::tornId).containsExactly(A);
+    }
+
+    @Test
     void membersSeeTheirFactionsContractIsActiveButNothingElse() throws Exception {
         Contract c = protect();
         jdbc.sql("UPDATE contract SET starts_at = now() - interval '1 minute' WHERE id = ?").param(c.id()).update();
