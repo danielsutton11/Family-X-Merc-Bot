@@ -57,6 +57,7 @@ public class InteractionRouter extends ListenerAdapter {
 
     @Override
     public void onStringSelectInteraction(StringSelectInteractionEvent event) {
+        resetPickLater(event);
         CustomId menu = CustomId.parse(event.getComponentId());
         if (menu != null && SettingsMenu.MENU.equals(menu.sub()) && !event.getValues().isEmpty()) {
             // An action menu: the picked option is the custom id of the action, routed like a button press.
@@ -64,6 +65,37 @@ public class InteractionRouter extends ListenerAdapter {
             return;
         }
         route(event, event.getComponentId(), (h, id) -> () -> h.stringSelect(event, id));
+    }
+
+    /**
+     * Discord keeps showing what was picked in a menu on a pinned (public) panel, for the person who
+     * picked it. Once the pick has opened its screen, the panel is redrawn as it is now, so its menus
+     * show their placeholder again ("Settings", "Manage contract…"). Private screens redraw themselves.
+     */
+    private void resetPickLater(StringSelectInteractionEvent event) {
+        var msg = event.getMessage();
+        try {
+            if (msg == null || msg.isEphemeral() || msg.isUsingComponentsV2()) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            return;
+        }
+        long messageId = msg.getIdLong();
+        var channel = event.getChannel();
+        Thread.ofVirtual().start(() -> {
+            try {
+                Thread.sleep(1500); // after the handler's own reply or redraw
+                // Read it again: the handler may have redrawn the panel since (e.g. Pause → Resume).
+                channel.retrieveMessageById(messageId).queue(
+                        m -> m.editMessageComponents(m.getComponents()).queue(null, ignored -> { }),
+                        ignored -> { });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException e) {
+                log.debug("Couldn't reset the menu on message {}: {}", messageId, e.getMessage());
+            }
+        });
     }
 
     @Override
