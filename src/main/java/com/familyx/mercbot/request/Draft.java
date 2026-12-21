@@ -58,6 +58,8 @@ public class Draft {
     public boolean confirmedNoWar;
     /** A test contract (scope doc 11.1): a tester's choice on the quote; ignored for anyone else. */
     public boolean test;
+    /** A tester checking the outsider rules (scope doc 11.1): Family X's rules treat them as outside Family X. */
+    public boolean outsiderTest;
 
     // quote
     public Scenarios.Scenario scenario;

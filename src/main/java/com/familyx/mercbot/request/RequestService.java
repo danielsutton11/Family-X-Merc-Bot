@@ -401,7 +401,10 @@ public class RequestService {
                 targetFactions.put(d.factionId, d.factionName);
             }
         }
-        Set<Long> family = factions.findActive().stream().map(FamilyFaction::tornFactionId).collect(Collectors.toSet());
+        Set<Long> family = factions.findActive().stream().map(FamilyFaction::tornFactionId).collect(Collectors.toCollection(java.util.HashSet::new));
+        if (d.outsiderTest && d.requesterFactionId != null) {
+            family.remove(d.requesterFactionId); // a tester acting as outside Family X
+        }
         Optional<String> denied = Rules.check(d.forTarget, d.mercMe, d.requesterFactionId, family,
                 repos.protectedFactions(), targetFactions);
         if (denied.isPresent()) {

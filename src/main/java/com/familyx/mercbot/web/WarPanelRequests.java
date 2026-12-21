@@ -75,6 +75,7 @@ public class WarPanelRequests {
     /** Step 1: Protect Faction, or Attack Faction with the faction typed (war enemy filled in), then step 2's defaults and the times box's defaults. */
     public Map<String, Object> start(TornUser u, String kind, String faction) throws Exception {
         Draft d = panel.draft(u);
+        d.outsiderTest = WarPanelService.outsider();
         if ("protect".equals(kind)) {
             if (d.requesterFactionId == null) {
                 throw new WebError(422, "You're not in a faction.");

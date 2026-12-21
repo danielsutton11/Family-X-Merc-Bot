@@ -220,6 +220,21 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void aTesterCanActAsOutsideFamilyX() throws Exception {
+        long fx = 2400001, fxD = 7400001;
+        requester(fx, fxD, "Insider", CAPX);
+        assertThat(web.me(user(fx), "faction", MEDX).get("page")).as("a Family X faction: the war panel").isEqualTo("war");
+        WarPanelService.OUTSIDER.set(true);
+        try {
+            var out = web.me(user(fx), "faction", MEDX);
+            assertThat(out.get("page")).isEqualTo("faction");
+            assertThat(out.get("protected")).isEqualTo("Protected faction");
+        } finally {
+            WarPanelService.OUTSIDER.remove();
+        }
+    }
+
+    @Test
     void attackPlayerFromTheirProfile() throws Exception {
         var st = webRequests.start(user(REQ), "players", String.valueOf(A));
         assertThat(st.get("kind")).isEqualTo("players");

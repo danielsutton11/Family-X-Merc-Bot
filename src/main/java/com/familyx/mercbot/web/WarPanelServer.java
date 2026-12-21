@@ -104,7 +104,7 @@ public class WarPanelServer {
             if (origin != null && ORIGINS.contains(origin)) {
                 ex.getResponseHeaders().set("Access-Control-Allow-Origin", origin);
                 ex.getResponseHeaders().set("Vary", "Origin");
-                ex.getResponseHeaders().set("Access-Control-Allow-Headers", "X-Torn-Key, Content-Type");
+                ex.getResponseHeaders().set("Access-Control-Allow-Headers", "X-Torn-Key, X-Outsider-Test, Content-Type");
                 ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
                 ex.getResponseHeaders().set("Access-Control-Max-Age", "600");
             }
@@ -128,7 +128,13 @@ public class WarPanelServer {
                     send(ex, 429, Map.of("error", "Too many requests. Slow down a little."));
                     return;
                 }
-                send(ex, 200, route(method, path, ex, u));
+                // Testers can act as outside Family X to check its rules (the script's Testing settings).
+                WarPanelService.OUTSIDER.set("1".equals(ex.getRequestHeaders().getFirst("X-Outsider-Test")) && service.tester(u));
+                try {
+                    send(ex, 200, route(method, path, ex, u));
+                } finally {
+                    WarPanelService.OUTSIDER.remove();
+                }
             } catch (TornKeyAuth.Refused r) {
                 send(ex, r.status(), Map.of("error", r.getMessage()));
             } catch (WarPanelService.WebError e) {

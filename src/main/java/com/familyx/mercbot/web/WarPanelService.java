@@ -126,7 +126,9 @@ public class WarPanelService {
             if (enemy != null) {
                 war.add(enemy);
             }
-            familyFactions.findActive().forEach(f -> war.add(f.tornFactionId()));
+            if (!outsider()) { // outside Family X, Family X factions are just other factions
+                familyFactions.findActive().forEach(f -> war.add(f.tornFactionId()));
+            }
             if (id != null && war.contains(id)) {
                 page = Page.WAR; // their own, a Family X or the war enemy's faction: the war panel
             }
@@ -191,6 +193,7 @@ public class WarPanelService {
         out.put("inDiscord", inDiscord(u));
         out.put("hitMeWaiting", waitingHitMe(u).map(w -> w.contract().ref())
                 .or(() -> liveHitMe(u).map(Contract::ref)).orElse(null)); // either kind can be undone
+        out.put("outsider", outsider());
         out.put("tester", tester); // testers get Testing mode in the script's settings (scope doc 11.1)
         out.put("invite", botSettings.discordInvite());
         return out;
@@ -202,6 +205,13 @@ public class WarPanelService {
      * outside it); null when ＋ New can be offered. Family X members are allowed from inside Family X:
      * those requests are billed to the requester's faction, as in Discord.
      */
+    /** Set for one request: a tester has "Act as outside Family X" on (scope doc 11.1). */
+    public static final ThreadLocal<Boolean> OUTSIDER = ThreadLocal.withInitial(() -> false);
+
+    static boolean outsider() {
+        return OUTSIDER.get();
+    }
+
     String protectedLabel(TornUser u, Page page, Long id) {
         if (id == null || (page != Page.PLAYER && page != Page.FACTION) || (page == Page.PLAYER && id == u.tornId())) {
             return null;
@@ -220,7 +230,7 @@ public class WarPanelService {
         java.util.Set<Long> family = new java.util.HashSet<>();
         familyFactions.findActive().forEach(f -> family.add(f.tornFactionId()));
         boolean blocked = requesters.protectedFactions().contains(faction)
-                || (family.contains(faction) && (u.factionId() == null || !family.contains(u.factionId())));
+                || (family.contains(faction) && (outsider() || u.factionId() == null || !family.contains(u.factionId())));
         return !blocked ? null : page == Page.PLAYER ? "Protected person" : "Protected faction";
     }
 
