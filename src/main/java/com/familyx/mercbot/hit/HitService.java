@@ -244,6 +244,9 @@ public class HitService {
         return "🧪 Simulated hit on " + name(row.name(), row.tornId()) + " by " + name(m.name(), m.tornId()) + ".";
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.contract.ContractClock> clock;
+
     /** Where an attack start sits against the contract's pause or end. */
     enum Stop { NONE, PAUSE_GRACE, END_GRACE, STOPPED }
 
@@ -383,6 +386,14 @@ public class HitService {
             return; // another faction's poll got it first
         }
         hits.setDiscount(hitId.get(), discountAmount);
+        // Its last hit: completed now rather than at the clock's next minute (and the panel shows it).
+        if (row.hitsRequired() != null && row.hitsDone() + 1 >= row.hitsRequired()) {
+            try {
+                clock.getObject().run();
+            } catch (Exception e) {
+                log.debug("Couldn't complete {} straight away: {}", c.ref(), e.getMessage());
+            }
+        }
         if (c.test()) {
             hits.markTest(hitId.get());
         }
