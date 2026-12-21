@@ -192,6 +192,20 @@ public class TestingHandler implements InteractionHandler {
             return;
         }
         String v = event.getValues().isEmpty() ? "" : event.getValues().getFirst();
+        if ("rm".equals(id.sub())) {
+            long who = Long.parseLong(v);
+            long user = event.getUser().getIdLong();
+            List<Long> list = new ArrayList<>(settings.testers());
+            var hook = Screen.deferInPlace(event);
+            String name = displayName(who);
+            if (list.remove(who)) {
+                settings.set(BotSettings.TESTERS, list, user);
+                audit.log(user, "SETTING_CHANGED", "settings:testers", null, list, "Removed tester " + name);
+                sync(event);
+            }
+            screen("✅ " + name + " is no longer a tester.").show(hook);
+            return;
+        }
         if ("simpick".equals(id.sub())) {
             // args: contract, row, merc, which ("t" or "m")
             long contractId = Long.parseLong(id.arg(0));
@@ -237,10 +251,15 @@ public class TestingHandler implements InteractionHandler {
                     Button.danger(CustomId.of("testing", "wipeyes"), "Yes, delete all " + count + " test contracts"),
                     Button.secondary(CustomId.of("testing", "view"), "Keep them")));
         } else {
-            List<Button> buttons = new ArrayList<>();
-            for (Long t : testers.stream().limit(3).toList()) {
-                buttons.add(Button.secondary(CustomId.of("testing", "remove", t), "Remove tester " + shortId(t)));
+            if (!testers.isEmpty()) {
+                // Testers by their Discord name: picking one takes them off the list.
+                StringSelectMenu.Builder rm = StringSelectMenu.create(CustomId.of("testing", "rm")).setPlaceholder("Remove a tester…");
+                for (Long t : testers.stream().limit(25).toList()) {
+                    rm.addOption(cut(displayName(t)), Long.toString(t), null, Emoji.fromUnicode("➖"));
+                }
+                rows.add(ActionRow.of(rm.build()));
             }
+            List<Button> buttons = new ArrayList<>();
             buttons.add(Button.secondary(CustomId.of("testing", "sync"), "Fix #merc-test").withEmoji(Emoji.fromUnicode("🔧")));
             buttons.add(Button.danger(CustomId.of("testing", "wipe"), "Delete test contracts").withDisabled(count == 0)
                     .withEmoji(Emoji.fromUnicode("🗑️")));
@@ -251,9 +270,30 @@ public class TestingHandler implements InteractionHandler {
                 .setDescription(body).build(), rows);
     }
 
-    private static String shortId(long id) {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<net.dv8tion.jda.api.JDA> jda;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.config.BotProperties props;
+
+    /** A tester's name in the server (nickname, else Discord name); "User 1234" if they can't be found. */
+    private String displayName(long id) {
+        try {
+            var api = jda.getIfAvailable();
+            var guild = api == null ? null : api.getGuildById(props.guildId());
+            if (guild != null) {
+                var m = guild.getMemberById(id);
+                if (m == null) {
+                    m = guild.retrieveMemberById(id).complete();
+                }
+                if (m != null) {
+                    return m.getEffectiveName();
+                }
+            }
+        } catch (Exception e) {
+            // not in the server any more
+        }
         String s = Long.toString(id);
-        return "…" + s.substring(Math.max(0, s.length() - 4));
+        return "User …" + s.substring(Math.max(0, s.length() - 4));
     }
 
     private Screen simScreen(long contractId, Long row, Long merc, String notice) {
