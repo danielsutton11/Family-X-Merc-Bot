@@ -190,10 +190,33 @@ class WarPanelTest extends E2eTest {
         var me = web.me(user(OTHER));
         @SuppressWarnings("unchecked")
         var faction = (List<Map<String, Object>>) me.get("faction");
-        assertThat(faction).singleElement().satisfies(f -> assertThat(f).containsOnlyKeys("ref", "target", "state")
+        assertThat(faction).singleElement().satisfies(f -> assertThat(f).containsOnlyKeys("ref", "test", "target", "state")
                 .containsEntry("ref", c.ref()).containsEntry("state", "Active"));
         assertThatThrownBy(() -> web.panel(c.id(), user(OTHER))).isInstanceOf(WarPanelService.WebError.class);
         assertThat((List<?>) web.me(user(REQ)).get("faction")).as("the requester has it as their own row").isEmpty();
+    }
+
+    @Test
+    void testersSeeOtherTestersTestContractsOnTheirFaction() throws Exception {
+        settings.set(com.familyx.mercbot.settings.BotSettings.TESTERS, List.of(REQ_D), 0);
+        torn.rankedWar(BC, ENEMY, Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
+        Draft d = draft(REQ_D, "Silver", Choices.Mode.DURATION);
+        d.forTarget = Choices.ForTarget.MY_FACTION_MINE;
+        d.factionRequest = true;
+        d.test = true;
+        assertThat(requests.loadFaction(d, BC)).isNull();
+        d.picked.add(A);
+        var q = (RequestService.QuoteResult.Ready) requests.quote(d);
+        Contract c = ((RequestService.AcceptResult.Placed) requests.accept(d, q.quote(), REQ_D)).contract();
+        assertThat(c.test()).isTrue();
+        requests.gate(OTHER_D, null);
+        @SuppressWarnings("unchecked")
+        var notTester = (List<Map<String, Object>>) web.me(user(OTHER)).get("faction");
+        assertThat(notTester).as("not a tester: hidden").isEmpty();
+        settings.set(com.familyx.mercbot.settings.BotSettings.TESTERS, List.of(REQ_D, OTHER_D), 0);
+        @SuppressWarnings("unchecked")
+        var tester = (List<Map<String, Object>>) web.me(user(OTHER)).get("faction");
+        assertThat(tester).singleElement().satisfies(f -> assertThat(f).containsEntry("ref", c.ref()).containsEntry("test", true));
     }
 
     @Test

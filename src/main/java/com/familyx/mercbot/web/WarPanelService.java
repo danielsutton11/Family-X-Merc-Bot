@@ -111,12 +111,14 @@ public class WarPanelService {
         warContracts(u).forEach(c -> controlled.add(c.id()));
         Instant now = Instant.now();
         List<Map<String, Object>> faction = new ArrayList<>();
-        for (Contract c : protectingFor(u)) {
+        boolean tester = tester(u);
+        for (Contract c : protectingFor(u, tester)) { // testers also see other testers' test contracts
             if (controlled.contains(c.id())) {
                 continue;
             }
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("ref", c.ref());
+            m.put("test", c.test());
             m.put("target", c.targetFactionName() == null ? "Your faction" : c.targetFactionName());
             m.put("state", "PAUSED".equals(c.status()) ? "Paused" : c.running(now) ? "Active"
                     : c.startsAt() != null && c.startsAt().isAfter(now)
@@ -126,7 +128,7 @@ public class WarPanelService {
         }
         out.put("faction", faction);
         out.put("inDiscord", inDiscord(u));
-        out.put("tester", tester(u)); // testers get Testing mode in the script's settings (scope doc 11.1)
+        out.put("tester", tester); // testers get Testing mode in the script's settings (scope doc 11.1)
         out.put("invite", botSettings.discordInvite());
         return out;
     }
@@ -545,6 +547,11 @@ public class WarPanelService {
 
     /** Contracts protecting the player's faction: one they control first; nobody else's test contracts. */
     List<Contract> protectingFor(TornUser u) {
+        return protectingFor(u, false);
+    }
+
+    /** As {@link #protectingFor(TornUser)}; {@code othersTests} also lists other testers' test contracts (for testers). */
+    List<Contract> protectingFor(TornUser u, boolean othersTests) {
         if (u.factionId() == null) {
             return List.of();
         }
@@ -552,7 +559,7 @@ public class WarPanelService {
         java.util.Set<Long> mine = new java.util.HashSet<>();
         contracts.openControlledBy(u.tornId()).forEach(c -> mine.add(c.id()));
         List<Contract> out = new ArrayList<>(all.stream().filter(c -> mine.contains(c.id())).toList());
-        all.stream().filter(c -> !mine.contains(c.id()) && !c.test()).forEach(out::add);
+        all.stream().filter(c -> !mine.contains(c.id()) && (othersTests || !c.test())).forEach(out::add);
         return out;
     }
 
