@@ -258,7 +258,22 @@ public class WarPanelService {
                         .withZone(java.time.ZoneOffset.UTC).format(c.startsAt()));
                 yield m;
             }
-            case "tier" -> Map.of("tiers", handler.webTiers(c));
+            case "tier" -> {
+                // With each tier's colour and what it means, as on the new contract form.
+                List<Map<String, Object>> list = new ArrayList<>();
+                for (var t : handler.webTiers(c)) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", t.id());
+                    m.put("name", t.name());
+                    m.put("perHit", t.perHit());
+                    tierRepo.find(t.id()).ifPresent(full -> {
+                        m.put("colour", colour(full.colour()));
+                        m.put("about", WarPanelRequests.about(full));
+                    });
+                    list.add(m);
+                }
+                yield Map.of("tiers", list);
+            }
             case "members" -> handler.webMembers(c, user);
             case "override" -> handler.webOverrides(c);
             case "unoverride" -> Map.of("targets", handler.webOverrides(c).targets().stream()
