@@ -243,6 +243,14 @@ public class WarPanelRequests {
         return state(d, result, notice);
     }
 
+    /** What a tier means, shown under the tier box in the script. */
+    static String about(Tier t) {
+        if (t.requiresStricken()) return "Max hospitalisation time (Silver + Stricken)";
+        if (t.perkOrStricken()) return "Standard (hosp merits and faction perk or Stricken)";
+        if (t.requiresMerits()) return "Standard (hosp merits and faction perk)";
+        return "Basic hospitalisation";
+    }
+
     /** The target-mode options: the war one only for Protect Faction with a war to come (as Discord). */
     static List<TargetMode> modes(Draft d) {
         return d.warSwitchAt != null ? List.of(TargetMode.WAR_SWITCH, TargetMode.ALL, TargetMode.PICKED)
@@ -275,7 +283,8 @@ public class WarPanelRequests {
         List<Map<String, Object>> tiers = new ArrayList<>();
         for (Tier t : service.offeredTiers()) {
             tiers.add(Map.of("id", t.id(), "name", t.name(), "perHit", t.pricePerHit(), "who", Panels.tierWhoShort(t),
-                    "icon", Panels.tierIcon(t), "colour", WarPanelService.colour(t.colour())));
+                    "icon", Panels.tierIcon(t), "colour", WarPanelService.colour(t.colour()),
+                    "about", about(t)));
         }
         out.put("tiers", tiers);
         out.put("attack", d.attack == null ? null : d.attack.name());
