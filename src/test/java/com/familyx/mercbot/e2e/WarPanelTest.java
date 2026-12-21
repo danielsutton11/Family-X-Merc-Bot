@@ -434,6 +434,15 @@ class WarPanelTest extends E2eTest {
                 .as("the requester's override stays").isEqualTo(1);
     }
 
+    @Autowired com.familyx.mercbot.discord.Panels requestPanels;
+
+    @Test
+    void theScriptButtonIsOffUnlessSwitchedOn() {
+        assertThat(ScriptButtonTest.buttons(requestPanels.requestPanel().rows()))
+                .extracting(net.dv8tion.jda.api.components.buttons.Button::getLabel).doesNotContain("Family X Merc Script")
+                .hasSize(4);
+    }
+
     @Test
     void badKeysAreRefused() {
         assertThatThrownBy(() -> auth.check("short")).isInstanceOf(TornKeyAuth.Refused.class);

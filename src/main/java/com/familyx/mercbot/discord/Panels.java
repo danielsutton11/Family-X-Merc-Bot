@@ -62,10 +62,12 @@ public class Panels {
     private final ApiKeyRepository keys;
     private final BotSettings settings;
     private final com.familyx.mercbot.payout.PayoutEmbeds payoutEmbeds;
+    private final ScriptLink scriptLink;
 
     public Panels(TierRepository tiers, FamilyFactionRepository factions, ApiKeyRepository keys,
-                  BotSettings settings, com.familyx.mercbot.payout.PayoutEmbeds payoutEmbeds) {
+                  BotSettings settings, com.familyx.mercbot.payout.PayoutEmbeds payoutEmbeds, ScriptLink scriptLink) {
         this.payoutEmbeds = payoutEmbeds;
+        this.scriptLink = scriptLink;
         this.tiers = tiers;
         this.factions = factions;
         this.keys = keys;
@@ -89,16 +91,17 @@ public class Panels {
                     "**" + Money.shortForm(t.pricePerHit()) + "** per hit\n-# " + tierWhoShort(t) + GAP, true);
         }
         pad(eb, enabled.size());
-        return new Panel(eb.build(), List.of(
-                ActionRow.of(
-                        Button.primary(CustomId.of("req", "start"), "New Contract")
-                                .withEmoji(Emoji.fromUnicode("⚔️")),
-                        Button.secondary(CustomId.of("req", "mercme"), "Hit Me")
-                                .withEmoji(Emoji.fromUnicode("🙋")),
-                        Button.secondary(CustomId.of("req", "repeat"), "Repeat Previous")
-                                .withEmoji(Emoji.fromUnicode("🔁")),
-                        Button.secondary(CustomId.of("help", "requests"), "Help")
-                                .withEmoji(Emoji.fromUnicode("❓")))));
+        List<Button> buttons = new java.util.ArrayList<>(List.of(
+                Button.primary(CustomId.of("req", "start"), "New Contract")
+                        .withEmoji(Emoji.fromUnicode("⚔️")),
+                Button.secondary(CustomId.of("req", "mercme"), "Hit Me")
+                        .withEmoji(Emoji.fromUnicode("🙋")),
+                Button.secondary(CustomId.of("req", "repeat"), "Repeat Previous")
+                        .withEmoji(Emoji.fromUnicode("🔁")),
+                Button.secondary(CustomId.of("help", "requests"), "Help")
+                        .withEmoji(Emoji.fromUnicode("❓"))));
+        scriptLink.button().ifPresent(buttons::add); // the 5th button: install the war panel script
+        return new Panel(eb.build(), List.of(ActionRow.of(buttons)));
     }
 
     /** The private guide behind the Help button. */

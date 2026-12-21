@@ -819,8 +819,12 @@ public class ControlPanelService {
                         Emoji.fromUnicode("🔎"));
                 rows.add(ActionRow.of(attacks.build()));
             }
-            rows.add(ActionRow.of(Button.secondary(CustomId.of("help", "contract", c.id()), "Help")
+            List<Button> last = new ArrayList<>(List.of(Button.secondary(CustomId.of("help", "contract", c.id()), "Help")
                     .withEmoji(Emoji.fromUnicode("❓"))));
+            if (scriptLink != null) {
+                scriptLink.button().ifPresent(last::add); // install the war panel script
+            }
+            rows.add(ActionRow.of(last));
         }
         return new MessageEditBuilder().setReplace(true).setEmbeds(eb.build()).setComponents(rows).build();
     }
@@ -872,6 +876,9 @@ public class ControlPanelService {
 
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.board.ContractStops> stops;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.familyx.mercbot.discord.ScriptLink scriptLink;
 
     private String stopsLive(long contractId) {
         try {

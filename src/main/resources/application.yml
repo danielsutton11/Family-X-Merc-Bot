@@ -38,6 +38,10 @@ mercbot:
   # The war panel userscript's API (web/WarPanelServer). Railway sets PORT once the service has a
   # public domain; with no PORT it stays off.
   web-port: ${PORT:0}
+  # The "Family X Merc Script" button (request panel and contract control panels): off unless
+  # MERC_SCRIPT_BUTTON_ENABLED=true. MERC_SCRIPT_URL is where it links (the Greasy Fork page by default).
+  merc-script-button-enabled: ${MERC_SCRIPT_BUTTON_ENABLED:false}
+  merc-script-url: ${MERC_SCRIPT_URL:https://greasyfork.org/en/scripts/612070-dss-family-x-mercs-war-panel}
 
 logging:
   level:

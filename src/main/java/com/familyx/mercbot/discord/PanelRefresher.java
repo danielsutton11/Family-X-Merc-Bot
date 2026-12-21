@@ -27,6 +27,15 @@ public class PanelRefresher {
         this.props = props;
     }
 
+    /**
+     * The request panel again on start-up: its buttons can change with a Railway variable (the war
+     * panel script button), which restarts the bot. Unchanged, nothing is edited.
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void onStart() {
+        edit("request-panel", Optional.of(props.requestsChannelId()), Layout.MSG_REQUEST_PANEL, panels::requestPanel);
+    }
+
     public void tiersChanged() {
         edit("request-panel", Optional.of(props.requestsChannelId()), Layout.MSG_REQUEST_PANEL, panels::requestPanel);
         edit("signup-panel", layout.get(Layout.CH_SIGNUP), Layout.MSG_SIGNUP, panels::signupPanel);
