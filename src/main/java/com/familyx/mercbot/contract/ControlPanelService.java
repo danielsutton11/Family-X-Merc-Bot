@@ -767,6 +767,18 @@ public class ControlPanelService {
                 manage.addOption("Resume", "resume", "Put it back on the boards", Emoji.fromUnicode("▶️"));
             }
             if (!pendingApproval) {
+                if (!c.mercMe()) {
+                    manage.addOption("Hit specific user", "override", "Allow one hit on a user the conditions hide",
+                            Emoji.fromUnicode("🎯"));
+                    if (list.stream().anyMatch(BoardTarget::hasOverride)) {
+                        manage.addOption("Remove override…", "unoverride", "Take back a one-off hit that hasn't been used",
+                                Emoji.fromUnicode("📌"));
+                    }
+                }
+                if (c.factionTarget() && !c.mercMe()) {
+                    manage.addOption("Choose members…", "members", "All members, or only the ones you pick",
+                            Emoji.fromUnicode("👥"));
+                }
                 manage.addOption("Change conditions", "edit", "Status, revivable, early discharge, abroad, hits or end time",
                         Emoji.fromUnicode("🎛️"));
                 if (c.startsAt() != null && c.startsAt().isAfter(Instant.now())) {
@@ -775,18 +787,6 @@ public class ControlPanelService {
                 if (TierSwitch.canSwitch(c)) {
                     manage.addOption("Change tier…", "tier", "Hits from now on at the new tier's price",
                             Emoji.fromUnicode("🔀"));
-                }
-                if (c.factionTarget() && !c.mercMe()) {
-                    manage.addOption("Choose members…", "members", "All members, or only the ones you pick",
-                            Emoji.fromUnicode("👥"));
-                }
-                if (!c.mercMe()) {
-                    manage.addOption("Hit specific user", "override", "Allow one hit on a user the conditions hide",
-                            Emoji.fromUnicode("🎯"));
-                    if (list.stream().anyMatch(BoardTarget::hasOverride)) {
-                        manage.addOption("Remove override…", "unoverride", "Take back a one-off hit that hasn't been used",
-                                Emoji.fromUnicode("📌"));
-                    }
                 }
                 if (!c.mercMe()) {
                     manage.addOption("Delegate control…", "delegate", "Share control with members of your faction",
