@@ -185,9 +185,47 @@ public class InvoiceService {
         return start.atStartOfDay(ZoneOffset.UTC).toInstant();
     }
 
+    /** Runs this with no invoice being made meanwhile. */
+    public synchronized <T> T whileNoneIssued(java.util.function.Supplier<T> work) {
+        return work.get();
+    }
+
+    /** Deletes the Discord messages and cards of invoices a restart took back. */
+    public void removePosted(InvoiceRepository.Cleared cleared) {
+        cleared.cards().forEach(this::deleteCard);
+        JDA api = jda.getIfAvailable();
+        if (api == null || cleared.messages().isEmpty()) {
+            return;
+        }
+        Long requester = contracts.find(cleared.contractId()).flatMap(c -> requesters.requester(c.requesterId()))
+                .map(RequestRepositories.Requester::discordId).orElse(null);
+        for (InvoiceRepository.PostedMessage m : cleared.messages()) {
+            java.util.function.Consumer<Throwable> failed = e -> log.info("Couldn't delete a cancelled invoice's message: {}",
+                    e.getMessage());
+            try {
+                if (m.dm()) {
+                    if (requester != null) {
+                        api.openPrivateChannelById(requester).flatMap(ch -> ch.deleteMessageById(m.messageId()))
+                                .queue(null, failed);
+                    }
+                } else {
+                    var thread = api.getThreadChannelById(m.channelId());
+                    if (thread != null) {
+                        thread.deleteMessageById(m.messageId()).queue(null, failed);
+                    }
+                }
+            } catch (Exception e) {
+                failed.accept(e);
+            }
+        }
+    }
+
     private synchronized void issue(Contract c, String kind, Instant periodStart, Instant periodEnd) {
         if (c.mercMe()) {
             return;
+        }
+        if ("FINAL".equals(kind) && contracts.find(c.id()).map(Contract::open).orElse(true)) {
+            return; // restarted just as its final invoice was due
         }
         List<Long> hitIds = invoices.uninvoicedHits(c.id());
         if (hitIds.isEmpty()) {

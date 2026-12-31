@@ -69,6 +69,11 @@ blocks = [
     ("h2", "How a contract ends"),
     ("p", "The requester and delegates are tagged in the thread when 33% of the contract's time is left, with a "
           "<b>Change end time</b> button. Change the percentage, or turn it off with 0, in Settings → Requests."),
+    ("p", "<b>Restart contract…</b> on a finished contract's panel (Merc Managers only) puts it back on the boards with a "
+          "new end time, or more hits per target. If the final invoice has gone out and nothing is paid on it, it's "
+          "cancelled, its messages are deleted and its hits go on the next invoice. An invoice with a payment on it "
+          "stays. The requester is told in the thread and the tier's mercs are pinged. Attacks made while it was ended "
+          "don't count unless you accept them. It's there until the thread is deleted."),
     ("p", "A contract ends at its end time, when its last hit is done, or when you or the requester press End now. "
           "The <b>final invoice waits</b> until every family faction's attack log has been read past the end plus 5½ "
           "minutes (a Torn fight lasts at most 5), so it never goes out short: usually about 6 minutes after the "

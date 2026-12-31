@@ -132,6 +132,10 @@ public class ControlPanelHandler implements InteractionHandler {
 
     @Override
     public void button(ButtonInteractionEvent event, CustomId id) {
+        if (id.sub().startsWith("restart")) {
+            restartButton(event, id);
+            return;
+        }
         Optional<Contract> found = own(event, id);
         if (found.isEmpty()) {
             return;
@@ -585,6 +589,10 @@ public class ControlPanelHandler implements InteractionHandler {
     @Override
     public void modal(ModalInteractionEvent event, CustomId id) {
         long contractId = id.longArg(0);
+        if ("restartsave".equals(id.sub())) {
+            restartSave(event, contractId);
+            return;
+        }
         Optional<Contract> found = contracts.find(contractId).filter(c -> canUse(c, event.getUser().getIdLong(), event.getMember()));
         InteractionHook hook = Screen.deferInPlace(event);
         if (found.isEmpty() || !found.get().open()) {
@@ -716,6 +724,71 @@ public class ControlPanelHandler implements InteractionHandler {
         buttons.add(Button.primary(CustomId.of("cp", "close", c.id()), "Done").withEmoji(Emoji.fromUnicode("✅")));
         rows.add(ActionRow.of(buttons));
         return new Screen(eb.build(), rows);
+    }
+
+    // ------------------------------------------------------------------ restart (finished contracts, Merc Managers)
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.contract.ContractRestart restarts;
+
+    /** Restart asks first, saying what happens to the invoice; then a box for the new end (or hits). */
+    private void restartButton(ButtonInteractionEvent event, CustomId id) {
+        String no = null;
+        Contract c = contracts.find(id.longArg(0)).orElse(null);
+        if (!manager(event.getMember())) {
+            no = "Only Merc Managers can restart a contract. Ask in this thread and they can do it.";
+        } else if (c == null || !com.familyx.mercbot.contract.ContractRestart.canRestart(c)) {
+            no = "That contract can't be restarted now.";
+        }
+        if (no != null) {
+            event.reply(no).setEphemeral(true).queue(h -> AutoDismiss.after(h, AutoDismiss.SHORT));
+            return;
+        }
+        if ("restart".equals(id.sub())) {
+            Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
+                            .setTitle("🔄  Restart this contract?")
+                            .setDescription("It goes back on the boards with the same targets, tier, price and conditions. "
+                                    + "Its mercs are pinged and the requester is told in the thread.\n\n" + restarts.invoiceNote(c)
+                                    + "\n\nAttacks made while it was ended still don't count.").build(),
+                    ActionRow.of(Button.primary(CustomId.of("cp", "restartgo", c.id()), c.mode() == Mode.HITS ? "Set the hits…" : "Set the end time…"),
+                            Button.secondary(CustomId.of("cp", "close", c.id()), "Leave it ended"))).show(event);
+            return;
+        }
+        TextInput.Builder in = TextInput.create("v", TextInputStyle.SHORT);
+        Label field = c.mode() == Mode.HITS
+                ? Label.of("Hits per target (was " + c.hitsPerTarget() + ")", in.setRequired(true).setMaxLength(3)
+                .setPlaceholder("Includes the hits already made").build())
+                : Label.of("New end (TCT) · blank for no end", in.setRequired(false).setMaxLength(16)
+                .setPlaceholder("e.g. 13/12/2026 18:00").setValue(INPUT.format(Instant.now().plus(java.time.Duration.ofHours(
+                        com.familyx.mercbot.request.Scenarios.DEFAULT_LENGTH_HOURS)).atOffset(ZoneOffset.UTC))).build());
+        event.replyModal(Modal.create(CustomId.of("cp", "restartsave", c.id()), "Restart " + c.ref())
+                .addComponents(field).build()).queue();
+    }
+
+    private void restartSave(ModalInteractionEvent event, long contractId) {
+        InteractionHook hook = Screen.deferInPlace(event);
+        Contract c = contracts.find(contractId).orElse(null);
+        String text = event.getValue("v") == null ? "" : event.getValue("v").getAsString().trim();
+        com.familyx.mercbot.contract.ContractRestart.Outcome out;
+        if (c == null || !manager(event.getMember())) {
+            out = new com.familyx.mercbot.contract.ContractRestart.Outcome(false, "Only Merc Managers can restart a contract.");
+        } else {
+            Instant end = null;
+            String wrong = null;
+            if (c.mode() != Mode.HITS && !text.isBlank() && !"none".equalsIgnoreCase(text)) {
+                try {
+                    end = LocalDateTime.parse(text, INPUT).toInstant(ZoneOffset.UTC);
+                } catch (DateTimeParseException e) {
+                    wrong = "Times should look like 12/12/2026 18:00 (TCT).";
+                }
+            }
+            out = wrong != null ? new com.familyx.mercbot.contract.ContractRestart.Outcome(false, wrong)
+                    : restarts.restart(contractId, end, c.mode() == Mode.HITS ? parseInt(text) : null, event.getUser().getIdLong());
+        }
+        hook.editOriginal(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
+                        .setColor(out.ok() ? Panels.GOOD : Panels.WARN).setTitle(out.ok() ? "🔄  Restarted" : "❌  Not restarted")
+                        .setDescription(out.message()).build()).build())
+                .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
     }
 
     private Modal startModal(Contract c) {

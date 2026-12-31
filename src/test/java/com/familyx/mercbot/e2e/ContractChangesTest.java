@@ -463,6 +463,34 @@ class ContractChangesTest extends E2eTest {
         assertThat(reload(c).endsAt()).isEqualTo(start.plus(Duration.ofHours(1)));
     }
 
+    @Autowired com.familyx.mercbot.contract.ContractRestart restarts;
+
+    @Test
+    void aCompletedDurationContractRestartsWithANewEnd() {
+        Contract c = liveFor(Duration.ofHours(4));
+        jdbc.sql("UPDATE contract SET ends_at = now() - interval '1 minute' WHERE id = ?").param(c.id()).update();
+        clock.run();
+        assertThat(reload(c).status()).isEqualTo("COMPLETED");
+        assertThat(restarts.restart(c.id(), Instant.now().minusSeconds(60), null, 1L).ok()).as("end in the past").isFalse();
+        Instant end = Instant.now().plus(Duration.ofHours(10)).truncatedTo(ChronoUnit.MINUTES);
+        assertThat(restarts.restart(c.id(), end, null, 1L).ok()).isTrue();
+        clock.run();
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
+        assertThat(reload(c).endsAt()).isEqualTo(end);
+        assertThat(dms.to(REQ_D, "ends in")).as("no ending notice straight away").isEmpty();
+    }
+
+    @Test
+    void onlyMercManagersGetTheRestartScreen() {
+        Contract c = liveFor(Duration.ofHours(4));
+        contracts.setStatus(c.id(), List.of("ACTIVE"), "ENDED");
+        String go = com.familyx.mercbot.discord.CustomId.of("cp", "restartgo", c.id());
+        Clicks.Answer no = new Clicks.Answer();
+        panel.button(Clicks.button(go, REQ_D, null, no), com.familyx.mercbot.discord.CustomId.parse(go));
+        assertThat(no.modals).isEmpty();
+        assertThat(no.replies).singleElement().asString().contains("Only Merc Managers");
+    }
+
     /** The SQL given to Dan to put C-0025 back (31 Dec 2026), run against a contract the clock completed. */
     @Test
     void aCompletedContractPutBackBySqlRunsAgain() {

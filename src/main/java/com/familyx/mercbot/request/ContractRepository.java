@@ -331,6 +331,19 @@ public class ContractRepository {
                 .query(this::map).list();
     }
 
+    /** The fewest hits any current target has had, or null with no targets. */
+    public Integer fewestHitsDone(long id) {
+        return jdbc.sql("SELECT min(hits_done) FROM contract_target WHERE contract_id = ? AND roster_status = 'ACTIVE'")
+                .param(id).query((rs, n) -> (Integer) rs.getObject(1, Integer.class)).single();
+    }
+
+    /** Finished contracts that still have their panel in a thread. */
+    public List<Contract> finishedPanels() {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE panel_message_id IS NOT NULL AND thread_id IS NOT NULL
+                          AND status IN ('COMPLETED', 'ENDED') ORDER BY id""").query(this::map).list();
+    }
+
     /** Moves a contract between statuses; returns false if it wasn't in one of {@code from}. */
     /**
      * Cancels the contract only if no hit on it has been accepted. The contract row is locked first,

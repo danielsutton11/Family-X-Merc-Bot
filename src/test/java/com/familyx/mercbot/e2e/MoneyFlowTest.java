@@ -992,6 +992,72 @@ class MoneyFlowTest extends E2eTest {
     }
 
     @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.contract.ContractRestart restarts;
+
+    @Test
+    void aRestartTakesBackTheUnpaidInvoiceAndItsHitsGoOnTheNextOne() {
+        Contract c = gold(1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(60));
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> first = endAndInvoice(c);
+        long firstId = ((Number) first.get("id")).longValue();
+        jdbc.sql("INSERT INTO invoice_message (invoice_id, channel_id, message_id, dm) VALUES (?, 1, 2, FALSE)").param(firstId).update();
+        assertThat(restarts.invoiceNote(reload(c))).contains("is cancelled");
+        assertThat(restarts.restart(c.id(), null, 1, LEADER_DISCORD).ok()).as("already has its 1 hit").isFalse();
+        assertThat(reload(c).open()).isFalse();
+
+        var out = restarts.restart(c.id(), null, 2, LEADER_DISCORD);
+        assertThat(out.ok()).as(out.message()).isTrue();
+        assertThat(out.message()).contains("cancelled");
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
+        assertThat(count("SELECT count(*) FROM invoice")).isZero();
+        assertThat(count("SELECT count(*) FROM invoice_message")).isZero();
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted AND invoice_id IS NULL")).isEqualTo(1);
+        assertThat(one("SELECT state FROM hit_share", String.class)).isEqualTo("PENDING");
+        assertThat(dms.to(REQ_D, "is running again")).hasSize(1);
+        assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'CONTRACT_RESTARTED'")).isEqualTo(1);
+
+        // Made while it was ended (7 minutes ago until now): doesn't count
+        torn.attack(CAPX, VEXA, TAMSIN, "Hospitalized", Instant.now().minusSeconds(240), Instant.now().minusSeconds(200), true, null);
+        pollAttacks();
+        assertThat(rows("SELECT reject_reason FROM hit WHERE NOT accepted")).singleElement()
+                .satisfies(h -> assertThat(h).containsEntry("reject_reason", "contract paused or ended"));
+
+        Map<String, Object> second = endAndInvoice(c);
+        assertThat(second.get("total")).as("the first hit again, once").isEqualTo(first.get("total"));
+    }
+
+    @Test
+    void aRestartKeepsAnInvoiceWithMoneyOnIt() {
+        Contract c = gold(1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(60));
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        Map<String, Object> inv = endAndInvoice(c);
+        long id = ((Number) inv.get("id")).longValue();
+        assertThat(invoices.payByHand(id, 1_000_000, LEADER_DISCORD).recorded()).isTrue();
+        assertThat(restarts.invoiceNote(reload(c))).contains("stays as it is").doesNotContain("cancelled");
+        assertThat(restarts.restart(c.id(), null, 2, LEADER_DISCORD).ok()).isTrue();
+        assertThat(invoiceFor(c)).containsEntry("status", "PARTIAL").containsEntry("amount_paid", 1_000_000L);
+        assertThat(count("SELECT count(*) FROM hit WHERE invoice_id = ?", id)).isEqualTo(1);
+    }
+
+    @Test
+    void aRestartBeforeTheInvoiceGoesOutStopsIt() {
+        Contract c = gold(1, TAMSIN);
+        placedAgo(c, Duration.ofMinutes(60));
+        hosp(VEXA, CAPX, TAMSIN, T20);
+        pollAttacks();
+        endNow(c);
+        assertThat(restarts.invoiceNote(reload(c))).contains("hasn't gone out yet");
+        assertThat(restarts.restart(c.id(), null, 3, LEADER_DISCORD).ok()).isTrue();
+        pollAttacks();
+        assertThat(count("SELECT count(*) FROM invoice")).isZero();
+        assertThat(restarts.restart(c.id(), null, 3, LEADER_DISCORD).ok()).as("already running").isFalse();
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     private com.familyx.mercbot.contract.AttackSwitch attackSwitch;
 
     @Test

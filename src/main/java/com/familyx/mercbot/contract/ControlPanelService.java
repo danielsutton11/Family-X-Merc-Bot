@@ -829,6 +829,9 @@ public class ControlPanelService {
                 scriptLink.button().ifPresent(last::add); // install the war panel script
             }
             rows.add(ActionRow.of(last));
+        } else if (ContractRestart.canRestart(c)) {
+            rows.add(ActionRow.of(Button.secondary(CustomId.of("cp", "restart", c.id()), "Restart contract… (Merc Managers)")
+                    .withEmoji(Emoji.fromUnicode("🔄"))));
         }
         return new MessageEditBuilder().setReplace(true).setEmbeds(eb.build()).setComponents(rows).build();
     }

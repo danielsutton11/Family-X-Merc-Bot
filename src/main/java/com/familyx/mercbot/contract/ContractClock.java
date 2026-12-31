@@ -56,6 +56,12 @@ public class ContractClock {
         this.boards = boards;
     }
 
+    /** Once after a restart of the bot: contracts that finished under an older version get today's panel (Restart). */
+    @Scheduled(fixedDelay = Long.MAX_VALUE / 1_000_000, initialDelay = 120_000)
+    public void refreshFinishedPanels() {
+        contracts.finishedPanels().forEach(c -> panels.refresh(c.id()));
+    }
+
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
     public void tick() {
         try {

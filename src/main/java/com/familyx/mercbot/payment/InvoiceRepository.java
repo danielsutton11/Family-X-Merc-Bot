@@ -86,6 +86,65 @@ public class InvoiceRepository {
         return id;
     }
 
+    /** A final invoice with nothing paid on it: a restart takes it back. */
+    public static boolean clearable(Invoice i) {
+        return "FINAL".equals(i.kind()) && "OPEN".equals(i.status()) && i.amountPaid() == 0;
+    }
+
+    public record PostedMessage(long channelId, long messageId, boolean dm) { }
+
+    /** What a restart took back: the invoices' total, their messages and their cards in #merc-management. */
+    public record Cleared(long contractId, long total, List<PostedMessage> messages, List<Long> cards) { }
+
+    /**
+     * Puts a finished contract back to ACTIVE and deletes its unpaid final invoices, in one go: their hits
+     * are uninvoiced again. The time it was ended is kept as a pause, so attacks made then still don't
+     * count. Empty, with nothing changed, if it isn't finished any more.
+     */
+    @Transactional
+    public Optional<Cleared> restart(long contractId, Instant end, Integer hits) {
+        int changed = jdbc.sql("""
+                        WITH was AS (SELECT id, ended_at FROM contract WHERE id = ? AND status IN ('COMPLETED', 'ENDED') FOR UPDATE),
+                             gap AS (INSERT INTO contract_pause (contract_id, paused_at, resumed_at)
+                                     SELECT id, ended_at, now() FROM was WHERE ended_at IS NOT NULL)
+                        UPDATE contract c SET status = 'ACTIVE', ended_at = NULL, final_pending = FALSE, thread_closing_at = NULL,
+                               started_announced = FALSE, end_warned_for = NULL, end_set_at = now(), updated_at = now(),
+                               ends_at = CASE WHEN c.mode = 'DURATION' THEN ?::timestamptz ELSE c.ends_at END,
+                               hits_per_target = coalesce(?::int, c.hits_per_target)
+                        FROM was WHERE c.id = was.id""")
+                .params(contractId, ts(end), hits).update();
+        if (changed == 0) {
+            return Optional.empty();
+        }
+        if (hits != null) {
+            jdbc.sql("UPDATE contract_target SET hits_required = ? WHERE contract_id = ?").params(hits, contractId).update();
+        }
+        // Locked, so a payment being recorded right now either lands first (and the invoice stays) or finds it gone.
+        List<Invoice> gone = jdbc.sql("SELECT * FROM invoice WHERE contract_id = ? ORDER BY id FOR UPDATE").param(contractId)
+                .query(this::map).list().stream().filter(InvoiceRepository::clearable).toList();
+        if (gone.isEmpty()) {
+            return Optional.of(new Cleared(contractId, 0, List.of(), List.of()));
+        }
+        Long[] ids = gone.stream().map(Invoice::id).toArray(Long[]::new);
+        List<PostedMessage> messages = jdbc.sql("SELECT channel_id, message_id, dm FROM invoice_message WHERE invoice_id = ANY(?)")
+                .param(ids).query((rs, n) -> new PostedMessage(rs.getLong(1), rs.getLong(2), rs.getBoolean(3))).list();
+        List<Long> cards = new java.util.ArrayList<>();
+        gone.forEach(i -> {
+            if (i.overdueCardId() != null) {
+                cards.add(i.overdueCardId());
+            }
+            undeliveredCard(i.id()).ifPresent(cards::add);
+        });
+        for (String sql : List.of("UPDATE hit SET invoice_id = NULL WHERE invoice_id = ANY(?)",
+                "UPDATE hit SET listed_invoice_id = NULL WHERE listed_invoice_id = ANY(?)",
+                "UPDATE faction_news_seen SET invoice_id = NULL WHERE invoice_id = ANY(?)",
+                "UPDATE reputation_event SET invoice_id = NULL WHERE invoice_id = ANY(?)",
+                "DELETE FROM invoice WHERE id = ANY(?)")) { // its tracked messages go with it
+            jdbc.sql(sql).param(ids).update();
+        }
+        return Optional.of(new Cleared(contractId, gone.stream().mapToLong(Invoice::total).sum(), messages, cards));
+    }
+
     public Optional<Invoice> find(long id) {
         return jdbc.sql("SELECT * FROM invoice WHERE id = ?").param(id).query(this::map).optional();
     }
