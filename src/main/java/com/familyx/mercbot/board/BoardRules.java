@@ -86,6 +86,21 @@ public final class BoardRules {
         return conditions(t, now);
     }
 
+    /**
+     * How a hit started now would be judged: as {@link #verdict}, except that a target who can't be
+     * hit yet but fails the contract's conditions counts as failing them. The bot can be a few seconds
+     * behind on someone leaving hospital or the war lock, so an attack can start while it still has them
+     * as "not yet"; without this, one on a player who had come online would be let through.
+     */
+    public static Verdict judged(BoardTarget t, Instant now) {
+        Verdict v = verdict(t, now);
+        if (v == Verdict.NOT_YET) {
+            Verdict c = conditions(t, now);
+            return c.hiddenByConditions() ? c : v;
+        }
+        return v;
+    }
+
     /** The contract's conditions alone, ignoring hospital, jail and the war lock. */
     static Verdict conditions(BoardTarget t, Instant now) {
         if (t.hasOverride()) {

@@ -120,11 +120,6 @@ public class ClaimRepository {
                 .list();
     }
 
-    /** Releases every open claim, for when claims are switched off. */
-    public int closeAll() {
-        return jdbc.sql("UPDATE claim SET outcome = 'RELEASED' WHERE outcome IS NULL").update();
-    }
-
     public Blocks blocks(long mercId) {
         return jdbc.sql("SELECT claim_cooldown_until, claims_suspended_until, suspension_reason FROM merc WHERE torn_id = ?")
                 .param(mercId)

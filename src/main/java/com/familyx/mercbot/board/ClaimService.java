@@ -53,10 +53,12 @@ public class ClaimService {
     private final BotSettings settings;
     private final TornClient torn;
     private final com.familyx.mercbot.merc.FactionPerkService perks;
+    private final ClaimDrops drops;
 
     public ClaimService(ClaimRepository claims, TargetRepository targets, MercRepository mercs, MercService mercService,
                         RoleSync roles, TierRepository tiers, BotSettings settings, TornClient torn,
-                        com.familyx.mercbot.merc.FactionPerkService perks) {
+                        com.familyx.mercbot.merc.FactionPerkService perks, ClaimDrops drops) {
+        this.drops = drops;
         this.perks = perks;
         this.claims = claims;
         this.targets = targets;
@@ -261,7 +263,8 @@ public class ClaimService {
      */
     public Sweep sweep(List<BoardTarget> running, List<BoardTarget> starting, Instant now) {
         if (!settings.claimsOn()) {
-            claims.closeAll();
+            Instant at = now;
+            claims.open().forEach(c -> drops.drop(c, ClaimDrops.Reason.CLAIMS_OFF, null, at));
             return new Sweep(Map.of(), Set.of());
         }
         Set<Long> expired = new java.util.HashSet<>();
@@ -287,19 +290,25 @@ public class ClaimService {
             }
             boolean beforeStart = t != null && BoardRules.notStartedYet(t, now);
             if (beforeStart && !BoardRules.preStart(t, now)) {
-                claims.close(c.id(), "RELEASED"); // won't be hittable when the contract starts after all
+                drops.drop(c, ClaimDrops.Reason.NOT_AT_START, t, now); // won't be hittable at the start after all
                 continue;
             }
             if (v != Verdict.SHOW && v != Verdict.NOT_YET) {
-                claims.close(c.id(), "RELEASED");
+                drops.drop(c, t == null ? drops.reasonGone(c.targetId()) : ClaimDrops.reasonFor(v), t, now);
                 continue;
             }
             if (!c.started(now)) {
+                Verdict judged = beforeStart ? v : BoardRules.judged(t, now);
+                if (judged.hiddenByConditions()) {
+                    // Still in hospital, but came online (or similar) meanwhile: they won't count when out.
+                    drops.drop(c, ClaimDrops.reasonFor(judged), t, now);
+                    continue;
+                }
                 // Waiting for the target: keep the lock lined up with when they come out (or the start).
                 Instant start = beforeStart ? BoardRules.lockStartsAt(t, now)
                         : v == Verdict.SHOW ? now : BoardRules.hittableAt(t, now);
                 if (!beforeStart && v == Verdict.NOT_YET && !early1 && start.isAfter(now.plus(early))) {
-                    claims.close(c.id(), "RELEASED"); // back in for longer, or no longer meets the conditions
+                    drops.drop(c, ClaimDrops.Reason.HOSPITAL, t, now); // back in for longer
                     continue;
                 }
                 if (start.isBefore(now)) {
@@ -314,11 +323,11 @@ public class ClaimService {
                 boolean rehit = v == Verdict.NOT_YET && t.statusUntil() != null
                         && t.statusUntil().isAfter(c.lockStartsAt().plusSeconds(5));
                 if (rehit) {
-                    claims.close(c.id(), "RELEASED");
+                    drops.drop(c, ClaimDrops.Reason.HIT, t, now);
                     continue;
                 }
                 if (c.expiresAt() != null && !c.expiresAt().isAfter(now)) {
-                    claims.close(c.id(), "EXPIRED");
+                    drops.drop(c, ClaimDrops.Reason.LOCK_ENDED, t, now);
                     expired.add(c.targetId());
                     continue;
                 }

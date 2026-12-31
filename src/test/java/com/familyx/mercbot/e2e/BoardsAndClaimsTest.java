@@ -336,6 +336,119 @@ class BoardsAndClaimsTest extends E2eTest {
         assertThat(one("SELECT consecutive_noshows FROM merc WHERE torn_id = ?", Integer.class, VEXA)).isZero();
     }
 
+    // ------------------------------------------------------------------ dropped claims
+
+    /** One hospitalised target on a contract that only wants players away 20+ minutes, claimed by Vexa. */
+    private Contract awayClaimed() {
+        Draft d = draft(REQ_D, "Gold", Choices.Mode.HITS);
+        d.hitsInput = 1;
+        requests.loadPlayers(d, String.valueOf(TAMSIN));
+        requests.quote(d);
+        d.conditions = d.conditions.withStatus(Choices.Status.AWAY, 20);
+        Contract c = place(d, TAMSIN);
+        torn.lastAction(TAMSIN, "Offline", Instant.now().minus(Duration.ofHours(1)));
+        torn.status(TAMSIN, "Hospital", Instant.now().plusSeconds(90), null);
+        watch();
+        assertThat(claims.claim(VEXA_D, rowId(c, TAMSIN)).kind()).isEqualTo(ClaimService.Kind.CLAIMED);
+        return c;
+    }
+
+    @Test
+    void comingOnlineWhileStillInHospitalDropsTheClaimAndTellsTheClaimer() {
+        awayClaimed();
+        watch();
+        assertThat(dms.to(VEXA_D, "has ended")).as("still fine").isEmpty();
+        torn.lastAction(TAMSIN, "Online", Instant.now());
+        watch();
+        watch();
+        assertThat(rows("SELECT outcome, drop_reason FROM claim")).singleElement().satisfies(r ->
+                assertThat(r).containsEntry("outcome", "RELEASED").containsEntry("drop_reason", "ACTIVE"));
+        assertThat(dms.to(VEXA_D, "Your claim on Tamsin has ended")).as("told once").hasSize(1);
+        assertThat(dms.to(VEXA_D, "20+ minutes")).hasSize(1);
+    }
+
+    @Test
+    void hitStartedBeforeTheBoardSawThemOutIsRejectedIfTheyWereOnline() {
+        Contract c = awayClaimed();
+        placedAgo(c, Duration.ofMinutes(30));
+        torn.lastAction(TAMSIN, "Online", Instant.now());
+        watch(); // the board still has them in hospital, but online
+        Instant start = Instant.now().minusSeconds(60);
+        jdbc.sql("DELETE FROM target_verdict WHERE verdict = 'NOT_YET'").update();
+        jdbc.sql("UPDATE target_verdict SET from_at = from_at - interval '10 minutes'").update();
+        forget(boards, "history");
+        hosp(VEXA, CAPX, TAMSIN, start); // the attack page was already open
+        pollAttacks();
+        assertThat(rows("SELECT accepted, reject_reason FROM hit")).singleElement().satisfies(r ->
+                assertThat(r).containsEntry("accepted", false).containsEntry("reject_reason", "status condition not met"));
+    }
+
+    @Test
+    void droppedClaimEarnsNothingFromALaterHit() {
+        Contract c = comingUp(TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        Instant start = Instant.now().minusSeconds(60);
+        jdbc.sql("UPDATE claim SET claimed_at = ?, lock_starts_at = ?, expires_at = ?, outcome = 'RELEASED', "
+                        + "drop_reason = 'ACTIVE', dropped_at = ?")
+                .params(java.sql.Timestamp.from(start.minusSeconds(60)), java.sql.Timestamp.from(start.minusSeconds(5)),
+                        java.sql.Timestamp.from(start.plusSeconds(55)), java.sql.Timestamp.from(start.minusSeconds(3))).update();
+        hosp(SHADE, MEDX, TAMSIN, start);
+        pollAttacks();
+        assertThat(rows("SELECT merc_id, role FROM hit_share")).singleElement()
+                .satisfies(s -> assertThat(s).containsEntry("merc_id", SHADE).containsEntry("role", "STARTER"));
+        assertThat(count("SELECT count(*) FROM claim_noshow")).isZero();
+        moneyAddsUp();
+    }
+
+    @Test
+    void outsiderHitAndLockRunningOutAreToldOnceTheLogIsRead() {
+        Contract c = comingUp(TAMSIN, GRIMLY);
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        claims.claim(SHADE_D, rowId(c, GRIMLY));
+        jdbc.sql("UPDATE claim SET lock_starts_at = now() - interval '30 seconds', expires_at = now() + interval '30 seconds' "
+                + "WHERE merc_id = ?").param(VEXA).update();
+        jdbc.sql("UPDATE claim SET lock_starts_at = now() - interval '3 minutes', expires_at = now() - interval '2 minutes' "
+                + "WHERE merc_id = ?").param(SHADE).update();
+        torn.status(TAMSIN, "Hospital", Instant.now().plus(Duration.ofHours(2)), null); // hit by someone
+        torn.status(GRIMLY, "Okay", null, null);
+        watch();
+        assertThat(dms.to(VEXA_D, "has ended")).as("might be her own hit").isEmpty();
+        jdbc.sql("UPDATE claim SET dropped_at = now() - interval '1 minute'").update();
+        pollAttacks();
+        pollAttacks();
+        assertThat(dms.to(VEXA_D, "Someone else got to them first")).hasSize(1);
+        assertThat(dms.to(SHADE_D, "Your lock ran out")).hasSize(1);
+    }
+
+    @Test
+    void claimersOwnHitSendsNoClaimEndedNotice() {
+        Contract c = comingUp(TAMSIN);
+        placedAgo(c, Duration.ofMinutes(30));
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        Instant start = Instant.now().minusSeconds(60);
+        jdbc.sql("UPDATE claim SET claimed_at = ?, lock_starts_at = ?, expires_at = ?")
+                .params(java.sql.Timestamp.from(start.minusSeconds(60)), java.sql.Timestamp.from(start.minusSeconds(5)),
+                        java.sql.Timestamp.from(start.plusSeconds(90))).update();
+        hosp(VEXA, CAPX, TAMSIN, start);
+        torn.status(TAMSIN, "Hospital", Instant.now().plus(Duration.ofHours(2)), null);
+        watch(); // the board sees them back in hospital before the log is read
+        jdbc.sql("UPDATE claim SET dropped_at = ?").param(java.sql.Timestamp.from(start.plusSeconds(20))).update();
+        pollAttacks();
+        assertThat(one("SELECT outcome FROM claim", String.class)).isEqualTo("HIT");
+        assertThat(dms.to(VEXA_D, "has ended")).isEmpty();
+        assertThat(count("SELECT count(*) FROM claim WHERE notice_due")).isZero();
+    }
+
+    @Test
+    void contractEndingByItselfTellsTheClaimer() {
+        Contract c = comingUp(TAMSIN);
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        jdbc.sql("UPDATE contract SET status = 'COMPLETED', ended_at = now() WHERE id = ?").param(c.id()).update();
+        boards.refresh();
+        assertThat(dms.to(VEXA_D, "has ended.")).hasSize(1);
+    }
+
     @Test
     void claimsSwitchedOffShowAttackOnlyAndReleaseClaims() {
         Contract c = comingUp(TAMSIN);

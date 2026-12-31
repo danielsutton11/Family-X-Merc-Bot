@@ -50,6 +50,8 @@ public class AttackPoller {
     static final java.time.Duration HELD_ALERT_EVERY = java.time.Duration.ofHours(6);
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.discord.KeyAlerts> keyAlerts;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.board.ClaimDrops> claimDrops;
     /** Per faction: every fight that ended before this has been read and processed. */
     private final Map<Long, Instant> readThrough = new ConcurrentHashMap<>();
     private final org.springframework.beans.factory.ObjectProvider<com.familyx.mercbot.payment.InvoiceService> invoices;
@@ -121,6 +123,11 @@ public class AttackPoller {
         if (anyRead) {
             // Claims whose lock ended more than a fight-length ago are settled. A faction whose log can't be
             // read (no leader key with faction access) doesn't hold everyone else's claims up.
+            try {
+                claimDrops.getObject().sendDue(settled, HitRepository.CLAIM_GRACE);
+            } catch (Exception e) {
+                log.warn("Couldn't send claim notices: {}", e.getMessage());
+            }
             hits.judgeClaims(started.minusSeconds(300)); // a fight only shows in the log once it ends
         }
     }
@@ -136,7 +143,7 @@ public class AttackPoller {
                                          AND (starts_at IS NULL OR starts_at <= now() + interval '15 minutes'))
                             OR EXISTS (SELECT 1 FROM contract WHERE final_pending)
                             OR EXISTS (SELECT 1 FROM contract WHERE ended_at > now() - interval '30 minutes')
-                            OR EXISTS (SELECT 1 FROM claim WHERE outcome IS NULL)""")
+                            OR EXISTS (SELECT 1 FROM claim WHERE outcome IS NULL OR notice_due)""")
                 .query(Boolean.class).single();
     }
 

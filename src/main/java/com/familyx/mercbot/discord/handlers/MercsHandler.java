@@ -295,7 +295,7 @@ public class MercsHandler implements InteractionHandler {
                         : switch (l.outcome()) {
                             case "HIT" -> "✓ hit";
                             case "NOSHOW" -> "✖ no-show (" + (l.hitBy() == null ? "expired" : "hit by " + l.hitBy()) + ")";
-                            case "RELEASED" -> "↺ released (hit by an outsider)";
+                            case "RELEASED" -> "↺ released (" + com.familyx.mercbot.board.ClaimDrops.label(l.dropReason()) + ")";
                             case "UNCLAIMED" -> "↩ unclaimed";
                             default -> l.joined() ? "✓ took part" : "✖ expired";
                         };

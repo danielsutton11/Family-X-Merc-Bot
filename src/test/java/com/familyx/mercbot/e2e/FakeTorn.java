@@ -152,6 +152,11 @@ public class FakeTorn extends TornClient {
         return this;
     }
 
+    public FakeTorn lastAction(long id, String status, java.time.Instant at) {
+        ((ObjectNode) players.get(id).get("last_action")).put("status", status).put("timestamp", at.getEpochSecond());
+        return this;
+    }
+
     public FakeTorn strickenEquipped(long tornId, boolean on) {
         stricken.put(tornId, on);
         return this;

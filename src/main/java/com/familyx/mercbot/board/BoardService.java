@@ -253,7 +253,7 @@ public class BoardService {
             Verdict before = lastVerdict.put(t.id(), v);
             verdicts.put(t.id(), v);
             befores.put(t.id(), before);
-            remember(t.id(), now, v);
+            remember(t.id(), now, BoardRules.judged(t, now));
             boolean shown = v == Verdict.SHOW;
             if (shown != t.onBoard()) {
                 targets.setOnBoard(t.id(), shown);

@@ -170,7 +170,7 @@ public class HitRepository {
 
     /**
      * The claim on this row whose lock covered the attack start (open, or already closed by the
-     * board); for the claimer's own attack, the grace after the lock counts too.
+     * board; one that was dropped covers nothing started after that); for the claimer's own attack, the grace after the lock counts too.
      */
     public Optional<ClaimAt> claimCovering(long targetRowId, Instant started, Long attackerId) {
         return jdbc.sql("""
@@ -179,9 +179,10 @@ public class HitRepository {
                           AND claimed_at <= ? AND (expires_at IS NULL OR expires_at >= ?
                                OR (merc_id = ? AND expires_at + make_interval(secs => ?) >= ?))
                           AND (outcome IS NULL OR outcome IN ('EXPIRED', 'RELEASED'))
+                          AND NOT (outcome IS NOT DISTINCT FROM 'RELEASED' AND dropped_at IS NOT NULL AND dropped_at < ?)
                         ORDER BY claimed_at DESC LIMIT 1""")
                 .params(targetRowId, ts(started), ts(started), attackerId == null ? -1L : attackerId,
-                        (double) CLAIM_GRACE.toSeconds(), ts(started))
+                        (double) CLAIM_GRACE.toSeconds(), ts(started), ts(started))
                 .query((rs, n) -> new ClaimAt(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4))).optional();
     }
 

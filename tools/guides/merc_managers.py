@@ -199,6 +199,9 @@ blocks = [
         "grace after the lock to start their attack, because the board shows the target a little late. If another "
         "merc hits the target during the lock, the claimer is still paid, but it's a no-show if they weren't in the "
         "fight.",
+        "If a claim is dropped because the target stops meeting the conditions, goes back into hospital or leaves the "
+        "contract, the claimer gets a DM with the reason, and it isn't a no-show. A dropped claim earns nothing from "
+        "hits started after it was dropped.",
     ]),
 
     ("h1", "7. Requesters, reputation and discounts"),

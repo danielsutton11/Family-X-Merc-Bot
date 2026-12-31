@@ -22,7 +22,7 @@ public class MercStatsRepository {
 
     public record ClaimWeek(int claims, int hit, int noShows, int released) { }
 
-    public record ClaimLine(Instant at, String ref, String target, String outcome, String hitBy, boolean joined) { }
+    public record ClaimLine(Instant at, String ref, String target, String outcome, String hitBy, boolean joined, String dropReason) { }
 
     public record Blacklisted(long tornId, Long discordId, String name, String reason, Long addedBy, Instant addedAt) { }
 
@@ -93,7 +93,7 @@ public class MercStatsRepository {
     public List<ClaimLine> claims(long mercId, int limit) {
         return jdbc.sql("""
                         SELECT cl.claimed_at, c.ref, coalesce(ct.target_name, 'Player ' || ct.target_torn_id) AS target,
-                               cl.outcome, coalesce(cl.claimer_joined, FALSE) AS joined,
+                               cl.outcome, cl.drop_reason, coalesce(cl.claimer_joined, FALSE) AS joined,
                                (SELECT coalesce(m.name, 'Player ' || h.attacker_id) FROM hit h
                                 LEFT JOIN merc m ON m.torn_id = h.attacker_id
                                 WHERE h.claim_id = cl.id AND h.accepted AND NOT h.is_test ORDER BY h.id LIMIT 1) AS hit_by
@@ -102,7 +102,8 @@ public class MercStatsRepository {
                         WHERE cl.merc_id = ? ORDER BY cl.claimed_at DESC LIMIT ?""")
                 .params(mercId, limit)
                 .query((rs, n) -> new ClaimLine(instant(rs, "claimed_at"), rs.getString("ref"), rs.getString("target"),
-                        rs.getString("outcome"), rs.getString("hit_by"), rs.getBoolean("joined")))
+                        rs.getString("outcome"), rs.getString("hit_by"), rs.getBoolean("joined"),
+                        rs.getString("drop_reason")))
                 .list();
     }
 

@@ -88,6 +88,8 @@ blocks = [
         "When the target becomes hittable, your 60-second lock starts (after any 60-second ranked-war lock). The "
         "button becomes Attack ↗ for everyone, but the row says it's yours until the lock ends.",
         "If you don't hit before the lock ends, the claim is released and the target is pinged again.",
+        "If your claim ends any other way (they come online, go back into hospital, someone else hits them), the bot "
+        "DMs you why. If it says not to hit them, the hit won't count, even with the attack page already open.",
     ]),
     ("table", ["Rule", "Default"], [
         ["Claims you can hold at once", "Set by leaders"],
@@ -155,6 +157,7 @@ blocks = [
         ["\"DMs are working\" test", "After about a minute"],
         ["Hit accepted (one per contract)", "24 hours after your last hit on it"],
         ["Hit rejected", "After 24 hours"],
+        ["Claim ended, with the reason", "After 1 hour"],
         ["Claim cooldown", "When the cooldown ends"],
         ["Credited", "After 7 days"],
     ], [0.5, 0.5]),
