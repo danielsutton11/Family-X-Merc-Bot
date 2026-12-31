@@ -565,6 +565,7 @@ class WarPanelTest extends E2eTest {
         assertThat(st.get("targetMode")).isEqualTo("ALL");
         assertThat(st.get("quote")).isNotNull();
 
+        assertThat(st.get("tierId")).as("starts on Gold").isEqualTo(tierId("Gold"));
         assertThat(st.get("attack")).as("starts on Mug").isEqualTo("MUG");
         assertThat(st.get("attackChoice")).as("and can be changed").isEqualTo(true);
         st = webRequests.update(user(REQ), mapper.createObjectNode().put("attack", "HOSPITALIZE"));

@@ -133,7 +133,7 @@ public final class Scenarios {
         return switch (k) {
             case A, G_DEF -> new Entry(null, true, Attack.HOSPITALIZE, Mode.DURATION, Status.AWAY, m, false, Early.RULE,
                     DEFAULT_LENGTH_HOURS, 1);
-            case B, G_OFF -> new Entry(null, false, Attack.MUG, Mode.DURATION, Status.ONLINE, m, true, Early.RULE, null, 1);
+            case B, G_OFF -> new Entry(null, true, Attack.MUG, Mode.DURATION, Status.ONLINE, m, true, Early.RULE, null, 1);
             case C -> new Entry(null, true, Attack.HOSPITALIZE, Mode.HITS, Status.ANY, m, true, Early.SKIP, null, 1);
             case E -> new Entry(null, true, Attack.HOSPITALIZE, Mode.DURATION, Status.ANY, m, true, Early.SKIP,
                     DEFAULT_LENGTH_HOURS, 1);

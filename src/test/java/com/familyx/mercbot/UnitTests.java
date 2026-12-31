@@ -266,6 +266,13 @@ class UnitTests {
     }
 
     @Test
+    void everyRequestDefaultStartsOnGold() {
+        for (Scenarios.Key k : Scenarios.Key.values()) {
+            assertEquals(true, Scenarios.scope(k).gold(), k.name());
+        }
+    }
+
+    @Test
     void theSituationFixesTheAttackTypeWhereItCan() {
         var hosp = Choices.Attack.HOSPITALIZE;
         var mug = Choices.Attack.MUG;
