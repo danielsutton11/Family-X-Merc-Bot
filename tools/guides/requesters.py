@@ -58,7 +58,7 @@ blocks = [
         "<b>Protect Faction</b> with a war coming starts 1 hour before the war, or now if that's already passed.",
         "<b>Your own war enemy</b> before the war: from 1 hour before the war until it starts.",
         "<b>Everything else</b> starts now.",
-        "Contracts end <b>48 hours from now</b> unless you change it. Leave End blank for no end.",
+        "Contracts end <b>48 hours after they start</b> unless you change it. If you type a later start here, check the end too. Leave End blank for no end.",
     ]),
     ("p", "Attack Player/s and Hit Me skip this step."),
     ("h2", "Step 3: the quote"),
@@ -137,8 +137,8 @@ blocks = [
                                 "the same. Its mercs are tagged in your thread. Not for Hit Me or contracts that "
                                 "protect a faction."],
         ["Change start time", "Only before the contract starts. Enter a new start (TCT, e.g. 12/12/2026 18:00), or "
-                              "<b>now</b>. It has to be before the end time, if there is one. Once it's started, use "
-                              "Pause instead."],
+                              "<b>now</b>. The end moves by the same amount, so it runs just as long, unless "
+                              "it ends when a war starts. Once it's started, use Pause instead."],
         ["Delegate control…", "Share control with members of your faction who are in our Discord: tick them in the "
                               "list and press <b>Save</b>. They're added to the thread and can do everything on the "
                               "panel except payment; the invoice stays in your name. Untick someone to take control "

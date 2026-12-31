@@ -782,7 +782,7 @@ public class ControlPanelService {
                 manage.addOption("Change conditions", "edit", "Status, revivable, early discharge, abroad, hits or end time",
                         Emoji.fromUnicode("🎛️"));
                 if (c.startsAt() != null && c.startsAt().isAfter(Instant.now())) {
-                    manage.addOption("Change start time", "start", "Only before it starts", Emoji.fromUnicode("🕒"));
+                    manage.addOption("Change start time", "start", "Only before it starts. The end moves with it", Emoji.fromUnicode("🕒"));
                 }
                 if (TierSwitch.canSwitch(c)) {
                     manage.addOption("Change tier…", "tier", "Hits from now on at the new tier's price",

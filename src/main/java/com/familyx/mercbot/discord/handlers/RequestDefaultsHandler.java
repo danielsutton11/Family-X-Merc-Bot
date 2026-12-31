@@ -96,7 +96,7 @@ public class RequestDefaultsHandler implements InteractionHandler {
                 Key k = Key.valueOf(id.arg(0));
                 Integer h = settings.requestDefaults(k).lengthHours();
                 event.replyModal(Modal.create(CustomId.of("reqdef", "lensave", k.name(), fresh()), "Scenario " + shortName(k) + " · length")
-                        .addComponents(Label.of("Hours from the request (blank for no end)", TextInput.create("v", TextInputStyle.SHORT)
+                        .addComponents(Label.of("Hours from the start (blank for no end)", TextInput.create("v", TextInputStyle.SHORT)
                                 .setRequired(false).setMaxLength(4).setValue(h == null ? null : Integer.toString(h)).build()))
                         .build()).queue();
             }
@@ -318,7 +318,7 @@ public class RequestDefaultsHandler implements InteractionHandler {
     }
 
     private static String when(Key k, Entry e) {
-        String len = e.lengthHours() == null ? ", no end" : ", ends " + e.lengthHours() + "h from now";
+        String len = e.lengthHours() == null ? ", no end" : ", ends " + e.lengthHours() + "h after it starts";
         return switch (k) {
             case A -> "1h before war start (or now)" + len;
             case G_DEF -> "1h before their war start (or now)" + len;

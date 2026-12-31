@@ -539,9 +539,10 @@ public class ContractRepository {
                 .params(c.id(), ts(at)).query(String.class).optional().map(Attack::valueOf).orElse(c.attack());
     }
 
-    /** A new start for a contract that hasn't started yet. */
-    public void updateStart(long id, Instant start) {
-        jdbc.sql("UPDATE contract SET starts_at = ?, updated_at = now() WHERE id = ?").params(ts(start), id).update();
+    /** A new start and end together, for a contract that hasn't started yet. */
+    public void updateTimes(long id, Instant start, Instant end) {
+        jdbc.sql("UPDATE contract SET starts_at = ?, ends_at = ?, updated_at = now() WHERE id = ?")
+                .params(ts(start), ts(end), id).update();
     }
 
     public void updateEnd(long id, Instant end) {

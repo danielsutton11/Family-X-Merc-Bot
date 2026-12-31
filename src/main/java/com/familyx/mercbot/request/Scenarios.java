@@ -242,13 +242,9 @@ public final class Scenarios {
             default -> { }
         }
         if (k.lengthEditable() && e.lengthHours() != null) {
-            // Measured from now; a war far enough away that this lands before the start uses start + length.
-            end = now.plus(Duration.ofHours(e.lengthHours()));
-            endNote = e.lengthHours() + "h from now";
-            if (!end.isAfter(start)) {
-                end = start.plus(Duration.ofHours(e.lengthHours()));
-                endNote = e.lengthHours() + "h after start";
-            }
+            // Measured from the start, so a contract booked early still runs its full length.
+            end = start.plus(Duration.ofHours(e.lengthHours()));
+            endNote = e.lengthHours() + (start.equals(now) ? "h from now" : "h after start");
         }
         return new Defaults(sc, c, start, end, Math.max(1, e.hits()), startNote, endNote);
     }

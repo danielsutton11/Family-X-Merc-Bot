@@ -443,15 +443,47 @@ class ContractChangesTest extends E2eTest {
     void requesterCanMoveTheStartBeforeItStarts() {
         Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MINUTES);
         Contract c = scheduled(start, start.plus(Duration.ofHours(6)));
-        String result = panel.changeStart(c, "01/01/2099 18:00", REQ_D);
-        assertThat(result).contains("end has to be after the start");
-
         Instant later = start.plus(Duration.ofHours(1));
         String text = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
                 .format(later.atOffset(java.time.ZoneOffset.UTC));
         assertThat(panel.changeStart(c, text, REQ_D)).startsWith("🕒");
         assertThat(reload(c).startsAt()).isEqualTo(later);
+        assertThat(reload(c).endsAt()).as("the end moves with it").isEqualTo(later.plus(Duration.ofHours(6)));
         assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'CONTRACT_START_MOVED'")).isEqualTo(1);
+    }
+
+    @Test
+    void anEndAtTheWarsStartStaysPutWhenTheStartMoves() {
+        Instant start = Instant.now().plus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MINUTES);
+        Contract c = scheduled(start, start.plus(Duration.ofHours(1)));
+        jdbc.sql("UPDATE contract SET scenario = 'B' WHERE id = ?").param(c.id()).update();
+        c = reload(c);
+        assertThat(panel.changeStart(c, "01/01/2099 18:00", REQ_D)).contains("end has to be after the start");
+        assertThat(panel.changeStart(c, "now", REQ_D)).contains("It still ends");
+        assertThat(reload(c).endsAt()).isEqualTo(start.plus(Duration.ofHours(1)));
+    }
+
+    /** The SQL given to Dan to put C-0025 back (31 Dec 2026), run against a contract the clock completed. */
+    @Test
+    void aCompletedContractPutBackBySqlRunsAgain() {
+        Contract c = liveFor(Duration.ofHours(4));
+        hosp(2100002, MEDX, A, Instant.now().minus(Duration.ofMinutes(20)));
+        pollAttacks();
+        jdbc.sql("UPDATE contract SET ends_at = now() - interval '1 minute' WHERE id = ?").param(c.id()).update();
+        clock.run();
+        assertThat(reload(c).status()).isEqualTo("COMPLETED");
+        assertThat(jdbc.sql("""
+                UPDATE contract SET status = 'ACTIVE', ends_at = now() + interval '1 day', ended_at = NULL,
+                    final_pending = FALSE, thread_closing_at = NULL, started_announced = FALSE, updated_at = now()
+                WHERE ref = ? AND status = 'COMPLETED'""").param(c.ref()).update()).isEqualTo(1);
+        clock.run();
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
+        assertThat(reload(c).running(Instant.now())).isTrue();
+        hosp(2100002, MEDX, A, Instant.now().minus(Duration.ofSeconds(70)));
+        pollAttacks();
+        assertThat(count("SELECT count(*) FROM hit WHERE accepted")).isEqualTo(2);
+        clock.run();
+        assertThat(reload(c).status()).isEqualTo("ACTIVE");
     }
 
     @Test

@@ -727,7 +727,16 @@ public class ControlPanelHandler implements InteractionHandler {
                 .build();
     }
 
-    /** Moves the start of a contract that hasn't started yet. Returns the message for the requester. */
+    /** Contracts that run up to a war's start (your war enemy, or a faction hit before its war): that end is fixed. */
+    private static boolean endsAtTheWar(Contract c) {
+        return "B".equals(c.scenario())
+                || "G".equals(c.scenario()) && c.posture() == com.familyx.mercbot.request.Choices.Posture.OFFENSIVE;
+    }
+
+    /**
+     * Moves the start of a contract that hasn't started yet. Its end moves by the same amount, so it
+     * runs as long as before, unless it ends when a war starts. Returns the message for the requester.
+     */
     public String changeStart(Contract c, String text, long by) {
         Instant now = Instant.now();
         if (c.startsAt() == null || !c.startsAt().isAfter(now)) {
@@ -746,20 +755,28 @@ public class ControlPanelHandler implements InteractionHandler {
                 return "❌ The start has to be now or in the future.";
             }
         }
-        if (c.endsAt() != null && !c.endsAt().isAfter(start)) {
+        Instant was = c.startsAt();
+        Instant end = c.endsAt() == null || endsAtTheWar(c) ? c.endsAt()
+                : c.endsAt().plus(java.time.Duration.between(was, start));
+        if (end != null && !end.isAfter(start)) {
             return "❌ The end has to be after the start. Change the end time first (Edit conditions).";
         }
-        Instant was = c.startsAt();
-        contracts.updateStart(c.id(), start);
+        contracts.updateTimes(c.id(), start, end);
         String when = start.equals(now) ? "now" : SHOW.format(start) + " TCT";
+        boolean endMoved = end != null && !end.equals(c.endsAt());
+        String endNote = end == null ? "" : endMoved
+                ? " The end moved with it, to " + SHOW.format(end) + " TCT (was " + SHOW.format(c.endsAt()) + " TCT)."
+                : " It still ends " + SHOW.format(end) + " TCT.";
         threads.note(c, "START_MOVED", new EmbedBuilder().setColor(Panels.PRIVATE)
                 .setAuthor("CONTRACT " + c.ref())
-                .setDescription("🕒 Start moved to " + when + " (was " + SHOW.format(was) + " TCT) by " + byName(c, by) + ".")
+                .setDescription("🕒 Start moved to " + when + " (was " + SHOW.format(was) + " TCT) by " + byName(c, by) + "."
+                        + endNote)
                 .build(), java.time.Duration.ofDays(1));
         audit.log(by, "CONTRACT_START_MOVED", "contract:" + c.id(), was.toString(), start.toString(),
-                "**" + c.ref() + "** start moved to " + when + " (was " + SHOW.format(was) + " TCT)");
+                "**" + c.ref() + "** start moved to " + when + " (was " + SHOW.format(was) + " TCT)."
+                        + endNote);
         changed(c.id());
-        return "🕒 **" + c.ref() + "** now starts " + when + ".";
+        return "🕒 **" + c.ref() + "** now starts " + when + "." + endNote;
     }
 
     // ------------------------------------------------------------------ choose members (same as the request's 2a/2b)

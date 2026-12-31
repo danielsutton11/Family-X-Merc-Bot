@@ -178,7 +178,7 @@ class UnitTests {
         Scenarios.War active = new Scenarios.War(42, "Enemy", now.minus(Duration.ofHours(1)), null);
         var hosp = Choices.Attack.HOSPITALIZE;
 
-        // A: own faction at war; starts 1h before the war, ends 48h from now, idle 30+, don't hit revivable
+        // A: own faction at war; starts 1h before the war, ends 48h after that, idle 30+, don't hit revivable
         var a = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE, false, 1L, scheduled,
                 null, hosp, null), now);
         assertEquals(Scenarios.Scenario.A, a.scenario());
@@ -186,7 +186,7 @@ class UnitTests {
         assertEquals(30, a.conditions().awayMinutes());
         assertEquals(false, a.conditions().allowRevivable());
         assertEquals(scheduled.start().minus(Duration.ofHours(1)), a.start());
-        assertEquals(now.plus(Duration.ofHours(48)), a.end());
+        assertEquals(a.start().plus(Duration.ofHours(48)), a.end());
         assertEquals(false, a.conditions().allowOverseas());
 
         // D: own faction, no war
@@ -229,7 +229,7 @@ class UnitTests {
         var gd = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_OTHER, false, 99L, null, theirs,
                 hosp, Choices.Posture.DEFENSIVE), now);
         assertEquals(theirs.start().minus(Duration.ofHours(1)), gd.start());
-        assertEquals(now.plus(Duration.ofHours(48)), gd.end());
+        assertEquals(gd.start().plus(Duration.ofHours(48)), gd.end());
         // F: merc me
         assertEquals(Scenarios.Scenario.F, Scenarios.pick(new Scenarios.Situation(null, true, null, null, null, hosp,
                 null), now));
@@ -244,7 +244,14 @@ class UnitTests {
         var a = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE, false, 1L, soon, null, hosp,
                 null), now);
         assertEquals(now, a.start());
-        // War in 3 days: now + 48h would be before the start, so the end is start + 48h
+        // C-0025: booked 44 hours ahead, it still gets its full 48 hours
+        Scenarios.War booked = new Scenarios.War(42, "Enemy", now.plus(Duration.ofHours(45)), null);
+        var b = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE, false, 1L, booked, null, hosp,
+                null), now);
+        assertEquals(now.plus(Duration.ofHours(44 + 48)), b.end());
+        assertEquals("48h after start", b.endNote());
+        assertEquals("48h from now", a.endNote());
+        // War in 3 days
         Scenarios.War far = new Scenarios.War(42, "Enemy", now.plus(Duration.ofDays(3)), null);
         var f = Scenarios.defaults(new Scenarios.Situation(Choices.ForTarget.MY_FACTION_MINE, false, 1L, far, null, hosp,
                 null), now);

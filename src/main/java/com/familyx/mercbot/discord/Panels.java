@@ -119,7 +119,7 @@ public class Panels {
                 + "Protect Faction and Hit Me always hospitalize; otherwise you choose on the quote. Your war enemy before "
                 + "the war starts on Mug. You can change it later from your contract's Manage menu.", false);
         eb.addField("⏱️  How long", "Players get a set number of hits each. Factions are hit whenever possible "
-                + "between a start and end time (48 hours by default; war contracts start an hour before the war).", false);
+                + "between a start and end time (48 hours from the start by default; war contracts start an hour before the war).", false);
         eb.addField("🎛️  Conditions", "Status (online or away), revivable, early discharge and players abroad. "
                 + "Hits on players these rule out aren't billed.", false);
         eb.addField("💬  Your contract thread", "Each contract gets a private thread with the Merc Managers in "
@@ -143,7 +143,7 @@ public class Panels {
                         + "📌 **Remove override** · take back a one-off hit that hasn't been used\n"
                         + "👥 **Choose members** · faction targets: everyone, or only the ones you pick\n"
                         + "🎛️ **Change conditions** · status, revivable, early discharge, abroad, hits or end time\n"
-                        + "🕒 **Change start time** · only before it starts\n"
+                        + "🕒 **Change start time** · only before it starts; the end moves with it\n"
                         + "🗡️ **Change attack type** · Hospitalize or Mug, for hits from now on\n"
                         + "✅ **Accept a rejected hit** · count a hit the bot turned down\n"
                         + "🤝 **Delegate control** · let faction members use this panel; you still pay\n"

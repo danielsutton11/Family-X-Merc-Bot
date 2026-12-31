@@ -65,7 +65,7 @@ blocks = [
           "Start</b>. At the war's start the bot switches the contract to every member and notes it in "
           "#merc-results and the contract chat. Other faction contracts default to All Members. War contracts "
           "(including against the requester's war enemy) start 1 hour before the war; Duration contracts end 48 "
-          "hours from the request unless the requester changes it. Requesters type and see times in UK format."),
+          "hours after the start unless the requester changes it. Requesters type and see times in UK format."),
     ("h2", "How a contract ends"),
     ("p", "A contract ends at its end time, when its last hit is done, or when you or the requester press End now. "
           "The <b>final invoice waits</b> until every family faction's attack log has been read past the end plus 5½ "
