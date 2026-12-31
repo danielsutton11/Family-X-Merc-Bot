@@ -61,7 +61,7 @@ class ScreensTest extends E2eTest {
             "boardset:edit", "claimset:view", "claimset:edit", "factions:view", "factions:add", "keys:view", "keys:recheck",
             "keys:add", "lcon:view", "inv:view", "mercs:view", "mercs:blist", "payset:view", "payset:numbers",
             "rep:view", "repset:view", "repset:edit", "reqs:view", "reqs:blist", "reqs:fdisc", "reqs:find",
-            "reqdef:view", "reset:view", "tiers:view", "tiers:add",
+            "reqdef:view", "reqdef:endnote", "reset:view", "tiers:view", "tiers:add",
             "merc:profile", "merc:tiers", "merc:replacekey", "merc:leave", "merc:join", "help:requests",
             "req:start", "req:repeat"})
     void screenOpens(String id) {

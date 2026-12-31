@@ -146,6 +146,9 @@ blocks = [
         ["End now", "Ends the contract. The invoice follows a few minutes later."],
         ["Cancel", "Only before the first accepted hit. Nothing is billed."],
     ], [0.3, 0.7]),
+    ("p", "<b>Ending soon:</b> when a third of a contract's time is left (about 16 hours on a 48-hour contract), you and "
+          "your delegates are tagged in the thread, with a <b>Change end time</b> button if you need longer. If you "
+          "change the end, you're told again before the new one."),
     ("p", "There's a second dropdown, <b>Manage attacks ▾</b>, for Merc Managers only. Think a hit was wrongly "
           "rejected, or missed? Say so in your thread and they can check it."),
 

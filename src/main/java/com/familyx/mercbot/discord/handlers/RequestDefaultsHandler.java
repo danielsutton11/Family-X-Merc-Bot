@@ -78,6 +78,11 @@ public class RequestDefaultsHandler implements InteractionHandler {
                     .addComponents(Label.of("Sent to people who need to join (e.g. delegates)", TextInput.create("v",
                             TextInputStyle.SHORT).setRequired(true).setMaxLength(100).setValue(settings.discordInvite()).build()))
                     .build()).queue();
+            case "endnote" -> event.replyModal(Modal.create(CustomId.of("reqdef", "endnotesave", "X", fresh()), "Ending notice")
+                    .addComponents(Label.of("Send when this % of the time is left", TextInput.create("v", TextInputStyle.SHORT)
+                            .setRequired(true).setMaxLength(2).setPlaceholder("e.g. 33, or 0 for no notice")
+                            .setValue(Integer.toString(settings.endingNoticePercent())).build()))
+                    .build()).queue();
             case "open" -> scenario(Key.valueOf(id.arg(0)), null).show(event);
             case "reset" -> {
                 Key k = Key.valueOf(id.arg(0));
@@ -156,6 +161,20 @@ public class RequestDefaultsHandler implements InteractionHandler {
             list("✅ Saved.").show(hook);
             return;
         }
+        if ("endnotesave".equals(id.sub())) {
+            String text = event.getValue("v") == null ? "" : event.getValue("v").getAsString().trim();
+            if (!text.matches("\\d{1,2}") || Integer.parseInt(text) > 90) {
+                list("❌ The ending notice should be 1 to 90 (%), or 0 for none. Nothing was changed.").show(hook);
+                return;
+            }
+            int was = settings.endingNoticePercent();
+            int now = Integer.parseInt(text);
+            settings.set(BotSettings.ENDING_NOTICE_PCT, now, user);
+            audit.log(user, "SETTING_CHANGED", "setting:" + BotSettings.ENDING_NOTICE_PCT, was, now,
+                    "Ending notice set to " + (now == 0 ? "off" : now + "% of the time left"));
+            list("✅ Saved.").show(hook);
+            return;
+        }
         Key k = Key.valueOf(id.arg(0));
         Entry e = settings.requestDefaults(k);
         String raw = event.getValue("v") == null ? "" : event.getValue("v").getAsString().trim();
@@ -210,14 +229,23 @@ public class RequestDefaultsHandler implements InteractionHandler {
         }
         body.append("\n\n-# The enemy with the war already active has no defaults: the requester picks every option.")
                 .append("\n\n**Discord invite**\n-# ").append(settings.discordInvite())
-                .append(" · sent to people who need to join, e.g. to be made a delegate").append(Panels.GAP);
+                .append(" · sent to people who need to join, e.g. to be made a delegate")
+                .append("\n\n**Ending notice**\n-# ").append(endingNotice())
+                .append(" · tells the requester and delegates in the contract thread").append(Panels.GAP);
         return Screen.of(new EmbedBuilder().setColor(Panels.LEADER).setAuthor("SETTINGS · REQUESTS")
                         .setTitle("📝  Request defaults").setDescription(body.toString()).build(),
                 ActionRow.of(pick.build()),
-                ActionRow.of(com.familyx.mercbot.discord.SettingsMenu.option(
+                ActionRow.of(com.familyx.mercbot.discord.SettingsMenu.option(com.familyx.mercbot.discord.SettingsMenu.option(
                         com.familyx.mercbot.discord.SettingsMenu.actions("reqdef"), "🔗", "Discord invite",
-                        "Now: " + settings.discordInvite(), "reqdef", "invite").build()),
+                        "Now: " + settings.discordInvite(), "reqdef", "invite"), "⏰", "Ending notice",
+                        "Now: " + endingNotice(), "reqdef", "endnote").build()),
                 com.familyx.mercbot.discord.SettingsMenu.groups("reqdef"));
+    }
+
+    private String endingNotice() {
+        int pct = settings.endingNoticePercent();
+        return pct == 0 ? "off" : "when " + pct + "% of the time is left (48h contract: "
+                + com.familyx.mercbot.contract.ContractClock.roughly(java.time.Duration.ofMinutes(48 * 60L * pct / 100)) + " before)";
     }
 
     private Screen scenario(Key k, String notice) {

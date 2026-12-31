@@ -487,6 +487,56 @@ class ContractChangesTest extends E2eTest {
     }
 
     @Test
+    void theRequesterAndDelegatesAreToldOnceWhenAThirdOfTheTimeIsLeft() {
+        Contract c = scheduled(null, Instant.now().plus(Duration.ofHours(48)));
+        long friend = 7000055;
+        delegateRepo.replace(c.id(), List.of(new com.familyx.mercbot.contract.DelegateRepository.Delegate(friend, 2100009, "Friend")), REQ_D);
+        timesAre(c, 31, 17); // 17 of 48 hours left: over a third
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in")).isEmpty();
+        timesAre(c, 33, 15);
+        clock.run();
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in 15h")).as("once").hasSize(1);
+        assertThat(dms.to(friend, "ends in 15h")).hasSize(1);
+
+        // Same end saved again: nothing new. Extended by 10 hours: told again with a third of those 25 left, not now.
+        contracts.updateEnd(c.id(), reload(c).endsAt());
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in")).hasSize(1);
+        contracts.updateEnd(c.id(), reload(c).endsAt().plus(Duration.ofHours(10)));
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in")).as("not straight after changing it").hasSize(1);
+        jdbc.sql("UPDATE contract SET end_set_at = now() - interval '18 hours', ends_at = now() + interval '7 hours' WHERE id = ?")
+                .param(c.id()).update();
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in 7h")).hasSize(1);
+    }
+
+    @Test
+    void noEndingNoticeBeforeTheStartWithoutAnEndOrWhenTurnedOff() {
+        Contract later = scheduled(Instant.now().plus(Duration.ofHours(1)), Instant.now().plus(Duration.ofHours(1).plusMinutes(5)));
+        Contract open = scheduled(null, null);
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in")).isEmpty();
+        timesAre(later, 40, 2);
+        botSettings.set(com.familyx.mercbot.settings.BotSettings.ENDING_NOTICE_PCT, 0, 1L);
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in")).isEmpty();
+        botSettings.set(com.familyx.mercbot.settings.BotSettings.ENDING_NOTICE_PCT, 33, 1L);
+        clock.run();
+        assertThat(dms.to(REQ_D, "ends in 2h")).hasSize(1);
+        assertThat(reload(open).endsAt()).isNull();
+    }
+
+    @Autowired com.familyx.mercbot.settings.BotSettings botSettings;
+
+    private void timesAre(Contract c, int startedHoursAgo, int hoursLeft) {
+        jdbc.sql("UPDATE contract SET starts_at = now() - make_interval(hours => ?), ends_at = now() + make_interval(hours => ?) WHERE id = ?")
+                .params(startedHoursAgo, hoursLeft, c.id()).update();
+    }
+
+    @Test
     void startCanBeBroughtForwardToNow() {
         Instant start = Instant.now().plus(Duration.ofHours(2));
         Contract c = scheduled(start, null);

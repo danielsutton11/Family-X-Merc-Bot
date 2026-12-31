@@ -67,6 +67,8 @@ blocks = [
           "(including against the requester's war enemy) start 1 hour before the war; Duration contracts end 48 "
           "hours after the start unless the requester changes it. Requesters type and see times in UK format."),
     ("h2", "How a contract ends"),
+    ("p", "The requester and delegates are tagged in the thread when 33% of the contract's time is left, with a "
+          "<b>Change end time</b> button. Change the percentage, or turn it off with 0, in Settings → Requests."),
     ("p", "A contract ends at its end time, when its last hit is done, or when you or the requester press End now. "
           "The <b>final invoice waits</b> until every family faction's attack log has been read past the end plus 5½ "
           "minutes (a Torn fight lasts at most 5), so it never goes out short: usually about 6 minutes after the "

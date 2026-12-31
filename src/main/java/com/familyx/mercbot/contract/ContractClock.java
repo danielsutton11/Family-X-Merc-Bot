@@ -92,6 +92,15 @@ public class ContractClock {
             announceStart(c);
             changed = true;
         }
+        int noticeAt = settings.endingNoticePercent();
+        for (Contract c : noticeAt == 0 ? List.<Contract>of() : contracts.endingSoon(noticeAt)) {
+            contracts.markEndWarned(c.id());
+            try {
+                warnEnd(c);
+            } catch (Exception e) {
+                log.warn("Couldn't send the ending notice for {}: {}", c.ref(), e.getMessage());
+            }
+        }
         for (Contract c : contracts.pastEnd()) {
             if (contracts.setStatus(c.id(), List.of("ACTIVE", "PAUSED"), "COMPLETED")) {
                 feed.contract(c, "✅", "completed", "end time reached · " + feed.hitsLanded(c));
@@ -199,6 +208,43 @@ public class ContractClock {
                 + (settings.claimsOn() && !c.mercMe()
                 ? "\n🔒 Targets who'll be hittable at the start are on the board now, ready to claim." : ""),
                 java.time.Duration.between(java.time.Instant.now(), c.startsAt()).toSeconds());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private DelegateRepository delegates;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.discord.Dms dms;
+    private static final DateTimeFormatter END = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneOffset.UTC);
+
+    /** Tells the requester and delegates, tagged in the thread, that the contract is ending, with a button to change that. */
+    private void warnEnd(Contract c) {
+        long epoch = c.endsAt().getEpochSecond();
+        var embed = new net.dv8tion.jda.api.EmbedBuilder().setColor(com.familyx.mercbot.discord.Panels.WARN)
+                .setAuthor("CONTRACT " + c.ref())
+                .setTitle("⏰  " + c.ref() + " ends in " + roughly(java.time.Duration.between(java.time.Instant.now(), c.endsAt())))
+                .setDescription("**" + feed.targetName(c, contracts.targetCount(c.id())) + "** ends **" + END.format(c.endsAt())
+                        + " TCT** (<t:" + epoch + ":R>). " + feed.hitsLanded(c) + " so far."
+                        + ("PAUSED".equals(c.status()) ? "\n⏸️ It's paused, but the end time still stands." : "")
+                        + "\n\nHits after that won't count. Need longer? Press **Change end time**.")
+                .build();
+        var row = net.dv8tion.jda.api.components.actionrow.ActionRow.of(net.dv8tion.jda.api.components.buttons.Button.primary(
+                com.familyx.mercbot.discord.CustomId.of("cp", "end", c.id()), "Change end time")
+                .withEmoji(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🕒")));
+        List<Long> others = delegates.forContract(c.id()).stream().map(DelegateRepository.Delegate::discordId).distinct().toList();
+        threads.sendTagged(c.id(), tags(others), embed, null, null, row);
+        if (c.threadId() == null) {
+            others.forEach(d -> dms.send(d, embed, row)); // no thread to tag them in: the requester gets a DM too
+        }
+    }
+
+    static String tags(List<Long> people) {
+        return people.stream().map(d -> "<@" + d + ">").collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    /** "15h 50m", "40m": to the nearest minute, at least one. */
+    public static String roughly(java.time.Duration d) {
+        long m = Math.max(1, Math.round(d.toSeconds() / 60.0));
+        return m < 60 ? m + "m" : (m / 60) + "h" + (m % 60 == 0 ? "" : " " + m % 60 + "m");
     }
 
     private void announceStart(Contract c) {

@@ -104,6 +104,13 @@ public class BotSettings {
         return repo.get(POOL_ACCOUNT, Long.class).orElse(2311136L);
     }
 
+    public static final String ENDING_NOTICE_PCT = "requests.endingNoticePercent";
+
+    /** Requesters and delegates are told a contract is ending once this % of its time is left (0 = never). */
+    public int endingNoticePercent() {
+        return Math.max(0, Math.min(90, repo.get(ENDING_NOTICE_PCT, Integer.class).orElse(33)));
+    }
+
     public static final String INVITE_LINK = "general.discordInvite";
 
     /** The Family X Discord invite, for people who need to join (e.g. to be made a delegate). */

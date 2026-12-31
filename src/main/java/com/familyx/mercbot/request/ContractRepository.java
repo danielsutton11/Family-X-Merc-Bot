@@ -546,7 +546,32 @@ public class ContractRepository {
     }
 
     public void updateEnd(long id, Instant end) {
-        jdbc.sql("UPDATE contract SET ends_at = ?, updated_at = now() WHERE id = ?").params(ts(end), id).update();
+        // Times are typed to the minute, so the same minute isn't a change of end.
+        jdbc.sql("""
+                        UPDATE contract SET ends_at = ?, updated_at = now(),
+                            end_set_at = CASE WHEN date_trunc('minute', ends_at) IS DISTINCT FROM date_trunc('minute', ?::timestamptz)
+                                              THEN now() ELSE end_set_at END,
+                            end_warned_for = CASE WHEN date_trunc('minute', ends_at) IS DISTINCT FROM date_trunc('minute', ?::timestamptz)
+                                              THEN NULL ELSE ?::timestamptz END
+                        WHERE id = ?""")
+                .params(ts(end), ts(end), ts(end), ts(end), id).update();
+    }
+
+    /**
+     * Started contracts with at most {@code percent}% of their time left that haven't been told about
+     * this end. Their time runs from the start, or from when the end was last changed.
+     */
+    public List<Contract> endingSoon(int percent) {
+        return jdbc.sql("""
+                        SELECT * FROM contract WHERE status IN ('ACTIVE', 'PAUSED') AND mode = 'DURATION' AND ends_at > now()
+                          AND (starts_at IS NULL OR starts_at <= now()) AND end_warned_for IS DISTINCT FROM ends_at
+                          AND ends_at - now() <= (ends_at - greatest(coalesce(starts_at, created_at), end_set_at)) * (?::float8 / 100)
+                        ORDER BY ends_at, id""").param(percent).query(this::map).list();
+    }
+
+    /** The requester has been told about the end it has now. */
+    public void markEndWarned(long id) {
+        jdbc.sql("UPDATE contract SET end_warned_for = ends_at WHERE id = ?").param(id).update();
     }
 
     @Transactional
