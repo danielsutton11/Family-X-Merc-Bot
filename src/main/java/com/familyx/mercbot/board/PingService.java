@@ -125,6 +125,12 @@ public class PingService {
                 });
     }
 
+    /** Hittable now: their name links to their Torn profile. Only claimable: plain, so nobody goes to attack too early. */
+    static String nameOn(Back b, String name) {
+        return b.comingUp() ? "**" + net.dv8tion.jda.api.utils.MarkdownSanitizer.escape(name) + "**"
+                : BoardService.profileLink(name, b.target().tornId());
+    }
+
     /** A targets-back / coming-up card for these targets. */
     private List<MessageTopLevelComponent> render(Tier tier, List<Back> items, String mentions, Map<Long, Long> bsp) {
         List<MessageTopLevelComponent> parts = new ArrayList<>();
@@ -158,7 +164,7 @@ public class PingService {
                     + BoardRules.activity(t, now)
                     + (t.hitsRequired() == null ? "" : " · " + (t.hitsRequired() - t.hitsDone()) + " hits left");
             rows.add(TextDisplay.of(
-                    BoardService.profileLink(name, t.tornId()) + " [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level())
+                    nameOn(b, name) + " [" + t.tornId() + "]" + (t.level() == null ? "" : " · Level " + t.level())
                             + "\nBSP **" + BspService.format(bsp.getOrDefault(t.tornId(), b.bsp())) + "** · "
                             + BoardService.contractLabel(t) + "\n-# " + line3));
         }
