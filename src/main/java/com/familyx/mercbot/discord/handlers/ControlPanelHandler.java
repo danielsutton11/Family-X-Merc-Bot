@@ -1475,6 +1475,28 @@ public class ControlPanelHandler implements InteractionHandler {
                 c.mode() == Mode.HITS || c.endsAt() == null ? null : INPUT.format(c.endsAt().atOffset(ZoneOffset.UTC)));
     }
 
+    /** The end time alone, from the script's ending-soon warning; blank for no end. */
+    public String webChangeEnd(Contract c, long user, String text) {
+        if (c.mode() == Mode.HITS) {
+            return "❌ This contract ends when its hits are done, not at a time.";
+        }
+        Instant end = null;
+        if (!text.isBlank() && !"none".equalsIgnoreCase(text)) {
+            try {
+                end = LocalDateTime.parse(text, INPUT).toInstant(ZoneOffset.UTC);
+            } catch (DateTimeParseException e) {
+                return "❌ Times should look like 12/12/2026 18:00 (TCT).";
+            }
+            if (!end.isAfter(Instant.now())) {
+                return "❌ The end has to be in the future. Use End now to stop it straight away.";
+            }
+        }
+        contracts.updateEnd(c.id(), end);
+        noteChange(c, user, "changed the conditions");
+        changed(c.id());
+        return "✅ " + c.ref() + (end == null ? " has no end time now." : " now ends " + SHOW.format(end) + " TCT.");
+    }
+
     /** Saves the conditions modal: everything checked first, then saved together. */
     public String webSaveConditions(Contract c, WebConditions in) {
         Status s;

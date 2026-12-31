@@ -582,6 +582,15 @@ public class ContractRepository {
                         ORDER BY ends_at, id""").param(percent).query(this::map).list();
     }
 
+    /** Whether a running contract has at most {@code percent}% of its time left (as {@link #endingSoon}, told or not). */
+    public boolean inItsLastPart(long id, int percent) {
+        return percent > 0 && jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM contract WHERE id = ? AND status IN ('ACTIVE', 'PAUSED') AND mode = 'DURATION'
+                          AND ends_at > now() AND (starts_at IS NULL OR starts_at <= now())
+                          AND ends_at - now() <= (ends_at - greatest(coalesce(starts_at, created_at), end_set_at)) * (?::float8 / 100))""")
+                .params(id, percent).query(Boolean.class).single();
+    }
+
     /** The requester has been told about the end it has now. */
     public void markEndWarned(long id) {
         jdbc.sql("UPDATE contract SET end_warned_for = ends_at WHERE id = ?").param(id).update();

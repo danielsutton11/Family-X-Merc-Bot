@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
  * GET  /api/war-panel/contracts/{id}              the control panel
  * GET  /api/war-panel/contracts/{id}/form/{what}  what a modal shows
  * POST /api/war-panel/contracts/{id}/{action}     pause, resume, end, cancel, conditions, start, tier,
- *                                                 attack, members, override, unoverride, delegate
+ *                                                 attack, endtime, members, override, unoverride, delegate
  * GET  /api/war-panel/merc-me                     what Merc Me would do
  * POST /api/war-panel/merc-me                     do it ({"expect": "override" | "hitme"})
  * GET  /api/war-panel/request                     New contract: what can be requested

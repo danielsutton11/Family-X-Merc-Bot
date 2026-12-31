@@ -42,7 +42,7 @@ public class WarPanelService {
         }
     }
 
-    private static final Set<String> FORMS = Set.of("conditions", "start", "tier", "attack", "members", "override", "unoverride",
+    private static final Set<String> FORMS = Set.of("conditions", "endtime", "start", "tier", "attack", "members", "override", "unoverride",
             "delegate", "simulate");
 
     private final ContractRepository contracts;
@@ -325,6 +325,9 @@ public class WarPanelService {
         out.put("tier", embed.getTitle() == null ? "" : embed.getTitle().replaceFirst(".* · ", ""));
         out.put("target", c.targetFactionName() == null ? "Faction" : c.targetFactionName());
         out.put("summary", panels.summary(c));
+        // Same moment as the ending notice in the thread; gone once the end is changed or the notice is turned off.
+        out.put("ending", !contracts.inItsLastPart(c.id(), botSettings.endingNoticePercent()) ? null
+                : Map.of("at", c.endsAt().toEpochMilli(), "end", handler.webConditions(c).end()));
         out.put("thread", c.threadId() == null ? null
                 : "https://discord.com/channels/" + props.guildId() + "/" + c.threadId());
         List<Map<String, Object>> fields = new ArrayList<>();
@@ -397,6 +400,11 @@ public class WarPanelService {
                     list.add(m);
                 }
                 yield Map.of("tiers", list);
+            }
+            case "endtime" -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("end", handler.webConditions(c).end());
+                yield m;
             }
             case "attack" -> {
                 var to = com.familyx.mercbot.contract.AttackSwitch.other(c);
@@ -517,7 +525,7 @@ public class WarPanelService {
     /** The Manage menu's value for a form or action. */
     static String formAction(String action) {
         return switch (action) {
-            case "conditions" -> "edit";
+            case "conditions", "endtime" -> "edit"; // the end time is one of the conditions
             default -> action;
         };
     }
@@ -543,6 +551,7 @@ public class WarPanelService {
                     body.path("early").isBoolean() ? body.path("early").asBoolean() : null, body.path("abroad").asBoolean(false),
                     body.path("hits").isNumber() ? body.path("hits").asInt() : null,
                     body.path("end").isTextual() ? body.path("end").asText() : null));
+            case "endtime" -> handler.webChangeEnd(c, user, body.path("end").asText("").trim());
             case "start" -> handler.changeStart(c, body.path("start").asText("").trim(), user).replace("**", "");
             case "tier" -> handler.webTier(c, user, body.path("tierId").asInt(0));
             case "attack" -> handler.webAttack(c, user, body.path("to").asText(""));

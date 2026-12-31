@@ -614,6 +614,27 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void theScriptWarnsWhenAContractIsEndingAndCanChangeItsEnd() throws Exception {
+        Contract c = protect();
+        jdbc.sql("UPDATE contract SET starts_at = now() - interval '10 hours', ends_at = now() + interval '20 hours' WHERE id = ?")
+                .param(c.id()).update();
+        assertThat(web.panel(c.id(), user(REQ))).containsEntry("ending", null);
+        jdbc.sql("UPDATE contract SET starts_at = now() - interval '10 hours', ends_at = now() + interval '4 hours' WHERE id = ?")
+                .param(c.id()).update();
+        assertThat((Map<?, ?>) web.panel(c.id(), user(REQ)).get("ending")).satisfies(e ->
+                assertThat(((Number) e.get("at")).longValue()).isEqualTo(reload(c).endsAt().toEpochMilli()));
+        assertThat((Map<?, ?>) web.form(c.id(), "endtime", user(REQ))).satisfies(f -> assertThat(f.get("end")).isNotNull());
+        assertThatThrownBy(() -> web.act(c.id(), "endtime", mapper.createObjectNode().put("end", "01/01/2020 10:00"), user(REQ)))
+                .isInstanceOf(WarPanelService.WebError.class).hasMessageContaining("in the future");
+        assertThat(web.act(c.id(), "endtime", mapper.createObjectNode().put("end", "01/01/2099 10:00"), user(REQ)))
+                .contains("now ends 01/01/2099 10:00 TCT");
+        assertThat(web.panel(c.id(), user(REQ))).containsEntry("ending", null);
+        assertThat(web.act(c.id(), "endtime", mapper.createObjectNode().put("end", ""), user(REQ))).contains("no end time");
+        assertThat(reload(c).endsAt()).isNull();
+        assertThat(web.panel(c.id(), user(REQ))).containsEntry("ending", null);
+    }
+
+    @Test
     void badTimesAndAnExpiredDraftAreRefused() throws Exception {
         torn.rankedWar(BC, ENEMY, Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
         webRequests.start(user(REQ), "protect", "");
