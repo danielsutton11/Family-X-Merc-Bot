@@ -128,6 +128,8 @@ blocks = [
           "that target, own faction member (a whole-faction contract against your own faction), or no record of the "
           "target's status at the time (the bot wasn't watching then; a Merc Manager checks it). Rejected hits "
           "are never billed or paid unless a Merc Manager accepts them."),
+    ("p", "If a contract is paused or ended early, attacks started in the next 60 seconds still count. If you hold a "
+          "claim on it, your hit counts until your lock ends. Neither applies when a contract reaches its set end time."),
     ("p", "An attack you start a moment before a contract's start counts if it ended at or after the start. The same goes "
           "for \"only if away\" contracts: it counts if the target had been away long enough by the time it ended, "
           "as long as they weren't online."),

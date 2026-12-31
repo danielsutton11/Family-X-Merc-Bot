@@ -114,7 +114,8 @@ blocks = [
           "hours later. If it ended with no hits, there's nothing to pay and the thread goes within about 30 "
           "minutes. Copy anything you want to keep before then."),
     ("table", ["Manage contract ▾", "What it does"], [
-        ["Pause / Resume", "Takes your targets off the boards, or puts them back. Hits while paused are rejected."],
+        ["Pause / Resume", "Takes your targets off the boards, or puts them back. Attacks started in the first 60 seconds of "
+                            "a pause still count (mercs may be mid-attack); later ones are rejected."],
         ["Hit specific member", "Allows one hit on a member your conditions hide: pick them from the lists, or press "
                                 "Enter ID, name or link. They show on the board marked Override. On a contract below Gold "
                                 "you then choose a <b>standard hit</b> (your tier and price) or a <b>Stricken hit</b>: "
@@ -143,7 +144,7 @@ blocks = [
                               "list and press <b>Save</b>. They're added to the thread and can do everything on the "
                               "panel except payment; the invoice stays in your name. Untick someone to take control "
                               "back. Not listed? They need to be in your faction and to join our Discord first."],
-        ["End now", "Ends the contract. The invoice follows a few minutes later. Ended by mistake? Ask in your thread: a "
+        ["End now", "Ends the contract. Attacks started in the next 60 seconds still count. The invoice follows a few minutes later. Ended by mistake? Ask in your thread: a "
                     "Merc Manager can restart it."],
         ["Cancel", "Only before the first accepted hit. Nothing is billed."],
     ], [0.3, 0.7]),

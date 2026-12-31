@@ -125,6 +125,9 @@ blocks = [
           "Mug, for the requester, their delegates or you. Each attack is judged by the type when it started, so hits "
           "already made still count. The price doesn't change. The contract's mercs are tagged in the thread and "
           "claimers get a DM. Not for Hit Me or contracts that protect a faction."),
+    ("p", "<b>Pausing or ending early:</b> attacks started in the next 60 seconds still count, whoever makes them, and a "
+          "claimer's hit counts until their lock ends (they get a DM saying so). Attacks started after a contract's set "
+          "end time never count."),
     ("table", ["Manage attacks ▾ (Merc Managers only)", "What it does"], [
         ["Accept a rejected hit…", "Counts a hit the bot turned down. Billed as it would have been."],
         ["Reject an accepted hit…", "Pick the merc, then the hit, then confirm. It comes off the bill, the merc's "
@@ -304,7 +307,7 @@ blocks = [
         ["Faction perks (hosp perk) re-checked, for the faction's current war or peace state", "Hourly"],
         ["Keys health-checked", "Daily, whenever Torn rejects one, and on Re-check keys"],
     ], [0.55, 0.45]),
-    ("p", "Every deploy runs 277 automated tests first (money, boards and claims, war contracts, leader tools and "
+    ("p", "Every deploy runs more than 350 automated tests first (money, boards and claims, war contracts, leader tools and "
           "every screen); a failing test stops the deploy, so a broken bot never goes live."),
 ]
 
