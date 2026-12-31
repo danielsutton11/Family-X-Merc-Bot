@@ -546,6 +546,8 @@ class WarPanelTest extends E2eTest {
         Contract c = contracts.find(((Number) placed.get("id")).longValue()).orElseThrow();
         assertThat(c.factionTarget()).isTrue();
         assertThat(c.targetFactionId()).isEqualTo(BC);
+        assertThat(com.familyx.mercbot.contract.AttackSwitch.canSwitch(contracts.find(c.id()).orElseThrow()))
+                .as("protecting only works by hospitalizing").isFalse();
         assertThat(c.allMembersAt()).isEqualTo(warStart);
         assertThat(targetRepo.forContract(c.id())).extracting(TargetRepository.BoardTarget::tornId).containsExactly(A);
         assertThat((List<?>) web.me(user(REQ)).get("contracts")).as("shows in the strip").hasSize(1);
@@ -563,6 +565,11 @@ class WarPanelTest extends E2eTest {
         assertThat(st.get("targetMode")).isEqualTo("ALL");
         assertThat(st.get("quote")).isNotNull();
 
+        assertThat(st.get("attack")).as("starts on Mug").isEqualTo("MUG");
+        assertThat(st.get("attackChoice")).as("and can be changed").isEqualTo(true);
+        st = webRequests.update(user(REQ), mapper.createObjectNode().put("attack", "HOSPITALIZE"));
+        assertThat(st.get("attack")).isEqualTo("HOSPITALIZE");
+
         int silver = tierId("Silver");
         var body = mapper.createObjectNode().put("tierId", silver);
         body.putObject("conditions").put("status", "ONLINE").put("revivable", false).put("abroad", true).put("early", false);
@@ -577,6 +584,9 @@ class WarPanelTest extends E2eTest {
         assertThat(c.conditions().status()).isEqualTo(Choices.Status.ONLINE);
         assertThat(c.conditions().allowOverseas()).isTrue();
         assertThat(c.targetFactionId()).isEqualTo(ENEMY);
+        assertThat(c.attack()).isEqualTo(Choices.Attack.HOSPITALIZE);
+        assertThat(com.familyx.mercbot.contract.AttackSwitch.canSwitch(contracts.find(c.id()).orElseThrow()))
+                .isEqualTo("ACTIVE".equals(c.status()));
     }
 
     @Test

@@ -269,8 +269,8 @@ public final class Scenarios {
 
     /**
      * The attack type the situation decides, or null when the requester chooses: Protect Faction
-     * and Hit Me hospitalize; your war enemy before the war is mugged; a faction at war with
-     * someone else follows the posture (protect = Hospitalize, hit = Mug).
+     * and Hit Me hospitalize; a faction at war with someone else follows the posture (protect =
+     * Hospitalize, hit = Mug). Your war enemy before the war starts on Mug, changeable on the quote.
      */
     public static Attack fixedAttack(Scenario sc, boolean ownFaction, Posture posture) {
         if (sc == null) {
@@ -280,7 +280,6 @@ public final class Scenarios {
             return Attack.HOSPITALIZE;
         }
         return switch (sc) {
-            case B -> Attack.MUG;
             case G -> posture == Posture.OFFENSIVE ? Attack.MUG : Attack.HOSPITALIZE;
             default -> null;
         };

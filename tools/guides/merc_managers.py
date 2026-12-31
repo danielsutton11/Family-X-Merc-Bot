@@ -53,9 +53,8 @@ blocks = [
     ("p", "Requesters press New Contract, answer one question (Protect Faction, Attack Faction or Attack Player/s), "
           "or Hit Me for a Gold hit on themselves; they pick targets, and get a quote with everything filled in from the request defaults (Settings → "
           "Requests). Players get a hit count; factions get a start and end time. The tier and the conditions can be "
-          "changed on the quote. The attack type is fixed for Protect Faction and Hit Me (Hospitalize), your war "
-          "enemy before the war (Mug) and a faction at war with someone else (protect = Hospitalize, hit = Mug); "
-          "otherwise the requester chooses. Whether it's a personal or a faction request (which discount applies) "
+          "changed on the quote. The attack type is fixed for Protect Faction and Hit Me (Hospitalize) and a faction at war with someone else (protect = Hospitalize, hit = Mug); "
+          "otherwise the requester chooses (their war enemy before the war starts on Mug). Whether it's a personal or a faction request (which discount applies) "
           "is decided by the bot: faction for their own faction, their war enemy or Family X players."),
     ("p", "<b>Hit Me sits outside the usual process.</b> It goes live as soon as the requester accepts (no "
           "approval), gets no thread, control panel, invoice or payout, and has no faction cut. The merc who makes "
@@ -114,6 +113,10 @@ blocks = [
           "Gold discount only on Gold); hits already made stay at their tier. Open claims are kept and move with "
           "their targets to the new board, and their mercs get a DM (including whether to use Stricken). The new "
           "tier's mercs are tagged in the thread."),
+    ("p", "<b>Change attack type…</b> (Manage contract) switches a live or paused contract between Hospitalize and "
+          "Mug, for the requester, their delegates or you. Each attack is judged by the type when it started, so hits "
+          "already made still count. The price doesn't change. The contract's mercs are tagged in the thread and "
+          "claimers get a DM. Not for Hit Me or contracts that protect a faction."),
     ("table", ["Manage attacks ▾ (Merc Managers only)", "What it does"], [
         ["Accept a rejected hit…", "Counts a hit the bot turned down. Billed as it would have been."],
         ["Reject an accepted hit…", "Pick the merc, then the hit, then confirm. It comes off the bill, the merc's "

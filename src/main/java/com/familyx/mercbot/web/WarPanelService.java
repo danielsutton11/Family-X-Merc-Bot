@@ -348,6 +348,9 @@ public class WarPanelService {
             for (var child : top.asActionRow().getComponents()) {
                 if (child instanceof StringSelectMenu menu && menu.getCustomId().contains("manage")) {
                     for (var o : menu.getOptions()) {
+                        if ("attack".equals(o.getValue())) {
+                            continue; // the script has no form for it yet: Discord only
+                        }
                         Map<String, String> m = new LinkedHashMap<>();
                         m.put("value", o.getValue());
                         m.put("label", o.getLabel());

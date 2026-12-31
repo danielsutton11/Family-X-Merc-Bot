@@ -209,6 +209,19 @@ public class ControlPanelHandler implements InteractionHandler {
                                 .build()).build())
                         .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
             }
+            case "attackyes" -> {
+                InteractionHook hook = Screen.deferInPlace(event);
+                var out = attackSwitch.switchTo(c.id(), Attack.valueOf(id.arg(1)), event.getUser().getIdLong(),
+                        byName(c, event.getUser().getIdLong()));
+                if (out.ok()) {
+                    changed(c.id());
+                }
+                hook.editOriginal(new MessageEditBuilder().setReplace(true).setEmbeds(new EmbedBuilder()
+                                .setColor(out.ok() ? Panels.GOOD : Panels.WARN)
+                                .setTitle(out.ok() ? "🗡️  Attack type changed" : "❌  Not changed")
+                                .setDescription(out.message()).build()).build())
+                        .queue(m -> AutoDismiss.after(hook, AutoDismiss.REPORT));
+            }
             case "rejback" -> {
                 if (manager(event.getMember())) {
                     rejectHitScreen(c, null).show(event);
@@ -381,6 +394,7 @@ public class ControlPanelHandler implements InteractionHandler {
                     case "unoverride" -> unoverrideScreen(c, null);
                     case "accepthit" -> acceptHitScreen(c, null);
                     case "tier" -> tierScreen(c, null);
+                    case "attack" -> attackScreen(c);
                     case "rejecthit" -> manager(event.getMember()) ? rejectHitScreen(c, null)
                             : Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
                                     .setTitle("🚫  Merc Managers only")
@@ -682,7 +696,7 @@ public class ControlPanelHandler implements InteractionHandler {
         EmbedBuilder eb = new EmbedBuilder().setColor(Panels.PRIVATE).setAuthor("CONTRACT " + c.ref())
                 .setTitle("🎛️  Conditions")
                 .setDescription((notice == null ? "" : notice + "\n\n")
-                        + "Changes apply to later hits. Tier and attack type need a new contract." + Panels.GAP);
+                        + "Changes apply to later hits. Tier and attack type are changed from the Manage menu." + Panels.GAP);
         List<ActionRow> rows = new ArrayList<>();
         if (!c.mercMe()) {
             rows.add(ActionRow.of(com.familyx.mercbot.discord.ConditionMenus.who(CustomId.of("cp", "status", c.id()), k)));
@@ -1144,6 +1158,27 @@ public class ControlPanelHandler implements InteractionHandler {
                         + " when it's made with Stricken.") + " If nobody hits them within "
                         + botSettings.overrideExpiryHours() + " h, the override is removed and this thread is told.")
                 .build();
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.contract.AttackSwitch attackSwitch;
+
+    /** Only two attack types, so it asks straight away whether to change to the other one. */
+    private Screen attackScreen(Contract c) {
+        if (!com.familyx.mercbot.contract.AttackSwitch.canSwitch(c)) {
+            return Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref())
+                            .setTitle("The attack type can't be changed on this contract now").build(),
+                    ActionRow.of(Button.secondary(CustomId.of("cp", "close", c.id()), "Close")));
+        }
+        Attack to = com.familyx.mercbot.contract.AttackSwitch.other(c);
+        return Screen.of(new EmbedBuilder().setColor(Panels.WARN).setAuthor("CONTRACT " + c.ref() + " · CHANGE ATTACK TYPE")
+                        .setTitle("🗡️  Change to " + to.label + "?")
+                        .setDescription("From **" + c.attack().label + "** to **" + to.label + "**, for attacks started from "
+                                + "now on. Hits already made still count, and the price stays the same.\n\n"
+                                + "The contract's mercs are tagged in the thread, and anyone holding a claim gets a DM.")
+                        .build(),
+                ActionRow.of(Button.primary(CustomId.of("cp", "attackyes", c.id(), to.name()), "Change to " + to.label),
+                        Button.secondary(CustomId.of("cp", "close", c.id()), "Keep " + c.attack().label)));
     }
 
     private Screen tierScreen(Contract c, String notice) {

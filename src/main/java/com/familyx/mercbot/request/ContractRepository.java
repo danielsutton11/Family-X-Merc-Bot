@@ -514,6 +514,31 @@ public class ContractRepository {
         jdbc.sql("UPDATE contract SET allow_overseas = ? WHERE id = ?").params(c.allowOverseas(), id).update();
     }
 
+    /**
+     * Changes a live contract's attack type, keeping what it was until now so attacks already under
+     * way are judged by the type they started under. False if it moved on or changed meanwhile.
+     */
+    @Transactional
+    public boolean switchAttack(long id, Attack from, Attack to, boolean allowEarlyDischarge) {
+        boolean changed = jdbc.sql("""
+                        UPDATE contract SET attack_type = ?, allow_early_discharge = ?, updated_at = now()
+                        WHERE id = ? AND attack_type = ? AND status IN ('ACTIVE', 'PAUSED')""")
+                .params(to.name(), allowEarlyDischarge, id, from.name()).update() == 1;
+        if (changed) {
+            jdbc.sql("INSERT INTO contract_attack_change (contract_id, from_attack) VALUES (?, ?)")
+                    .params(id, from.name()).update();
+        }
+        return changed;
+    }
+
+    /** The attack type the contract asked for at this moment (it can change while it runs). */
+    public Attack attackAt(Contract c, Instant at) {
+        return jdbc.sql("""
+                        SELECT from_attack FROM contract_attack_change WHERE contract_id = ? AND changed_at > ?
+                        ORDER BY changed_at, id LIMIT 1""")
+                .params(c.id(), ts(at)).query(String.class).optional().map(Attack::valueOf).orElse(c.attack());
+    }
+
     /** A new start for a contract that hasn't started yet. */
     public void updateStart(long id, Instant start) {
         jdbc.sql("UPDATE contract SET starts_at = ?, updated_at = now() WHERE id = ?").params(ts(start), id).update();

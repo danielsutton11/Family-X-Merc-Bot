@@ -781,7 +781,7 @@ public class RequestHandler implements InteractionHandler {
             }
             rows.add(ActionRow.of(tier.build()));
             if (service.fixedAttack(d) == null) {
-                // Only where the situation leaves it open (Attack Faction with no war, Attack Player/s).
+                // Only where the situation leaves it open (Attack Faction with no war or your war enemy, Attack Player/s).
                 rows.add(ActionRow.of(StringSelectMenu.create(CustomId.of("req", "attack"))
                         .addOption("Attack: Hospitalize", Attack.HOSPITALIZE.name(), "Put targets in hospital", Emoji.fromUnicode("🏥"))
                         .addOption("Attack: Mug", Attack.MUG.name(), "Keep war targets in rotation, or just mug", Emoji.fromUnicode("💸"))

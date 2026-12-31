@@ -99,7 +99,7 @@ public class FeedRepair {
     /** The accepted hit this rejected line was posted for, if it has been accepted since. */
     Optional<Accepted> acceptedAt(String ref, long targetTornId, Instant posted) {
         return jdbc.sql("""
-                        SELECT t.name AS tier, h.downgrade_reason, h.hosp_seconds, h.joiners, c.attack_type
+                        SELECT t.name AS tier, h.downgrade_reason, h.hosp_seconds, h.joiners, h.result
                         FROM hit h
                         JOIN contract_target ct ON ct.id = h.contract_target_id
                         JOIN contract c ON c.id = ct.contract_id
@@ -110,7 +110,7 @@ public class FeedRepair {
                 .params(ref, targetTornId, ts(posted.minus(MATCH)), ts(posted.plus(MATCH)), ts(posted))
                 .query((rs, n) -> new Accepted(rs.getString("tier"), rs.getString("downgrade_reason"),
                         (Integer) rs.getObject("hosp_seconds"), rs.getInt("joiners"),
-                        "MUG".equals(rs.getString("attack_type"))))
+                        "Mugged".equalsIgnoreCase(rs.getString("result"))))
                 .optional();
     }
 

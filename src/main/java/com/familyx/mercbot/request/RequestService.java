@@ -426,6 +426,16 @@ public class RequestService {
         if (picked == Scenarios.Scenario.G && d.posture == null) {
             d.posture = Choices.Posture.DEFENSIVE;
         }
+        if (d.quotedAt == null && picked == Scenarios.Scenario.B && !d.chosenInStep1.contains("attack")) {
+            // Your war enemy before the war: the default (Mug) until the requester picks something else.
+            Choices.Attack start = settings.requestDefaults(Scenarios.Key.B).attack();
+            if (d.attack != start) {
+                d.attack = start;
+                d.conditions = null;
+                situation = new Scenarios.Situation(d.mercMe ? null : d.forTarget, d.mercMe, d.factionId, myWar, targetWar,
+                        d.attack, d.posture);
+            }
+        }
         Choices.Attack fixed = fixedAttack(d, picked);
         if (fixed != null && d.attack != fixed) {
             d.attack = fixed; // the situation decides it: back to that attack type's defaults

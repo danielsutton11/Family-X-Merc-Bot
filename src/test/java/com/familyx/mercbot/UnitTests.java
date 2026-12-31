@@ -272,9 +272,9 @@ class UnitTests {
         assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.A, true, null)); // Protect Faction
         assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.D, true, null));
         assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.F, false, null)); // Hit Me
-        assertEquals(mug, Scenarios.fixedAttack(Scenarios.Scenario.B, false, null)); // your war enemy before the war
         assertEquals(hosp, Scenarios.fixedAttack(Scenarios.Scenario.G, false, Choices.Posture.DEFENSIVE));
         assertEquals(mug, Scenarios.fixedAttack(Scenarios.Scenario.G, false, Choices.Posture.OFFENSIVE));
+        assertNull(Scenarios.fixedAttack(Scenarios.Scenario.B, false, null)); // your war enemy before the war: starts on Mug
         // The requester chooses: another faction with no war, players, the enemy once the war's on
         assertNull(Scenarios.fixedAttack(Scenarios.Scenario.E, false, null));
         assertNull(Scenarios.fixedAttack(Scenarios.Scenario.C, false, null));

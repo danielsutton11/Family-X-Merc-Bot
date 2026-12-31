@@ -271,7 +271,7 @@ public class HitService {
         if (HitRules.ownFaction(c.factionTarget(), c.targetFactionId(), f.attackerFactionId())) {
             return HitRules.OWN_FACTION;
         }
-        boolean wantHosp = c.attack() == Attack.HOSPITALIZE;
+        boolean wantHosp = contracts.attackAt(c, f.started()) == Attack.HOSPITALIZE;
         if (wantHosp ? !"Hospitalized".equalsIgnoreCase(f.result()) : !"Mugged".equalsIgnoreCase(f.result())) {
             return "wrong result for the attack type";
         }
@@ -451,7 +451,7 @@ public class HitService {
             }
         }
         int n = contracts.targetCount(c.id());
-        String verb = c.attack() == Attack.MUG ? "mugged" : "hospitalized";
+        String verb = "Mugged".equalsIgnoreCase(f.result()) ? "mugged" : "hospitalized";
         int joiners = mercJoiners.size() + others;
         var progress = hits.breakdown(c.id());
         feed.post(c, "✅ **" + c.ref() + " · " + feed.targetName(c, n) + "** · " + target + " [" + f.defenderId() + "] "
@@ -480,7 +480,7 @@ public class HitService {
     private net.dv8tion.jda.api.entities.MessageEmbed acceptedEmbed(Contract c, TornAttack f, String target, Tier billed,
                                                                     Tier contractTier, String downgrade, long amount,
                                                                     Share s, Integer hosp) {
-        String verb = c.attack() == Attack.MUG ? "mugged" : "hospitalized";
+        String verb = "Mugged".equalsIgnoreCase(f.result()) ? "mugged" : "hospitalized";
         String why = switch (s.role()) {
             case STARTER -> s.pct().compareTo(java.math.BigDecimal.valueOf(100)) >= 0 ? "100% · solo"
                     : pct(s) + " · started the fight";
@@ -507,7 +507,7 @@ public class HitService {
         eb.addField(Panels.tierIcon(billed) + "  Billed", billed.name() + "\n-# " + Money.full(amount)
                         + (discounted ? " (" + c.discountPct().stripTrailingZeros().toPlainString() + "% off)" : ""), true)
                 .addField("💰  Your share", Money.full(s.amount()) + "\n-# " + why, true)
-                .addField(c.attack() == Attack.MUG ? "💸  Mugged" : "🏥  Hospital",
+                .addField("Mugged".equalsIgnoreCase(f.result()) ? "💸  Mugged" : "🏥  Hospital",
                         (hosp == null ? "–" : duration(hosp)) + "\n-# " + TIME.format(f.started()) + " TCT", true)
                 .addField("", "-# Pending until the requester pays · [Attack log ↗](" + ATTACK_LOG + f.code() + ")",
                         false);
@@ -543,10 +543,10 @@ public class HitService {
                 + name(starter.name(), starter.tornId()) + "** · rejected\n-# " + reason);
     }
 
-    private static String explain(String reason, Contract c, TornAttack f) {
+    private String explain(String reason, Contract c, TornAttack f) {
         return switch (reason) {
             case "wrong result for the attack type" -> "This contract needs a "
-                    + (c.attack() == Attack.MUG ? "mug" : "hospitalization") + ", but the result was **" + f.result() + "**.";
+                    + (contracts.attackAt(c, f.started()) == Attack.MUG ? "mug" : "hospitalization") + ", but the result was **" + f.result() + "**.";
             case "status condition not met" -> "The target didn't meet the contract's status condition (**"
                     + c.conditions().statusLabel() + "**) when you attacked.";
             case "target revivable" -> "The target was **revivable**, and this contract skips revivable targets.";

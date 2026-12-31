@@ -788,6 +788,10 @@ public class ControlPanelService {
                     manage.addOption("Change tier…", "tier", "Hits from now on at the new tier's price",
                             Emoji.fromUnicode("🔀"));
                 }
+                if (AttackSwitch.canSwitch(c)) {
+                    manage.addOption("Change attack type…", "attack", "Hospitalize or Mug, for hits from now on",
+                            Emoji.fromUnicode("🗡️"));
+                }
                 if (!c.mercMe()) {
                     manage.addOption("Delegate control…", "delegate", "Share control with members of your faction",
                             Emoji.fromUnicode("🤝"));

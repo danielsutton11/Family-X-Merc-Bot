@@ -56,7 +56,7 @@ blocks = [
     ("p", "Each tier channel has a board that edits itself, over three messages of up to 10 targets each; past "
           "30, <b>See the other …</b> pages through the rest privately. Each row shows the target (click the name "
           "to open their Torn profile), level, a battle-stats estimate, the attack type (Hospitalize, or Mug in "
-          "bold: finish with the matching option or the hit doesn't count), the contract and an Attack ↗ button "
+          "bold: finish with the matching option or the hit doesn't count; it can change mid-contract, and the thread tags you), the contract and an Attack ↗ button "
           "that opens Torn's attack page. A hint line helps where it matters:"),
     ("table", ["Hint", "Meaning"], [
         ["Online now / Away 42m", "How the target stands against the contract's status condition"],

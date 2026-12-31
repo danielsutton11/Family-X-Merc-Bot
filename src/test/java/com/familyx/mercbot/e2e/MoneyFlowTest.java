@@ -991,6 +991,47 @@ class MoneyFlowTest extends E2eTest {
                 .as("already Silver").isFalse();
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.familyx.mercbot.contract.AttackSwitch attackSwitch;
+
+    @Test
+    void anAttackTypeChangeJudgesEachHitByWhenItStarted() {
+        Contract c = gold(3, TAMSIN);
+        boardService.refresh();
+        long row = one("SELECT id FROM contract_target WHERE contract_id = ?", Long.class, c.id());
+        jdbc.sql("UPDATE contract_target SET last_state = 'Okay', status_until = NULL WHERE id = ?").param(row).update();
+        jdbc.sql("INSERT INTO claim (contract_target_id, merc_id) VALUES (?, ?)").params(row, SHADE).update();
+        var mug = com.familyx.mercbot.request.Choices.Attack.MUG;
+        var out = attackSwitch.switchTo(c.id(), mug, LEADER_DISCORD, "A leader");
+        assertThat(out.ok()).as(out.message()).isTrue();
+        assertThat(reload(c).attack()).isEqualTo(mug);
+        assertThat(reload(c).conditions().allowEarlyDischarge()).isFalse();
+        assertThat(one("SELECT outcome IS NULL FROM claim", Boolean.class)).as("claim kept").isTrue();
+        assertThat(dms.to(SHADE_D, "now a Mug target")).as("claimer told").hasSize(1);
+        assertThat(count("SELECT count(*) FROM audit_event WHERE action = 'CONTRACT_ATTACK_CHANGED'")).isEqualTo(1);
+        assertThat(attackSwitch.switchTo(c.id(), mug, LEADER_DISCORD, "A leader").ok()).as("already Mug").isFalse();
+        jdbc.sql("DELETE FROM claim").update();
+        // The change was 10 minutes ago; the log is only read now
+        jdbc.sql("UPDATE contract_attack_change SET changed_at = now() - interval '10 minutes'").update();
+        hosp(VEXA, CAPX, TAMSIN, T20); // before the change: still counts
+        Instant after = Instant.now().minus(Duration.ofMinutes(5));
+        torn.attack(CAPX, VEXA, TAMSIN, "Hospitalized", after, after.plusSeconds(20), true, null);
+        torn.attack(CAPX, VEXA, TAMSIN, "Mugged", after.plusSeconds(60), after.plusSeconds(80), true, null);
+        pollAttacks();
+        assertThat(rows("SELECT result, accepted, reject_reason FROM hit ORDER BY started"))
+                .extracting(r -> r.get("result"), r -> r.get("accepted"), r -> r.get("reject_reason"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Hospitalized", true, null),
+                        org.assertj.core.groups.Tuple.tuple("Hospitalized", false, "wrong result for the attack type"),
+                        org.assertj.core.groups.Tuple.tuple("Mugged", true, null));
+        // And back again
+        assertThat(attackSwitch.switchTo(c.id(), com.familyx.mercbot.request.Choices.Attack.HOSPITALIZE, LEADER_DISCORD,
+                "A leader").ok()).isTrue();
+        assertThat(contracts.attackAt(reload(c), T20)).isEqualTo(com.familyx.mercbot.request.Choices.Attack.HOSPITALIZE);
+        assertThat(contracts.attackAt(reload(c), after)).isEqualTo(mug);
+        assertThat(contracts.attackAt(reload(c), Instant.now().plusSeconds(5)))
+                .isEqualTo(com.familyx.mercbot.request.Choices.Attack.HOSPITALIZE);
+    }
+
     @Test
     void aStrickenOverrideOnASilverContractIsBilledAtGoldOnlyWithStricken() {
         Contract c = live(placeHits(REQ_D, "Silver", 1, TAMSIN, GRIMLY));

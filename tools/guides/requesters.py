@@ -67,15 +67,15 @@ blocks = [
     ("table", ["On the quote", "What it does"], [
         ["Tier ▾", "<b>Bronze</b>, <b>Silver</b> or <b>Gold</b>: the service level. Higher tiers mean stronger "
                    "mercs and longer hospital times, at a higher price. Help explains each one."],
-        ["Attack ▾", "<b>Hospitalize</b> or <b>Mug</b>. Only shown for Attack Faction with no war and for Attack "
-                     "Player/s; everywhere else it's decided for you (below)."],
+        ["Attack ▾", "<b>Hospitalize</b> or <b>Mug</b>. Shown for Attack Player/s, and for Attack Faction with no "
+                     "war or against your own war enemy; everywhere else it's decided for you (below)."],
         ["Protect them / Hit them ▾", "Only for a faction at war with someone else: protect them during their war "
                                       "(Hospitalize), or hit them before it (Mug)."],
         ["Conditions", "The conditions (below), and the times or hits."],
         ["Accept · Back · Cancel", "Accept places the contract. Back goes to the previous step."],
     ], [0.3, 0.7]),
-    ("p", "The attack type is fixed for Protect Faction and Hit Me (Hospitalize), and for your war enemy before the "
-          "war (Mug)."),
+    ("p", "The attack type is fixed for Protect Faction and Hit Me (Hospitalize). Your war enemy before the war starts "
+          "on Mug, and you can change it. You can also change it once the contract is running."),
     ("h2", "Conditions"),
     ("p", "These decide which hits count. Players they rule out are hidden from the mercs, and hits on them are "
           "never billed."),
@@ -127,11 +127,15 @@ blocks = [
                             "After Start), then the member lists for the Selected options, then <b>Save</b>. Price "
                             "and discount don't change."],
         ["Change conditions", "Status, revivable, early discharge, players abroad, hit count or end time. Applies "
-                              "to later hits, with no approval needed. The attack type needs a new contract."],
+                              "to later hits, with no approval needed."],
         ["Change tier…", "Move a live or paused contract to another tier. Hits from then on are billed at the new "
                          "tier's current price (your discount only applies on Gold); hits already made stay at the "
                          "tier they were made under. The targets move to the new tier's board and its mercs are "
                          "tagged in your thread. Not for Hit Me."],
+        ["Change attack type…", "Switch a live or paused contract between Hospitalize and Mug. Attacks started from "
+                                "then on have to match the new type; hits already made still count and the price stays "
+                                "the same. Its mercs are tagged in your thread. Not for Hit Me or contracts that "
+                                "protect a faction."],
         ["Change start time", "Only before the contract starts. Enter a new start (TCT, e.g. 12/12/2026 18:00), or "
                               "<b>now</b>. It has to be before the end time, if there is one. Once it's started, use "
                               "Pause instead."],

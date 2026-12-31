@@ -116,8 +116,8 @@ public class Panels {
                 + "quote and accept. Everything on it is filled in for you.\n**Hit Me** goes straight to a quote: "
                 + "Gold, one hit on you.", false);
         eb.addField("🗡️  Attack types", "**Hospitalize** puts targets in hospital. **Mug** keeps war targets in rotation. "
-                + "Protect Faction and Hit Me always hospitalize, and your war enemy before the war is mugged; otherwise "
-                + "you choose on the quote.", false);
+                + "Protect Faction and Hit Me always hospitalize; otherwise you choose on the quote. Your war enemy before "
+                + "the war starts on Mug. You can change it later from your contract's Manage menu.", false);
         eb.addField("⏱️  How long", "Players get a set number of hits each. Factions are hit whenever possible "
                 + "between a start and end time (48 hours by default; war contracts start an hour before the war).", false);
         eb.addField("🎛️  Conditions", "Status (online or away), revivable, early discharge and players abroad. "
@@ -144,6 +144,7 @@ public class Panels {
                         + "👥 **Choose members** · faction targets: everyone, or only the ones you pick\n"
                         + "🎛️ **Change conditions** · status, revivable, early discharge, abroad, hits or end time\n"
                         + "🕒 **Change start time** · only before it starts\n"
+                        + "🗡️ **Change attack type** · Hospitalize or Mug, for hits from now on\n"
                         + "✅ **Accept a rejected hit** · count a hit the bot turned down\n"
                         + "🤝 **Delegate control** · let faction members use this panel; you still pay\n"
                         + "⏹️ **End now** · close it; the invoice follows a few minutes later\n"
