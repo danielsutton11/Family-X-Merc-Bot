@@ -909,6 +909,19 @@ class UnitTests {
     }
 
     @Test
+    void anAttackStartedJustBeforeTheAwayTimeCountsIfItEndsAfterIt() {
+        // Last action 11:40, away 20+: ready at 12:00:00
+        var t = awayFor(20, 20, "Okay", null);
+        Instant ready = Instant.parse("2026-12-11T12:00:00Z");
+        assertEquals(true, BoardRules.awayByTheEnd(t, ready.minusSeconds(3), ready.plusSeconds(6)));
+        assertEquals(true, BoardRules.awayByTheEnd(t, ready.minusSeconds(3), ready));
+        assertEquals(false, BoardRules.awayByTheEnd(t, ready.minusSeconds(30), ready.minusSeconds(1)));
+        assertEquals(false, BoardRules.awayByTheEnd(t, ready.minusSeconds(3), null));
+        // They did something after the attack started
+        assertEquals(false, BoardRules.awayByTheEnd(t, ready.minusSeconds(1300), ready.plusSeconds(6)));
+    }
+
+    @Test
     void comingOutAlsoCountsAwayTimeAndContractsAboutToStart() {
         Instant now = Instant.parse("2026-12-11T12:00:00Z");
         var window = java.time.Duration.ofMinutes(15);

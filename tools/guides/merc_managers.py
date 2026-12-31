@@ -79,7 +79,8 @@ blocks = [
         "and they can't claim its targets. They're listed in a separate own-faction file with the invoice, so the "
         "faction can settle them inside if it wants. Player contracts and Hit Me aren't affected.",
         "The board keeps a record of how each target stood (for example away 30+ minutes, abroad, revivable) for "
-        "7 days. Hits the bot only reads later are judged on how the target stood when the attack started. If the "
+        "7 days. Hits the bot only reads later are judged on how the target stood when the attack started. On an \"only if away\" contract, an attack "
+        "started slightly early also counts if the target reached the away time before it ended. If the "
         "board wasn't watching the target then (the bot was restarting, for example), the hit is rejected with "
         "<b>no record of the target's status at the time</b>, for you to check and accept if it's right.",
     ]),

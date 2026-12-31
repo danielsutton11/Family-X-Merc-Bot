@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -276,6 +277,60 @@ class ContractChangesTest extends E2eTest {
         assertThat(rows("SELECT accepted, reject_reason FROM hit")).singleElement()
                 .satisfies(r -> assertThat(r).containsEntry("accepted", false)
                         .containsEntry("reject_reason", "status condition not met"));
+    }
+
+    /** C-0025, 31 Dec: started 3 s before the target had been away 20 minutes, ended 6 s after. */
+    @Test
+    void aHitStartedJustBeforeTheAwayTimeCountsIfItEndedAfterIt() {
+        assertThat(awayHit("AWAY", 3, 0, "Offline", 1200)).containsEntry("accepted", true);
+    }
+
+    @Test
+    void aHitOverBeforeTheAwayTimeIsStillRejected() {
+        assertThat(awayHit("AWAY", 60, 0, "Offline", 1200)).containsEntry("accepted", false)
+                .containsEntry("reject_reason", "status condition not met");
+    }
+
+    @Test
+    void aTargetWhoWasOnlineIsStillRejected() {
+        assertThat(awayHit("AWAY", 3, 0, "Online", 0)).containsEntry("accepted", false);
+    }
+
+    @Test
+    void theBoardsRecordDecidesOnceTheTargetHasActedAgain() {
+        // Their last action is now after the attack, but the board had them back on it before it ended
+        assertThat(awayHit("AWAY", 3, 5, "Online", -60)).containsEntry("accepted", true);
+    }
+
+    @Test
+    void anOnlyOnlineContractIsUnchanged() {
+        assertThat(awayHit("ONLINE", 3, 0, "Offline", 1200)).containsEntry("accepted", false);
+    }
+
+    /**
+     * One 30-second hit started {@code early} seconds before the away time was reached, 20 minutes ago.
+     * {@code shownAfter}: the board saw them hittable that many seconds after it was reached (0: never).
+     * {@code awayFor}: how long before then their last action (as last read) was.
+     */
+    private Map<String, Object> awayHit(String status, int early, int shownAfter, String lastStatus, int awayFor) {
+        Contract c = liveFor(Duration.ofHours(1));
+        assumeBoardWatched = false;
+        jdbc.sql("UPDATE contract SET status_condition = ?, away_minutes = 20 WHERE id = ?").params(status, c.id()).update();
+        long row = ((Number) rows("SELECT id FROM contract_target WHERE contract_id = ? AND target_torn_id = ?", c.id(), A)
+                .getFirst().get("id")).longValue();
+        Instant ready = Instant.now().minus(Duration.ofMinutes(20)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var ts = java.sql.Timestamp.from(ready.plusSeconds(shownAfter == 0 ? 600 : shownAfter));
+        jdbc.sql("INSERT INTO target_verdict (target_id, verdict, from_at, seen_until) VALUES (?, ?, ?, ?), (?, 'SHOW', ?, now())")
+                .params(row, "ONLINE".equals(status) ? "HIDDEN_OFFLINE" : "HIDDEN_ONLINE",
+                        java.sql.Timestamp.from(ready.minusSeconds(600)), ts, row, ts).update();
+        jdbc.sql("UPDATE contract_target SET last_state = 'Okay', last_action_at = ?, last_action_status = ? WHERE id = ?")
+                .params(java.sql.Timestamp.from(ready.minusSeconds(awayFor)), lastStatus, row).update();
+        hosp(2100002, MEDX, A, ready.minusSeconds(early));
+        pollAttacks();
+        attackPoller.reread();
+        var hits = rows("SELECT accepted, reject_reason FROM hit");
+        assertThat(hits).hasSize(1);
+        return hits.getFirst();
     }
 
     @Test

@@ -297,6 +297,10 @@ public class HitService {
         Optional<com.familyx.mercbot.board.BoardRules.Verdict> at = stoppedButCounts ? Optional.empty()
                 : boards.verdictAt(r.id(), f.started());
         if (at.isPresent()) {
+            // Started a moment too early on an "only if away" contract, but away long enough when it ended.
+            if (at.get() == com.familyx.mercbot.board.BoardRules.Verdict.HIDDEN_ONLINE && awayWhenItEnded(r, f)) {
+                return null;
+            }
             return HitRules.rejectReason(at, r.hasOverride());
         }
         if (!stoppedButCounts && !r.hasOverride()) {
@@ -312,6 +316,13 @@ public class HitService {
             return "target had early discharge";
         }
         return null;
+    }
+
+    /** From the target's last action, or (once that has moved on) from how the board saw them when it ended. */
+    private boolean awayWhenItEnded(BoardTarget r, TornAttack f) {
+        return com.familyx.mercbot.board.BoardRules.awayByTheEnd(r, f.started(), f.ended())
+                || r.conditions().status() == com.familyx.mercbot.request.Choices.Status.AWAY && f.ended() != null
+                && boards.verdictAt(r.id(), f.ended()).filter(v -> v == com.familyx.mercbot.board.BoardRules.Verdict.SHOW).isPresent();
     }
 
     // ------------------------------------------------------------------ accepted

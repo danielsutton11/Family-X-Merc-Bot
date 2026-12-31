@@ -113,6 +113,18 @@ public final class BoardRules {
         return Verdict.SHOW;
     }
 
+    /**
+     * On an "only if away" contract: an attack started just before the target had been away long
+     * enough, but over once they had (as a start just before the contract's own start counts). Not
+     * when they were online, or did anything after the attack started. Judged on their last action
+     * as last read; one read after the attack says nothing about it, so that's false.
+     */
+    public static boolean awayByTheEnd(BoardTarget t, Instant started, Instant ended) {
+        return ended != null && t.conditions().status() == Status.AWAY && t.lastActionAt() != null
+                && !"Online".equalsIgnoreCase(t.lastActionStatus()) && !t.lastActionAt().isAfter(started)
+                && !t.lastActionAt().plus(Duration.ofMinutes(t.conditions().awayMinutes())).isAfter(ended);
+    }
+
     /** War lock after leaving hospital during a ranked war (scope doc 7.2). */
     private static volatile Duration warLock = Duration.ofSeconds(60);
 
