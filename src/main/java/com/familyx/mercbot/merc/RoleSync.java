@@ -64,6 +64,25 @@ public class RoleSync {
         this.settings = settings;
     }
 
+    /** Someone was just given these tiers' roles. */
+    public record TierGained(long discordId, Set<Integer> tierIds) { }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher events;
+
+    /** Discord ids of every merc who should hold this tier, from the database (the bot keeps no member cache). */
+    public Set<Long> holders(int tierId) {
+        List<Tier> active = tiers.findActive();
+        Map<Long, Set<Integer>> optOuts = mercs.allOptedOut();
+        Set<Long> out = new HashSet<>();
+        for (Merc m : mercs.findActive()) {
+            if (tiersFor(m, active, optOuts.getOrDefault(m.tornId(), Set.of())).contains(tierId)) {
+                out.add(m.discordId());
+            }
+        }
+        return out;
+    }
+
     /** The facts eligibility is decided on. */
     public Eligibility.Facts facts(Merc m) {
         return new Eligibility.Facts(m.meritsOk(), perks.has(m.factionId()), m.strickenActive(),
@@ -132,6 +151,11 @@ public class RoleSync {
         remove.removeIf(r -> !member.getRoles().contains(r));
         if (!add.isEmpty() || !remove.isEmpty()) {
             guild.modifyMemberRoles(member, add, remove).complete();
+        }
+        if (!gained.isEmpty() && events != null) {
+            Set<Integer> ids = new HashSet<>();
+            active.stream().filter(t -> gained.contains(t.name())).forEach(t -> ids.add(t.id()));
+            events.publishEvent(new TierGained(m.discordId(), ids)); // they join the tier's contracts thread now
         }
         return new Result(gained, lost, held);
     }

@@ -336,48 +336,89 @@ public class ControlPanelService {
                 .forEach(m -> m.delete().queue(null, ignored -> { })));
     }
 
-    /** How often the tier role is tagged again, so mercs who joined the tier since are added. */
+    /** How often each thread is checked for mercs of its tier who aren't in it. */
     static final java.time.Duration TIER_MEMBERS_EVERY = java.time.Duration.ofHours(1);
-    private final Map<Integer, Instant> tierMembersAdded = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Someone who couldn't be added (or left the thread) isn't tagged again for this long. */
+    static final java.time.Duration TIER_MEMBER_RETRY = java.time.Duration.ofHours(24);
+    /** Mercs tagged in one message. */
+    private static final int TAGS_PER_MESSAGE = 50;
+    private final Map<Integer, Instant> tierMembersChecked = new java.util.concurrent.ConcurrentHashMap<>();
+    /** By thread: who was tagged to join it, and when. */
+    private final Map<Long, Map<Long, Instant>> tierMembersTagged = new java.util.concurrent.ConcurrentHashMap<>();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.familyx.mercbot.merc.RoleSync roleSync;
 
     /**
      * Makes the tier's mercs members of its thread, so it stays in their channel list (as contract
-     * threads do): a silent tag of the tier role adds everyone in it, with no "added" lines and no
-     * notification. The tag is deleted a few seconds later.
+     * threads do). Who's in the tier comes from the database: the bot keeps no member cache, so asking
+     * Discord's role for its members finds nobody.
      */
     private void addTierMembers(net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel thread,
                                 TierRepository.Tier tier) {
-        if (tier.roleId() == null) {
+        if (roleSync == null || tier.roleId() == null) {
             return;
         }
-        Instant last = tierMembersAdded.get(tier.id());
+        Instant last = tierMembersChecked.get(tier.id());
         if (last != null && last.isAfter(Instant.now().minus(TIER_MEMBERS_EVERY))) {
             return;
         }
-        tierMembersAdded.put(tier.id(), Instant.now());
-        var role = thread.getGuild().getRoleById(tier.roleId());
-        if (role == null) {
-            return;
-        }
-        java.util.Set<Long> inTier = thread.getGuild().getMembersWithRoles(role).stream()
-                .filter(m -> !m.getUser().isBot()).map(net.dv8tion.jda.api.entities.Member::getIdLong)
-                .collect(java.util.stream.Collectors.toSet());
+        tierMembersChecked.put(tier.id(), Instant.now());
+        java.util.Set<Long> inTier = roleSync.holders(tier.id());
         if (inTier.isEmpty()) {
             return;
         }
-        // Only tag when someone in the tier isn't in the thread yet (new to the tier, or the thread is new).
-        thread.retrieveThreadMembers().queue(members -> {
-            java.util.Set<Long> joined = members.stream().map(net.dv8tion.jda.api.entities.ThreadMember::getIdLong)
-                    .collect(java.util.stream.Collectors.toSet());
-            if (joined.containsAll(inTier)) {
-                return;
-            }
-            thread.sendMessage("<@&" + tier.roleId() + ">")
-                    .setAllowedMentions(java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.ROLE))
+        thread.retrieveThreadMembers().queue(members -> addToThread(thread, missing(inTier, members.stream()
+                        .map(net.dv8tion.jda.api.entities.ThreadMember::getIdLong).collect(java.util.stream.Collectors.toSet()),
+                        tierMembersTagged.getOrDefault(thread.getIdLong(), Map.of()), Instant.now())),
+                e -> log.info("Couldn't read the {} contracts thread's members: {}", tier.name(), e.getMessage()));
+    }
+
+    /** Who should be in the thread but isn't, leaving out anyone tagged for it within {@link #TIER_MEMBER_RETRY}. */
+    static List<Long> missing(java.util.Set<Long> inTier, java.util.Set<Long> joined, Map<Long, Instant> tagged, Instant now) {
+        return inTier.stream().filter(id -> !joined.contains(id))
+                .filter(id -> tagged.get(id) == null || !tagged.get(id).isAfter(now.minus(TIER_MEMBER_RETRY)))
+                .sorted().toList();
+    }
+
+    /**
+     * Adds these people to a thread with a silent tag: no "added" lines and no notification. The tag is
+     * deleted a few seconds later.
+     */
+    private void addToThread(net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel thread, List<Long> people) {
+        Map<Long, Instant> tagged = tierMembersTagged.computeIfAbsent(thread.getIdLong(),
+                k -> new java.util.concurrent.ConcurrentHashMap<>());
+        for (int i = 0; i < people.size(); i += TAGS_PER_MESSAGE) {
+            List<Long> some = people.subList(i, Math.min(i + TAGS_PER_MESSAGE, people.size()));
+            some.forEach(id -> tagged.put(id, Instant.now()));
+            thread.sendMessage(some.stream().map(id -> "<@" + id + ">").collect(java.util.stream.Collectors.joining(" ")))
+                    .setAllowedMentions(java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.USER))
                     .setSuppressedNotifications(true)
                     .queue(m -> m.delete().queueAfter(5, java.util.concurrent.TimeUnit.SECONDS, null, ignored -> { }),
-                            e -> log.info("Couldn't add the {} mercs to their contracts thread: {}", tier.name(), e.getMessage()));
-        }, e -> log.info("Couldn't read the {} contracts thread's members: {}", tier.name(), e.getMessage()));
+                            e -> {
+                                some.forEach(tagged::remove); // try again at the next check
+                                log.info("Couldn't add mercs to thread {}: {}", thread.getIdLong(), e.getMessage());
+                            });
+        }
+    }
+
+    /** A merc just got a tier's role: into its contracts thread straight away (the hourly check catches the rest). */
+    @org.springframework.context.event.EventListener
+    public void tierGained(com.familyx.mercbot.merc.RoleSync.TierGained e) {
+        JDA api = jda.getIfAvailable();
+        if (api == null || tierCards == null) {
+            return;
+        }
+        for (int tierId : e.tierIds()) {
+            try {
+                Long id = tierCards.thread(tierId).orElse(null);
+                var thread = id == null ? null : api.getThreadChannelById(id);
+                if (thread != null && !thread.isArchived()) {
+                    addToThread(thread, List.of(e.discordId()));
+                }
+            } catch (Exception ex) {
+                log.info("Couldn't add a new merc to tier {}'s contracts thread: {}", tierId, ex.getMessage());
+            }
+        }
     }
 
     /** The tier's thread: from the cache, reopened if Discord archived it, or made afresh. */
@@ -407,6 +448,7 @@ public class ControlPanelService {
                 .setAutoArchiveDuration(net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel.AutoArchiveDuration.TIME_1_WEEK)
                 .complete();
         tierCards.setThread(tier.id(), made.getIdLong());
+        tierMembersChecked.remove(tier.id()); // new: everyone needs adding now
         return made;
     }
 
