@@ -160,7 +160,8 @@ public class ContractStops {
                     .setAuthor("CONTRACT " + c.ref() + " · " + (ended ? "ENDED" : "PAUSED"))
                     .setTitle((ended ? "⏹️  " : "⏸️  ") + c.ref() + " · " + title + " was " + (ended ? "ended" : "paused")
                             + " by " + by)
-                    .setDescription("Your claim on **" + target + "** still stands. Hit as planned: " + lock + ".\n-# "
+                    .setDescription("Your claim on **" + target + "** still stands, so your hit will still count, even if you "
+                            + "don't see this until after you've attacked: " + lock + ".\n-# "
                             + (ended ? "Nobody else can hit this target now it's ended."
                             : "Nobody else can hit this target while it's paused."))
                     .build());

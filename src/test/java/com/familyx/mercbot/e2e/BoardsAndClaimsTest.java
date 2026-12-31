@@ -444,9 +444,19 @@ class BoardsAndClaimsTest extends E2eTest {
     void contractEndingByItselfTellsTheClaimer() {
         Contract c = comingUp(TAMSIN);
         claims.claim(VEXA_D, rowId(c, TAMSIN));
-        jdbc.sql("UPDATE contract SET status = 'COMPLETED', ended_at = now() WHERE id = ?").param(c.id()).update();
+        jdbc.sql("UPDATE contract SET status = 'COMPLETED', ended_at = now(), ends_at = now() WHERE id = ?").param(c.id()).update();
         boards.refresh();
         assertThat(dms.to(VEXA_D, "has ended.")).hasSize(1);
+    }
+
+    @Test
+    void contractEndedByHandSaysAHitAlreadyStartedStillCounts() {
+        Contract c = comingUp(TAMSIN);
+        claims.claim(VEXA_D, rowId(c, TAMSIN));
+        jdbc.sql("UPDATE contract SET status = 'ENDED', ended_at = now() WHERE id = ?").param(c.id()).update();
+        boards.refresh();
+        assertThat(dms.to(VEXA_D, "it still counts")).hasSize(1);
+        assertThat(dms.to(VEXA_D, "it won't count")).isEmpty();
     }
 
     @Test

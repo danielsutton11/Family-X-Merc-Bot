@@ -85,7 +85,7 @@ class PauseAndEndTest extends E2eTest {
         assertThat(live).startsWith("1 claim still live until");
         boards.refresh();
         assertThat(count("SELECT count(*) FROM claim WHERE outcome IS NULL AND kept_after_stop")).as("kept").isEqualTo(1);
-        assertThat(dms.to(VEXA_D, "still stands")).hasSize(1);
+        assertThat(dms.to(VEXA_D, "your hit will still count")).hasSize(1);
         verify(pings).withdraw(c.id());
         verify(pings).stopped(any(), eq(c.ref()), any(), eq(false), any(), contains("1 claim still live"));
 
@@ -149,7 +149,7 @@ class PauseAndEndTest extends E2eTest {
         placedAgo(c, Duration.ofMinutes(30));
         claims.claim(VEXA_D, rowId(c, TAMSIN));
         assertThat(end(c)).startsWith("1 claim still live");
-        assertThat(dms.to(VEXA_D, "still stands")).hasSize(1);
+        assertThat(dms.to(VEXA_D, "your hit will still count")).hasSize(1);
 
         // Ended 12 minutes ago; Vexa hit inside her lock, a minute after the end.
         endedAgo(c, Duration.ofMinutes(12));

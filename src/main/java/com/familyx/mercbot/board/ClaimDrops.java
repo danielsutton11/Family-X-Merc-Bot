@@ -35,6 +35,8 @@ public class ClaimDrops {
         ACTIVE("came online"), OFFLINE("went offline"), REVIVABLE("became revivable"),
         EARLY_DISCHARGE("early discharge"), ABROAD("went abroad"), HOSPITAL("back in hospital or jail"),
         NOT_AT_START("not hittable at the start"), REMOVED("taken off the contract"), ENDED("contract ended"),
+        /** Ended by hand, before its end time: hits started just after still count. */
+        STOPPED("contract ended"),
         PAUSED("contract paused"), UNAVAILABLE("can't be attacked"), CLAIMS_OFF("claims switched off"),
         /** Told once the attack log has been read. */
         HIT("hit by someone else"), LOCK_ENDED("lock ran out");
@@ -67,8 +69,11 @@ public class ClaimDrops {
     private final JdbcClient jdbc;
     private final MercRepository mercs;
     private final Dms dms;
+    private final com.familyx.mercbot.settings.BotSettings settings;
 
-    public ClaimDrops(JdbcClient jdbc, MercRepository mercs, Dms dms) {
+    public ClaimDrops(JdbcClient jdbc, MercRepository mercs, Dms dms,
+                      com.familyx.mercbot.settings.BotSettings settings) {
+        this.settings = settings;
         this.jdbc = jdbc;
         this.mercs = mercs;
         this.dms = dms;
@@ -93,7 +98,8 @@ public class ClaimDrops {
         return jdbc.sql("""
                         SELECT CASE WHEN ct.hits_required IS NOT NULL AND ct.hits_done >= ct.hits_required THEN 'HIT'
                                     WHEN c.status = 'PAUSED' THEN 'PAUSED'
-                                    WHEN c.status <> 'ACTIVE' OR c.ends_at <= now() THEN 'ENDED'
+                                    WHEN c.ends_at <= now() THEN 'ENDED'
+                                    WHEN c.status <> 'ACTIVE' THEN 'STOPPED'
                                     ELSE 'REMOVED' END
                         FROM contract_target ct JOIN contract c ON c.id = ct.contract_id WHERE ct.id = ?""")
                 .param(targetRowId).query(String.class).optional().map(Reason::valueOf).orElse(Reason.REMOVED);
@@ -161,7 +167,12 @@ public class ClaimDrops {
                         .setDescription(text).build()));
     }
 
-    private static String text(Reason why, Claimed x, BoardTarget t, Instant now) {
+    private String grace(String stop) {
+        return "If you started your attack within " + settings.claimLockSeconds() + " seconds of the " + stop
+                + ", it still counts. Don't start a new one.";
+    }
+
+    private String text(Reason why, Claimed x, BoardTarget t, Instant now) {
         String dont = " **Don't hit them: it won't count.**";
         return switch (why) {
             case ACTIVE -> (t != null && "Online".equalsIgnoreCase(t.lastActionStatus()) ? "They came online"
@@ -178,7 +189,8 @@ public class ClaimDrops {
             case NOT_AT_START -> "They won't be hittable when " + x.ref() + " starts any more.";
             case REMOVED -> "They're no longer a target on " + x.ref() + "." + dont;
             case ENDED -> x.ref() + " has ended." + dont;
-            case PAUSED -> x.ref() + " is paused." + dont;
+            case STOPPED -> x.ref() + " was ended early. " + grace("end");
+            case PAUSED -> x.ref() + " was paused. " + grace("pause");
             case CLAIMS_OFF -> "Claims have been switched off for everyone. You can still attack from the board.";
             default -> "They can't be attacked any more.";
         };
