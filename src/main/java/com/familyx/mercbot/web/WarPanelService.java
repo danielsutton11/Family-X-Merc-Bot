@@ -42,7 +42,7 @@ public class WarPanelService {
         }
     }
 
-    private static final Set<String> FORMS = Set.of("conditions", "start", "tier", "members", "override", "unoverride",
+    private static final Set<String> FORMS = Set.of("conditions", "start", "tier", "attack", "members", "override", "unoverride",
             "delegate", "simulate");
 
     private final ContractRepository contracts;
@@ -348,9 +348,6 @@ public class WarPanelService {
             for (var child : top.asActionRow().getComponents()) {
                 if (child instanceof StringSelectMenu menu && menu.getCustomId().contains("manage")) {
                     for (var o : menu.getOptions()) {
-                        if ("attack".equals(o.getValue())) {
-                            continue; // the script has no form for it yet: Discord only
-                        }
                         Map<String, String> m = new LinkedHashMap<>();
                         m.put("value", o.getValue());
                         m.put("label", o.getLabel());
@@ -400,6 +397,10 @@ public class WarPanelService {
                     list.add(m);
                 }
                 yield Map.of("tiers", list);
+            }
+            case "attack" -> {
+                var to = com.familyx.mercbot.contract.AttackSwitch.other(c);
+                yield Map.of("fromLabel", c.attack().label, "to", to.name(), "toLabel", to.label);
             }
             case "members" -> handler.webMembers(c, user);
             case "override" -> overrideChoices(c, user);
@@ -544,6 +545,7 @@ public class WarPanelService {
                     body.path("end").isTextual() ? body.path("end").asText() : null));
             case "start" -> handler.changeStart(c, body.path("start").asText("").trim(), user).replace("**", "");
             case "tier" -> handler.webTier(c, user, body.path("tierId").asInt(0));
+            case "attack" -> handler.webAttack(c, user, body.path("to").asText(""));
             case "members" -> {
                 List<Long> chosen = new ArrayList<>();
                 body.path("chosen").forEach(n -> chosen.add(n.asLong()));

@@ -590,6 +590,29 @@ class WarPanelTest extends E2eTest {
     }
 
     @Test
+    void theAttackTypeCanBeChangedFromTheScriptButNotOnAProtectContract() throws Exception {
+        Contract p = protect();
+        assertThatThrownBy(() -> web.form(p.id(), "attack", user(REQ))).isInstanceOf(WarPanelService.WebError.class);
+        assertThatThrownBy(() -> web.act(p.id(), "attack", mapper.createObjectNode().put("to", "MUG"), user(REQ)))
+                .isInstanceOf(WarPanelService.WebError.class);
+
+        torn.faction(ENEMY, "Enemy Corp");
+        target(B + 10, "Eve", ENEMY);
+        webRequests.start(user(REQ), "attack", Long.toString(ENEMY));
+        Contract c = live(contracts.find(((Number) webRequests.accept(user(REQ)).get("id")).longValue()).orElseThrow());
+        assertThat(c.attack()).isEqualTo(Choices.Attack.MUG);
+        assertThat(web.form(c.id(), "attack", user(REQ)))
+                .isEqualTo(Map.of("fromLabel", "Mug", "to", "HOSPITALIZE", "toLabel", "Hospitalize"));
+        assertThatThrownBy(() -> web.act(c.id(), "attack", mapper.createObjectNode().put("to", "LEAVE"), user(REQ)))
+                .isInstanceOf(WarPanelService.WebError.class).hasMessageContaining("Hospitalize or Mug");
+        var to = mapper.createObjectNode().put("to", "HOSPITALIZE");
+        assertThat(web.act(c.id(), "attack", to, user(REQ))).contains("is now Hospitalize").doesNotContain("*");
+        assertThat(reload(c).attack()).isEqualTo(Choices.Attack.HOSPITALIZE);
+        assertThatThrownBy(() -> web.act(c.id(), "attack", to, user(REQ))).as("not flipped back")
+                .isInstanceOf(WarPanelService.WebError.class).hasMessageContaining("already Hospitalize");
+    }
+
+    @Test
     void badTimesAndAnExpiredDraftAreRefused() throws Exception {
         torn.rankedWar(BC, ENEMY, Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS));
         webRequests.start(user(REQ), "protect", "");

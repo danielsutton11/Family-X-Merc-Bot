@@ -1454,6 +1454,22 @@ public class ControlPanelHandler implements InteractionHandler {
         return "🔀 " + out.message();
     }
 
+    /** Changes the attack type to the one the script showed (so a change made meanwhile isn't flipped back). */
+    public String webAttack(Contract c, long user, String to) {
+        Attack a;
+        try {
+            a = Attack.valueOf(to);
+        } catch (IllegalArgumentException e) {
+            return "❌ Pick Hospitalize or Mug.";
+        }
+        var out = attackSwitch.switchTo(c.id(), a, user, byName(c, user));
+        if (!out.ok()) {
+            return "❌ " + out.message();
+        }
+        changed(c.id());
+        return com.familyx.mercbot.contract.AttackSwitch.icon(a) + " " + out.message().replace("**", "");
+    }
+
     /** Choose members: the modes on offer, the current one, and who can be ticked. */
     public record WebMember(long tornId, String name, Integer level, boolean chosen) { }
     public record WebMembers(List<String> modes, String mode, String warStart, List<WebMember> members) { }
